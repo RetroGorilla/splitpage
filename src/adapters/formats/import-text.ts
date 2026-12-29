@@ -140,9 +140,13 @@ function quotedCellEnd(text: string, from: number, width: number, column: number
   // why: rows can omit trailing fields, so joining dialogue across short rows can bring private Notes into Audio.
   if (cell.includes("\n") && cell.includes("\t")) {
     const columnsLeft = width - column;
-    if (columnsLeft <= 0 || (text[end + 1] === "\t") !== (columnsLeft > 1)) return cell.includes('""') ? end : -1;
     const lines = cell.split("\n");
-    if (width > scriptWidth && lines.every((line, i) => line.split("\t").length + (i === 0 ? column : 0) <= scriptWidth)) return end;
+    const scriptOnly = width > 2 && scriptWidth === 2 && lines.every((line, i) =>
+      line.split("\t").length + (i === 0 ? column : 0) <= 2);
+    if (columnsLeft <= 0 || (text[end + 1] === "\t") !== (columnsLeft > 1)) {
+      return (!width || scriptOnly) && cell.includes('""') ? end : -1;
+    }
+    if (scriptOnly) return end;
     const separateRows = lines.every((line, index) => {
       const fields = line.split("\t").length;
       return index === lines.length - 1 ? fields === column + 1 : fields <= (index === 0 ? columnsLeft : width);
