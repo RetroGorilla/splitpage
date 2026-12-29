@@ -8,7 +8,7 @@ import { openNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
 import { openNativeSession } from "../adapters/collab/native/session.ts";
 import { applyNativePeerUpdate } from "../adapters/collab/native/peer-update.ts";
 import { sanitizeHtml } from "../bootstrap/richtext.ts";
-import { openPrompter, closePrompter, setPrompterPlaying, startVoiceFollow } from "../features/prompter/prompter.ts";
+import { openPrompter, closePrompter, setPrompterPlaying, startVoiceFollow, setPrompterBeatMode, stepBeat } from "../features/prompter/prompter.ts";
 
 await bootApp();
 const { prompterState } = await import("../bootstrap/wiring/ports/preferences.ts");
@@ -91,6 +91,43 @@ test("open Present and the rundown follow a co-writer's scene headers", async t 
   assert.equal(start.kind, "anchored");
   await follow(peer.commands.createHeading(start.range, "H2", "Opening"), "A Opening", ["A Opening"], true);
   await follow(peer.commands.removeHeading("H2"), "A", ["A"], true);
+});
+
+test("open Present in Beats mode follows a co-writer's scene header and paragraph start", async t => {
+  const { peer, receive } = await openWithPeer(t, {
+    title: "Splits",
+    paragraphsDecided: true,
+    rows: [
+      { id: "r1", audioText: "First part" },
+      { id: "r2", audioText: "second part" },
+      { id: "r3", audioText: "third part." }
+    ]
+  });
+  t.after(() => setPrompterBeatMode(false));
+  const lines = () => [...document.querySelectorAll("#prompter-content .prompter-line")].map(el => el.textContent);
+  const header = () => document.getElementById("pp-scene-pos").textContent;
+  const readout = () => document.getElementById("pp-scene-readout").textContent;
+
+  setPrompterBeatMode(true);
+  stepBeat(1);
+  assert.deepEqual(lines(), ["First part second part third part."]);
+  assert.equal(header(), "A.2");
+  assert.equal(readout(), "Beat A.2 of 3");
+
+  const atSecond = peer.commands.anchorText({ beat: "r2", cell: "narration" }, 0, 0);
+  assert.equal(atSecond.kind, "anchored");
+  receive(peer.commands.createHeading(atSecond.range, "H2", "Second Scene"));
+  await until(() => lines().length === 2);
+  assert.deepEqual(lines(), ["First part", "second part third part."]);
+  assert.equal(header(), "B.1");
+  assert.equal(readout(), "Beat B.1 of 3");
+  assert.equal(document.getElementById("pp-section").textContent, "B Second Scene");
+
+  receive(peer.commands.setField({ kind: "editor-beat", id: "r3", field: "paragraphStart" }, true));
+  await until(() => lines().length === 3);
+  assert.deepEqual(lines(), ["First part", "second part", "third part."]);
+  assert.equal(header(), "B.1");
+  assert.equal(readout(), "Beat B.1 of 3");
 });
 
 test("Follow My Voice stops when the last live narration disappears and can start again", async t => {
