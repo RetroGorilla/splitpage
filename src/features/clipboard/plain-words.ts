@@ -66,23 +66,24 @@ function withoutListMarkers(lines: readonly string[], body: Element): string {
   }).join("\n");
 }
 
-export function holdsMostWords(plain: string, cell: readonly Run[]): boolean {
+export function holdsCellWords(plain: string, cell: readonly Run[]): boolean {
   const left = new Map<string, number>();
   for (const word of comparable(plain).match(/\S+/g) ?? []) left.set(word, (left.get(word) ?? 0) + 1);
-  const words = comparable(projection(cell)).match(/\S+/g) ?? [];
-  const held = words.filter(word => {
+  const addresses = new Set(Array.from(plain.matchAll(ADDRESS), match => sameAddress((match[1] ?? "").replace(/[.,;:!?)\]]+$/, ""))));
+  const words = projection(cell.map(run => run.marks.href && addresses.has(sameAddress(run.marks.href)) ? { text: " ", marks: {} } : run));
+  return (comparable(words).match(/\S+/g) ?? []).every(word => {
     const count = left.get(word) ?? 0;
     if (count) left.set(word, count - 1);
     return count > 0;
   });
-  return held.length * 2 >= words.length;
 }
 
 export function losesSplitWords(parse: () => Element, plain: string, cell: readonly Run[], links: readonly string[]): boolean {
   const pasted = projection(cell);
   if (!lacksLines(pasted, plain)) return false;
   // why: browsers copy a link as its title in HTML and its address in plain text, and a kept link holds both
-  const lines = withoutLinkedAddresses(plain, links).split("\n").map(line => line.trimStart().replace(BULLET_MARKER, ""));
+  const lines = withoutLinkedAddresses(plain, links).split("\n").map(line => line.trimStart().replace(BULLET_MARKER, "")
+    .replace(/^>+\s+/, "").replace(/`([^`]+)`|~~(.+?)~~/g, "$1$2").replace(/\s+\|\s+/g, " ").replace(/^\||\|$/g, ""));
   if (!lacksLines(pasted, lines.join("\n"))) return false;
   const body = parse(), wanted = withoutListMarkers(lines, body), words = wordsOf(body);
   return [pasted, words].every(held => lacksLines(held, wanted)) && lacksLines(words, plain);

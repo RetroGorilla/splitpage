@@ -46,7 +46,7 @@ import type { PasteLines } from "../../core/text/edits.ts";
 import { clipboardContent, clipboardEndsInBlock, clipboardInlineSpaces, layoutClipboardBlocks } from "../common/clipboard-blocks.ts";
 import { emojiPicturesToText, tidyClipboardHtml } from "../common/clipboard-html.ts";
 import { inheritOpenedTags } from "../common/clipboard-tags.ts";
-import { holdsMostWords, losesSplitWords } from "./plain-words.ts";
+import { holdsCellWords, losesSplitWords } from "./plain-words.ts";
 import { pastedTagRemovalNotice, pastedTagWords } from "../../core/production/tag-rename.ts";
 import type { PastedTagRemoval } from "../../core/production/tag-rename.ts";
 import { flattenDirections } from "../../core/text/directions.ts";
@@ -249,7 +249,7 @@ export function cellFromClipboard(html: unknown, text: unknown, opts?: Clipboard
     if (losesSplitWords(() => (ports as CellClipboardPorts).text.inertBody(original), String(text ?? ""), content.cell, links)) {
       const words = plainWords();
       // why: some apps put a placeholder or a file name in the plain text, and it must not replace the HTML's words
-      if (words && holdsMostWords(words, content.cell)) content = clipboardContent([], false, () => words);
+      if (words && holdsCellWords(words, content.cell)) content = clipboardContent([], false, () => words);
     }
   }
   const keptCut = content.text === null && fromCut;

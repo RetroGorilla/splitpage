@@ -1,7 +1,7 @@
 import "../../../src/test/_dom.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { holdsMostWords, lacksWords, losesSplitWords } from "../../../src/features/clipboard/plain-words.ts";
+import { holdsCellWords, lacksWords, losesSplitWords } from "../../../src/features/clipboard/plain-words.ts";
 
 for (const [name, held, text, expected] of [
   ["the same words", "One two", "One\n\ntwo", false],
@@ -48,6 +48,10 @@ for (const [name, html, text, links, expected] of [
   ["a one-word sentence", "Let him go.", "No. Let him go.", [], true],
   ["a one-word sentence before a list item's words", LIST, "Stop. Let him go.\n2. One", [], true],
   ["a word that reads as a Roman number", LIST, "Mix. Let him go.", [], true],
+  ["a Markdown quote", "Do not go", "> Do **not** go", [], false],
+  ["a Markdown code span", "Do not go", "Do `not` go", [], false],
+  ["a Markdown table row", "Do not go", "| Do | not go |", [], false],
+  ["a Markdown deletion", "Do not go", "Do ~~not~~ go", [], false],
   ["a number outside a list", "<p>Let him go.</p>", "5. Let him go.", [], true],
   ["a number before words no list item starts with", LIST + "<p>Wait here.</p>", "1. Let him go.\n2. One\n5. Wait here.", [], true],
   ["a list's own numbers", LIST, "3. Let him go.\n4. One", [], false],
@@ -75,12 +79,18 @@ for (const [name, held, plain, expected] of [
   ["one of two repeated words and nothing else", "Wait wait here now", "Wait", false],
   ["all the words and one more", "Do notify the owner", "Do not notify the owner", true],
   ["the words in another order", "Ready go set", "Ready set go", true],
-  ["half the words beside an address", "Do read the tides", "Do not read https://example.com/a", true]
+  ["words absent beside an unrelated address", "Do read the tides", "Do not read https://example.com/a", false]
 ] as const) {
   test("the plain text may replace the HTML's words: " + name, () => {
-    assert.equal(holdsMostWords(plain, [{ text: held, marks: {} }]), expected);
+    assert.equal(holdsCellWords(plain, [{ text: held, marks: {} }]), expected);
   });
 }
+
+test("a link's address can stand for its title beside the other words", () => {
+  assert.equal(holdsCellWords("Do not read https://example.com/a", [
+    { text: "Do read ", marks: {} }, { text: "the tides", marks: { href: "https://example.com/a" } }
+  ]), true);
+});
 
 test("a Split paste whose words all arrive reads the HTML no second time", () => {
   const parse = () => assert.fail("the HTML was read again");

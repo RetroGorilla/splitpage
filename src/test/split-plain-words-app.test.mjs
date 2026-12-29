@@ -73,6 +73,8 @@ for (const mode of ["legacy", "native", "shared"]) {
   });
 
   for (const [label, plain, html, expected] of [
+    ["the full formatted version when each source has unique words", "Do not notify the owner",
+      "Do <b>notify</b> the owner before noon today", "Do <strong>notify</strong> the owner before noon today"],
     ["formatting", "Do not go", "Do <b>not</b> go", "Do <strong>not</strong> go"],
     ["a link's title when the plain text is its address", PAGE, `<a href="${PAGE}">Tide tables</a>`, link("Tide tables")],
     ["a link's title when the plain text is Markdown", `Read **the** [tide tables](${PAGE}).`, `Read <b>the</b> <a href="${PAGE}">tide tables</a>.`,
