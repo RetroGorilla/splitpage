@@ -82,7 +82,8 @@ export function losesSplitWords(parse: () => Element, plain: string, cell: reado
   const pasted = projection(cell);
   if (!lacksLines(pasted, plain)) return false;
   // why: browsers copy a link as its title in HTML and its address in plain text, and a kept link holds both
-  const lines = withoutLinkedAddresses(plain, links).split("\n").map(line => line.trimStart().replace(BULLET_MARKER, "")
+  const lines = withoutLinkedAddresses(plain, links).split("\n").filter(line => !/^\s*(?:`{3,}[^\s`]*|~{3,}\w*|\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)+\|?)\s*$/.test(line))
+    .map(line => line.trimStart().replace(BULLET_MARKER, "")
     .replace(/^>+\s+/, "").replace(/`([^`]+)`|~~(.+?)~~/g, "$1$2").replace(/\s+\|\s+/g, " ").replace(/^\||\|$/g, ""));
   if (!lacksLines(pasted, lines.join("\n"))) return false;
   const body = parse(), wanted = withoutListMarkers(lines, body), words = wordsOf(body);

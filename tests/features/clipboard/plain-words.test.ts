@@ -48,6 +48,8 @@ for (const [name, html, text, links, expected] of [
   ["a one-word sentence", "Let him go.", "No. Let him go.", [], true],
   ["a one-word sentence before a list item's words", LIST, "Stop. Let him go.\n2. One", [], true],
   ["a word that reads as a Roman number", LIST, "Mix. Let him go.", [], true],
+  ["a Markdown fence", "Do not go", "```txt\nDo not go\n```", [], false],
+  ["a compact Markdown divider", "Do go a b", "| Do | go |\n|---|---|\n| a | b |", [], false],
   ["a Markdown quote", "Do not go", "> Do **not** go", [], false],
   ["a Markdown code span", "Do not go", "Do `not` go", [], false],
   ["a Markdown table row", "Do not go", "| Do | not go |", [], false],
