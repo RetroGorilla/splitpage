@@ -13,6 +13,7 @@ type ClipboardOptions = NormalizeOptions & {
   nonce?: string | null | undefined;
   skipImages?: boolean | undefined;
   cleanLinks?: boolean | undefined;
+  original?: string | undefined;
 };
 export interface ClipboardMediaInput {
   attach?: Attachment[] | undefined;
@@ -45,6 +46,7 @@ import type { PasteLines } from "../../core/text/edits.ts";
 import { clipboardContent, clipboardEndsInBlock, clipboardInlineSpaces, layoutClipboardBlocks } from "../common/clipboard-blocks.ts";
 import { emojiPicturesToText, tidyClipboardHtml } from "../common/clipboard-html.ts";
 import { inheritOpenedTags } from "../common/clipboard-tags.ts";
+import { holdsMostWords, losesSplitWords } from "./plain-words.ts";
 import { pastedTagRemovalNotice, pastedTagWords } from "../../core/production/tag-rename.ts";
 import type { PastedTagRemoval } from "../../core/production/tag-rename.ts";
 import { flattenDirections } from "../../core/text/directions.ts";
@@ -61,6 +63,7 @@ import { safeHref } from "../../core/document/text-policy.ts";
 import { normalizeVideoLink } from "../../core/document/gallery.ts";
 
 const CUT_ATTR = "data-splitpage-cut";
+const OWN_HTML = /data-splitpage-(?:cut|scenes|flow)\s*=/i;
 
 let ports: CellClipboardPorts | null = null;
 
@@ -209,7 +212,7 @@ export function cellFromClipboard(html: unknown, text: unknown, opts?: Clipboard
   opts = opts || {};
   let media = 0, lost = 0;
   let attach: Attachment[] = [];
-  let cell: Run[] = [];
+  let cell: Run[] = [], linked: readonly Run[] = [];
   let endsInBlock = false, spaces = "", wordComments = false;
   let lines: PasteLines | null = null;
   let fromCut = false;
@@ -223,20 +226,32 @@ export function cellFromClipboard(html: unknown, text: unknown, opts?: Clipboard
     const textPort = (ports as CellClipboardPorts).text;
     cell = textPort.fromHtml(prep.html, { hasComment: fromCut ? (opts.hasComment || always) : never });
     if (!fromCut) cell = autoLinkCell(cell);
+    linked = cell;
     if (opts.cleanLinks !== false) cell = textPort.cleanPastedCell(cell);
     endsInBlock = prep.endsInBlock;
     spaces = prep.spaces;
     lines = prep.lines;
     wordComments = prep.wordComments;
   }
-  const content = clipboardContent(cell, endsInBlock, function () {
+  const plainWords = function () {
     // why: Word's plain text for a selection of review comments alone is the comment text, which the page never showed
     if (wordComments) return "";
     if (opts.extractMedia === false) return String(text ?? "");
     const vt = videoLinksInText(text);
     vt.links.forEach(function (href) { addAttachment(attach, { kind: "video", href: href }); });
     return vt.text;
-  }, spaces);
+  };
+  let content = clipboardContent(cell, endsInBlock, plainWords, spaces);
+  const original = opts.original;
+  // why: words that only the plain text holds must reach the script, even without their formatting
+  if (original && content.text === null && !wordComments && !OWN_HTML.test(original)) {
+    const links = [...linked.flatMap(run => run.marks.href ?? []), ...attach.flatMap(item => item.kind === "video" ? item.href : [])];
+    if (losesSplitWords(() => (ports as CellClipboardPorts).text.inertBody(original), String(text ?? ""), content.cell, links)) {
+      const words = plainWords();
+      // why: some apps put a placeholder or a file name in the plain text, and it must not replace the HTML's words
+      if (words && holdsMostWords(words, content.cell)) content = clipboardContent([], false, () => words);
+    }
+  }
   const keptCut = content.text === null && fromCut;
   let pasted = content.cell;
   if (content.text !== null) {
@@ -290,7 +305,7 @@ function anchoredInText(id: string, target: PasteTarget) {
 }
 
 export function readCellPaste(html: unknown, text: unknown, nonce: string | null, outside: () => PasteTarget,
-  options: Pick<ClipboardOptions, "skipImages" | "cleanLinks" | "extractMedia"> = {}) {
+  options: Pick<ClipboardOptions, "skipImages" | "cleanLinks" | "extractMedia" | "original"> = {}) {
   let target: PasteTarget | null = null;
   const hasComment = (id: string) => commentAnchoredAs(id) && !anchoredInText(id, target ??= outside());
   return cellFromClipboard(html, text, { ...options, nonce, hasComment });
@@ -371,7 +386,7 @@ export function pasteIntoCell(cellEl: Element, html: unknown, text: unknown, ext
 function pasteShown(cellEl: Element, html: unknown, text: unknown, extra?: ClipboardMediaInput | null, cleanLinks = true) {
   extra = extra || {};
   const got = readCellPaste(html, text, cutNonce, () => ({ rowId: cellEl.getAttribute("data-id"),
-    field: cellEl.getAttribute("data-field"), rest: outsideSelection(cellEl) }), { skipImages: !!extra.skipImages, cleanLinks });
+    field: cellEl.getAttribute("data-field"), rest: outsideSelection(cellEl) }), { skipImages: !!extra.skipImages, cleanLinks, original: String(html ?? "") });
   const attach = (extra.attach || []).slice();
   got.attach.forEach(function (item) { addAttachment(attach, item); });
   const rowId = cellEl.getAttribute("data-id");
