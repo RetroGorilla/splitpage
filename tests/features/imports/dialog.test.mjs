@@ -4,9 +4,10 @@ import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import { JSDOM } from "jsdom";
 import { mountImportDialog } from "../../../src/features/imports/imports.ts";
-import { mountGdoc } from "../../../src/features/imports/mount.ts";
+import { mountGdoc, mountImports } from "../../../src/features/imports/mount.ts";
 import { parseImportRows, detectTwoColumnFormat } from "../../../src/adapters/formats/import-text.ts";
 import { createEditorSelection } from "../../../src/application/editing/selection.ts";
+import { heldTimers } from "../view-harness.ts";
 
 function harness(storageDisabled = false) {
   const realm = new JSDOM(readFileSync(new URL("../../../src/page.html", import.meta.url), "utf8"), { url: "https://splitpage.test/" }).window;
@@ -15,6 +16,9 @@ function harness(storageDisabled = false) {
   const doc = { rows: [{ id: "existing", audioText: "Original" }] };
   let owned = true, allowed = true, reject = false;
   let pending;
+  let textReader = (file) => file.text();
+  let docxReader = () => new Promise((resolve) => { pending = resolve; });
+  let csvCalls = 0;
   const ports = {
     document: { read: (select) => select(doc) },
     edits: {
@@ -33,11 +37,11 @@ function harness(storageDisabled = false) {
     text: { sanitizeHtml: (html) => html },
     notices: { show: (message) => calls.push(message) },
     formats: {
-      text: (file) => file.text(),
+      text: (file) => textReader(file),
       parse: parseImportRows, detect: detectTwoColumnFormat,
       normalize: (rows) => rows.map((row, i) => ({ ...row, id: "new" + i })),
-      csv: () => [{ id: "csv", audioText: "CSV" }],
-      docx: () => new Promise((resolve) => { pending = resolve; }),
+      csv: () => { csvCalls++; return [{ id: "csv", audioText: "CSV" }]; },
+      docx: (file) => docxReader(file),
       anchorBroll: () => 0,
       declineBroll: () => calls.push("decline")
     },
@@ -49,7 +53,29 @@ function harness(storageDisabled = false) {
   };
   const controls = mountImportDialog(ports, realm);
   const el = (id) => realm.document.getElementById(id);
-  return { realm, calls, doc, controls, el, own: (value) => { owned = value; }, deny: () => { allowed = false; reject = true; }, decode: (rows) => pending({ rows }) };
+  const listeners = () => mountImports({
+    window: realm,
+    ports: {
+      finishMarkdownRowChoice: () => {},
+      closeImportModal: controls.closeImportModal,
+      confirmImport: controls.confirmImport,
+      clearPendingFileRows: controls.clearPendingFileRows,
+      maybeAutoDetectTwoColumn: controls.maybeAutoDetectTwoColumn,
+      updateImportPreview: controls.updateImportPreview,
+      handleImportFile: (file) => { void controls.importDocumentSource().open({ file }); },
+      touchMode: () => {},
+      capture: controls.captureImportPreview
+    }
+  });
+  return {
+    realm, calls, doc, controls, el, listeners,
+    own: (value) => { owned = value; },
+    deny: () => { allowed = false; reject = true; },
+    decode: (rows) => pending({ rows }),
+    onText: (fn) => { textReader = fn; },
+    onDocx: (fn) => { docxReader = fn; },
+    csvCalls: () => csvCalls
+  };
 }
 
 test("import dialog mounts without the app and replaces through one command after its snapshot", () => {
@@ -182,3 +208,173 @@ test("unavailable scan-preference storage does not prevent mounting or importing
     assert.equal(h.el("import-modal").hidden, true);
   } finally { h.controls.dispose(); h.realm.close(); }
 });
+
+for (const kind of ["txt", "csv", "docx"]) {
+  test("typing supersedes a delayed " + kind + " file decode", async () => {
+    const h = harness();
+    const timers = heldTimers(h.realm, 150);
+    const events = h.listeners();
+    try {
+      const deferred = Promise.withResolvers();
+      if (kind === "docx") h.onDocx(() => deferred.promise);
+      else h.onText(() => deferred.promise);
+      h.controls.openImportModal();
+      const completion = h.controls.importDocumentSource().open({ file: { name: "older." + kind } });
+      const box = h.el("import-textarea");
+      box.value = "My newer typed text";
+      box.dispatchEvent(new h.realm.Event("input", { bubbles: true }));
+      if (kind === "docx") deferred.resolve({ rows: [{ id: "file", audioText: "Older docx" }] });
+      else if (kind === "csv") deferred.resolve("Visual,Audio\nWide,Older csv\n");
+      else deferred.resolve("Visual: Old\nAudio: Older txt");
+      await completion;
+      timers.advance();
+      assert.equal(box.value, "My newer typed text");
+      assert.equal(h.realm.document.querySelector('input[name="import-split"][value="twocolumn"]').checked, false);
+      assert.match(h.el("import-preview").textContent, /My newer typed text/);
+      if (kind === "csv") assert.equal(h.csvCalls(), 0);
+      h.controls.confirmImport();
+      assert.deepEqual(h.doc.rows.map((row) => row.audioText), ["Original", "My newer typed text"]);
+    } finally {
+      events.dispose();
+      timers.dispose();
+      h.controls.dispose();
+      h.realm.close();
+    }
+  });
+
+  test("deleting back to empty supersedes a delayed " + kind + " file decode", async () => {
+    const h = harness();
+    const timers = heldTimers(h.realm, 150);
+    const events = h.listeners();
+    try {
+      const deferred = Promise.withResolvers();
+      if (kind === "docx") h.onDocx(() => deferred.promise);
+      else h.onText(() => deferred.promise);
+      h.controls.openImportModal();
+      const box = h.el("import-textarea");
+      box.value = "Draft";
+      const completion = h.controls.importDocumentSource().open({ file: { name: "older." + kind } });
+      box.value = "";
+      box.dispatchEvent(new h.realm.Event("input", { bubbles: true }));
+      if (kind === "docx") deferred.resolve({ rows: [{ id: "file", audioText: "Older docx" }] });
+      else if (kind === "csv") deferred.resolve("Visual,Audio\nWide,Older csv\n");
+      else deferred.resolve("Visual: Old\nAudio: Older txt");
+      await completion;
+      timers.advance();
+      assert.equal(box.value, "");
+      assert.equal(h.el("import-preview").textContent, "Paste some text to see a preview.");
+      assert.equal(h.realm.document.querySelector('input[name="import-split"][value="twocolumn"]').checked, false);
+      if (kind === "csv") assert.equal(h.csvCalls(), 0);
+      h.controls.confirmImport();
+      assert.deepEqual(h.doc.rows.map((row) => row.audioText), ["Original"]);
+      assert.equal(h.el("import-modal").hidden, false);
+    } finally {
+      events.dispose();
+      timers.dispose();
+      h.controls.dispose();
+      h.realm.close();
+    }
+  });
+
+  test("a delayed " + kind + " error after typing or deleting shows no notice", async () => {
+    const h = harness();
+    const timers = heldTimers(h.realm, 150);
+    const events = h.listeners();
+    try {
+      const deferred = Promise.withResolvers();
+      if (kind === "docx") h.onDocx(() => deferred.promise);
+      else h.onText(() => deferred.promise);
+      h.controls.openImportModal();
+      const completion = h.controls.importDocumentSource().open({ file: { name: "broken." + kind } });
+      const box = h.el("import-textarea");
+      box.value = "";
+      box.dispatchEvent(new h.realm.Event("input", { bubbles: true }));
+      deferred.reject(new Error("not-a-zip"));
+      await completion;
+      assert.deepEqual(h.calls, []);
+    } finally {
+      events.dispose();
+      timers.dispose();
+      h.controls.dispose();
+      h.realm.close();
+    }
+  });
+
+  test("a delayed " + kind + " decode completing or failing after dispose touches nothing", async () => {
+    for (const outcome of ["resolve", "reject"]) {
+      const h = harness();
+      let replacement;
+      try {
+        const deferred = Promise.withResolvers();
+        if (kind === "docx") h.onDocx(() => deferred.promise);
+        else h.onText(() => deferred.promise);
+        h.controls.openImportModal();
+        const completion = h.controls.importDocumentSource().open({ file: { name: "stale." + kind } });
+        h.controls.dispose();
+        const fresh = harness();
+        replacement = fresh;
+        fresh.controls.openImportModal();
+        fresh.el("import-textarea").value = "Fresh";
+        fresh.controls.updateImportPreview();
+        if (outcome === "reject") deferred.reject(new Error("not-a-zip"));
+        else if (kind === "docx") deferred.resolve({ rows: [{ id: "late", audioText: "Late" }] });
+        else if (kind === "csv") deferred.resolve("Visual,Audio\nLate,Late\n");
+        else deferred.resolve("Visual: Late\nAudio: Late");
+        await completion;
+        assert.match(fresh.el("import-preview").textContent, /Fresh/);
+        assert.equal(fresh.el("import-textarea").value, "Fresh");
+        assert.deepEqual(h.calls, []);
+        assert.deepEqual(fresh.calls, []);
+        if (kind === "csv") assert.equal(h.csvCalls(), 0);
+      } finally {
+        h.controls.dispose();
+        replacement?.controls.dispose();
+        h.realm.close();
+        replacement?.realm.close();
+      }
+    }
+  });
+}
+
+for (const fileSpec of [
+  { kind: "txt", name: "newer.txt", resolve: (d) => d.resolve("Plain newer text."), expected: /Plain newer text\./ },
+  { kind: "csv", name: "newer.csv", resolve: (d) => d.resolve("Visual,Audio\nWide,Hello\n"), expected: /^newer\.csv — this will create 1 beat/ },
+  { kind: "docx", name: "newer.docx", resolve: (d) => d.resolve({ rows: [{ id: "f1", audioText: "From docx" }] }), expected: /^newer\.docx — this will create 1 beat/ }
+]) {
+  for (const timing of ["before-decode", "after-decode"]) {
+    test("old preview timer does not override newer " + fileSpec.kind + " file (" + timing + ")", async () => {
+      const h = harness();
+      const timers = heldTimers(h.realm, 150);
+      const events = h.listeners();
+      try {
+        const deferred = Promise.withResolvers();
+        if (fileSpec.kind === "docx") h.onDocx(() => deferred.promise);
+        else h.onText(() => deferred.promise);
+        h.controls.openImportModal();
+        const box = h.el("import-textarea");
+        box.value = "Visual: Old\nAudio: Typed";
+        box.dispatchEvent(new h.realm.Event("input", { bubbles: true }));
+        assert.equal(timers.pending.size, 1);
+        const completion = h.controls.importDocumentSource().open({ file: { name: fileSpec.name } });
+        if (timing === "before-decode") {
+          timers.advance();
+          timers.held.forEach((run) => run());
+          assert.equal(h.realm.document.querySelector('input[name="import-split"][value="twocolumn"]').checked, false);
+        }
+        fileSpec.resolve(deferred);
+        await completion;
+        if (timing === "after-decode") {
+          timers.advance();
+          timers.held.forEach((run) => run());
+        }
+        assert.equal(h.realm.document.querySelector('input[name="import-split"][value="twocolumn"]').checked, false);
+        assert.match(h.el("import-preview").textContent, fileSpec.expected);
+      } finally {
+        events.dispose();
+        timers.dispose();
+        h.controls.dispose();
+        h.realm.close();
+      }
+    });
+  }
+}

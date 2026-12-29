@@ -111,7 +111,7 @@ const TOUR_STEPS: HelpTourStep[] = [
     showTaggingHelp: true
   },
   {
-    selectors: ["#btn-sidekick", "#btn-comments"],
+    selectors: ["#btn-comments", "#btn-sidekick", "#phone-more"],
     title: "Leave a comment",
     body: "Select some text in the script, then Comment — it stays anchored to that exact phrase.",
     slug: "help-comment-and-review"

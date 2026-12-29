@@ -168,6 +168,21 @@ test("a script nobody has open is counted from its stored document", async t => 
   }
 });
 
+test("a verified repair counts the replacement length once and cannot exceed the in-use limit", async t => {
+  const bytes = picture(1);
+  const s = script([hash(bytes), numbered(1)]);
+  t.after(s.close);
+  for (const extra of [1, 0]) {
+    await using f = await fixture();
+    f.save(s.encodeState());
+    f.record(hash(bytes), bytes.length - 1);
+    f.record(numbered(1), 200 * MB - bytes.length + extra);
+    f.record(numbered(2), MB);
+    assert.deepEqual(await f.put(bytes), extra ? full : { status: 204, body: "" });
+    assert.deepEqual(await f.put(picture(2)), full);
+  }
+});
+
 test("a picture used twice counts once, and a picture larger than the room left is refused", async t => {
   await using f = await fixture();
   const s = script([numbered(1), numbered(1)]);

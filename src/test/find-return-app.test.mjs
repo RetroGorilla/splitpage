@@ -20,9 +20,9 @@ after(closeApp);
 const flow = () => writerControls().writerFlowControl();
 const visualCell = () => document.querySelector(".wr-flow-visual-text");
 
-function open(t) {
+function open(t, heading = "The desk") {
   openSoloDocument(migrateRows({ title: "Find and back", paragraphsDecided: true,
-    sections: [{ id: "s", name: "The desk", firstSceneId: "r3" }],
+    sections: [{ id: "s", name: heading, firstSceneId: "r3" }],
     rows: [
       { id: "r1", audioText: "one one", visualText: "Wide" }, { id: "r2", audioText: "two two", visualText: "Close" },
       { id: "r3", audioText: "three three", visualText: "Desk lamp" }, { id: "r4", audioText: "four four", visualText: "" }
@@ -48,6 +48,24 @@ function escape() {
   document.activeElement.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
   assert.equal(document.getElementById("findbar").hidden, true);
 }
+
+testOnBothEditors("Writer Find advances past an unchanged heading match without adding an undo step", t => {
+  open(t, "Red red");
+  find("red");
+  const count = () => document.getElementById("find-count").textContent;
+  const heading = () => currentDocument().sections[0].name;
+  const replace = () => document.getElementById("find-replace").click();
+  assert.equal(count(), "1 of 2");
+  document.getElementById("replace-input").value = "Red";
+  replace();
+  assert.equal(heading(), "Red red");
+  assert.equal(count(), "2 of 2");
+  replace();
+  assert.equal(heading(), "Red Red");
+  escape();
+  replay("undo");
+  assert.equal(heading(), "Red red");
+});
 
 function place(range) {
   flow().place(range);
