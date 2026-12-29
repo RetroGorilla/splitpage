@@ -13,6 +13,8 @@ interface ZipReader {
 interface StoredEntry {
   method: number;
   raw: Uint8Array;
+  size: number;
+  checksum: number;
 }
 
 const DEFAULT_DOS_DATE = 0x21;
@@ -116,7 +118,7 @@ export async function zipRead(arrayBuffer: ArrayBuffer): Promise<ZipReader> {
     const lExtraLen = dv.getUint16(localOff + 28, true);
     const dataStart = localOff + 30 + lNameLen + lExtraLen;
     const raw = bytes.subarray(dataStart, dataStart + compSize);
-    files[name] = { method: method, raw: raw };
+    files[name] = { method, raw, size: dv.getUint32(p + 24, true), checksum: dv.getUint32(p + 16, true) };
     p += 46 + nameLen + extraLen + commentLen;
   }
 
@@ -124,7 +126,9 @@ export async function zipRead(arrayBuffer: ArrayBuffer): Promise<ZipReader> {
     async get(name: string): Promise<Uint8Array | null> {
       const f = Object.prototype.hasOwnProperty.call(files, name) ? files[name] : undefined;
       if (!f) return null;
-      return f.method === 0 ? f.raw : await inflateRaw(f.raw as Uint8Array<ArrayBuffer>);
+      const data = f.method === 0 ? f.raw : await inflateRaw(f.raw as Uint8Array<ArrayBuffer>);
+      if (data.length !== f.size || crc32(data) !== f.checksum) throw new Error("damaged-zip-entry");
+      return data;
     },
     names: Object.keys(files)
   };

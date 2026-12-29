@@ -201,6 +201,7 @@ async function handleImportFile(file: LocalFileOpening["file"]) {
 
 function importFileErrorMessage(err: unknown) {
   if (err && (err as Error).message === "no-decompression-stream") return "This browser can't unzip .docx files — try Chrome or Edge.";
+  if (err && (err as Error).message === "damaged-zip-entry") return "This Word file appears damaged. Try another copy.";
   if (err && ((err as Error).message === "not-a-zip" || (err as Error).message === "no-document-xml")) return "That doesn't look like a Word document.";
   return "Could not read that file.";
 }

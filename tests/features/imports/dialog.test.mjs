@@ -49,7 +49,7 @@ function harness(storageDisabled = false) {
   };
   const controls = mountImportDialog(ports, realm);
   const el = (id) => realm.document.getElementById(id);
-  return { realm, calls, doc, controls, el, own: (value) => { owned = value; }, deny: () => { allowed = false; reject = true; }, decode: (rows) => pending({ rows }) };
+  return { realm, calls, doc, controls, el, onDocx: (reader) => { ports.formats.docx = reader; }, own: (value) => { owned = value; }, deny: () => { allowed = false; reject = true; }, decode: (rows) => pending({ rows }) };
 }
 
 test("import dialog mounts without the app and replaces through one command after its snapshot", () => {
@@ -180,5 +180,18 @@ test("unavailable scan-preference storage does not prevent mounting or importing
     h.controls.confirmImport();
     assert.equal(h.doc.rows[1].audioText, "New");
     assert.equal(h.el("import-modal").hidden, true);
+  } finally { h.controls.dispose(); h.realm.close(); }
+});
+
+test("a damaged Word file leaves the user's pasted text available", async () => {
+  const h = harness();
+  try {
+    h.controls.openImportModal();
+    h.el("import-textarea").value = "Keep this draft";
+    h.onDocx(async () => { throw new Error("damaged-zip-entry"); });
+    await h.controls.importDocumentSource().open({ file: { name: "damaged.docx" } });
+    assert.deepEqual(h.calls, ["This Word file appears damaged. Try another copy."]);
+    assert.equal(h.el("import-textarea").value, "Keep this draft");
+    assert.equal(h.el("import-modal").hidden, false);
   } finally { h.controls.dispose(); h.realm.close(); }
 });
