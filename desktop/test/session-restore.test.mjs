@@ -12,7 +12,7 @@ const { createTabRegistry } = require("../tab-registry.ts");
 const { createFileKeys, pathKey } = require("../file-service.ts");
 const { createUnreachableTabs, driveAnswers } = require("../unreachable-tabs.ts");
 
-async function restoreWith(t, windowTabs, drafts, { activeTabId = null, store = { hasDraft: () => false }, settle = true } = {}) {
+async function restoreWith(t, windowTabs, drafts, { activeTabId = null, store = { hasDraft: () => false }, settle = true, reservedForCopy } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "restore-claim-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, "script.splitpage");
@@ -61,6 +61,7 @@ async function restoreWith(t, windowTabs, drafts, { activeTabId = null, store = 
   });
   let checked;
   const restore = createSessionRestore({
+    reservedForCopy,
     desktopState: { read: () => ({ windows: [{ windowId, activeTabId, tabs: windowTabs(file) }] }) },
     draftsList: () => drafts(file, windowId),
     draftStore: () => store && { hold: id => held.push(id), ...store },
@@ -104,6 +105,18 @@ test("a file that is gone is reported missing, and one that cannot be read is re
     { name: lockedName, reason: "unreadable" }
   ]]);
 });
+
+for (const orphan of [false, true]) {
+  test("a draft on a reserved shared copy restores without its file, orphan " + orphan, async t => {
+    const r = await restoreWith(t,
+      file => orphan ? [{ tabId: T1, source: { kind: "blank" } }] : [{ tabId: T3, source: { kind: "file", absPath: file } }],
+      file => [{ tabId: T3, status: "ok", filePath: file }], { reservedForCopy: () => true });
+    assert.deepEqual(r.reg.tabs.get(T3).source, { kind: "blank" });
+    assert.equal(r.reg.tabs.get(T3).pendingPayload, null);
+    assert.equal(r.reg.pathToTabId.has(pathKey(r.file)), false);
+    assert.deepEqual(r.held, [T3]);
+  });
+}
 
 test("a kept draft of a file that cannot be read keeps its link to the file", async t => {
   const stat = fs.promises.stat;

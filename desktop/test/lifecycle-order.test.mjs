@@ -717,6 +717,85 @@ test("a new file copy of a shared script is refused for a file another tab has o
   assert.equal((await copy(path.join(path.dirname(linked), "free.splitpage"))).kind, "file-copy-written");
 }, true);
 
+async function untilShown(w, window, tab) {
+  const end = Date.now() + 2000;
+  while (window.activeTabId !== tab.id) {
+    if (Date.now() > end) assert.fail(`timed out waiting for the shared tab; the window shows ${w.tagOf(window.activeTabId)}`);
+    await wait(10);
+  }
+}
+
+for (const launch of [false, true]) {
+  test("an alias moved away from a shared copy opens the new script, launch " + launch, async w => {
+    const linked = linkTo(w);
+    const { window, tab } = await sharedFileTab(w);
+    await w.main.fileCopies.readIdentities();
+    assert.equal((await w.main.routeOpenPath(linked, { fromWindowId: window.id })).tabId, tab.id);
+    const target = path.join(w.userData, "new-target");
+    fs.mkdirSync(target);
+    fs.unlinkSync(path.dirname(linked));
+    fs.symlinkSync(target, path.dirname(linked), "junction");
+    fs.writeFileSync(linked, "{}");
+    if (launch) {
+      w.app.emit("second-instance", {}, ["electron", "app", linked], w.userData);
+      w.main.finishLaunchRestore();
+    } else await w.main.routeOpenPath(linked, { fromWindowId: window.id });
+    assert.equal(fileTabsFor(w, linked).length, 1);
+    assert.equal(w.main.fileCopies.forPath(linked), undefined);
+  }, true);
+}
+
+test("a recorded folder link moved away from a real path no longer owns that path", async w => {
+  const linked = linkTo(w);
+  const { window } = await sharedFileTab(w, linked);
+  await w.main.fileCopies.readIdentities();
+  assert.ok(w.main.fileCopies.forPath(w.existing));
+  const target = path.join(w.userData, "new-target");
+  fs.mkdirSync(target);
+  fs.unlinkSync(path.dirname(linked));
+  fs.symlinkSync(target, path.dirname(linked), "junction");
+  fs.writeFileSync(linked, "{}");
+  await w.main.routeOpenPath(w.existing, { fromWindowId: window.id });
+  assert.equal(fileTabsFor(w, w.existing).length, 1);
+  assert.equal(w.main.fileCopies.forPath(w.existing), undefined);
+}, true);
+
+for (const recordedThroughLink of [false, true]) {
+  test(`a shared script's file opens the shared script when ${recordedThroughLink ? "its record" : "the open"} goes through a folder link`, async (w) => {
+    const linked = linkTo(w);
+    const [recorded, asked] = recordedThroughLink ? [linked, w.existing] : [w.existing, linked];
+    const { window, tab, record } = await sharedFileTab(w, recorded);
+    await w.main.fileCopies.readIdentities();
+    assert.deepEqual(await w.main.routeOpenPath(asked, { fromWindowId: window.id }), { where: "other-tab", tabId: tab.id });
+    w.main.finishLaunchRestore();
+    const other = w.tab(window, "T2");
+    w.main.activateTab(other.id);
+    assert.equal(window.activeTabId, other.id);
+    const count = w.main.tabs.size;
+    w.app.emit("second-instance", {}, ["electron", "app", asked], w.userData);
+    await untilShown(w, window, tab);
+    assert.equal(w.main.tabs.size, count);
+    assert.deepEqual(fileTabsFor(w, asked), []);
+    assert.deepEqual(w.main.fileCopies.forPath(asked), record);
+  }, true);
+
+  test(`a file handed over at launch opens the shared script when ${recordedThroughLink ? "its record" : "the open"} goes through a folder link`, async (w) => {
+    const linked = linkTo(w);
+    const [recorded, asked] = recordedThroughLink ? [linked, w.existing] : [w.existing, linked];
+    const { window, tab } = await sharedFileTab(w, recorded);
+    await w.main.fileCopies.readIdentities();
+    const blank = w.tab(window, "T2");
+    w.main.activateTab(blank.id);
+    assert.equal(window.activeTabId, blank.id);
+    const count = w.main.tabs.size;
+    w.app.emit("second-instance", {}, ["electron", "app", asked], w.userData);
+    w.main.finishLaunchRestore();
+    await untilShown(w, window, tab);
+    assert.equal(w.main.tabs.size, count);
+    assert.deepEqual(blank.source, { kind: "blank" }, "the untitled tab does not take the file");
+  }, true);
+}
+
 test("a file another tab is still saving for the first time is refused with a notice, and opens once that save lets go", async (w) => {
   const holder = w.tab(w.window(), "T1");
   const rec = w.window();
