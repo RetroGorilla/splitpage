@@ -59,6 +59,7 @@ export function mountPanelListenersFeature(): void {
       else if (kind === "screen") {
         if (viewFlags().writerOpen()) paintWriterForScreen();
         updateScriptStats();
+        if (viewFlags().writerOpen()) renderRundown();
         updateTagBadges();
         scheduleBrollRefresh();
         renderProduction();
@@ -86,12 +87,13 @@ export function mountPanelListenersFeature(): void {
     onSessionChange(statsFollowChange),
     onSessionChange(refreshAnnotator),
     onSessionChange(({ changes }) => {
-      if (changes.whole) changedVisuals.clear();
+      const structural = changes.whole || changes.rowsInserted.length > 0 || changes.rowsRemoved.length > 0;
+      if (structural) changedVisuals.clear();
       else if (!viewFlags().writerOpen()) {
         for (const cell of changes.cells) if (cell.field === "visualText" && cell.rowId) changedVisuals.add(cell.rowId);
         if (changedVisuals.size) requestRefresh("rundownVisuals");
       }
-      if (paintGuard().shown() && (changes.rowsInserted.length || changes.rowsRemoved.length || changes.cells.some(cell => cell.field === "audioText"))) {
+      if (!structural && paintGuard().shown() && changes.cells.some(cell => cell.field === "audioText")) {
         requestRefresh("timing");
       }
       if (!nativeEditorActive()) return;
@@ -119,7 +121,7 @@ export function mountPanelListenersFeature(): void {
         if (productionPanelsOpen()) renderProduction();
         else updateTagBadges();
       }
-      if (jobs.has("timing")) updateScriptStats();
+      if (jobs.has("timing") || (jobs.has("writerStats") && viewFlags().writerOpen())) updateScriptStats();
       if (jobs.has("rundownVisuals")) {
         if (!jobs.has("timing") && !viewFlags().writerOpen()) refreshRundownVisuals(changedVisuals);
         changedVisuals.clear();
