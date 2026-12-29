@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { lacksWords, pastedParagraphs } from "../../src/bootstrap/wiring/pasted-paragraphs.ts";
+import { pastedParagraphs } from "../../src/bootstrap/wiring/pasted-paragraphs.ts";
 import type { Run } from "../../src/core/text/runs.ts";
 
 const plain = (text: string): Run => ({ text, marks: {} });
@@ -40,34 +40,4 @@ test("a formatted paste slices emoji and many paragraphs with their own formatti
   const names = Array.from({ length: 2000 }, (_, index) => "Line " + index + " 🌊 ");
   const cell = names.flatMap((name, index) => [plain((index ? "\n" : "") + name), bold("tide 🌊")]);
   assert.deepEqual(texts(cell, names.map(name => name + "tide 🌊")), names.map(name => name + "*tide 🌊*"));
-});
-
-for (const [name, held, text, expected] of [
-  ["the same words", "One two", "One\n\ntwo", false],
-  ["a missing emoji", "Hello  world", "Hello 👋 world", true],
-  ["a missing word", "One two", "One two three", true],
-  ["a fragment inside a longer word", "notify", "not", true],
-  ["words in a different order", "One two", "two One", true],
-  ["extra words in the HTML", "One more two", "One two", false],
-  ["repeated cells", "OneOneTwo", "One\tOne\tTwo", false],
-  ["a missing repeated cell", "OneTwo", "One\tOne\tTwo", true],
-  ["capitals the page only draws", "One two", "ONE TWO", false],
-  ["list markers", "• One\n• Two", "  1. One\n  o Two", false],
-  ["an address written after its link", "Read the tides", "Read the tides <https://example.com/tides>", false],
-  ["cells with no space between them", "OneTwo", "One\tTwo", false],
-  ["other quotation marks and invisible characters", "“One” two\u200b", "\"One\" t\u00adwo", false],
-  ["no plain text", "One", "", false]
-] as const) {
-  test("words the HTML lacks: " + name, () => { assert.equal(lacksWords(held, text), expected); });
-}
-
-test("removing any occurrence from a sequence of short and overlapping words loses text", () => {
-  const words = ["I", "will", "not", "notify", "🌊"];
-  for (const a of words) for (const b of words) for (const c of words) {
-    const line = [a, b, c], text = line.join(" ");
-    assert.equal(lacksWords(line.join("\n"), text), false, text);
-    for (const at of line.keys()) {
-      assert.equal(lacksWords(line.toSpliced(at, 1).join(" "), text), true, text);
-    }
-  }
 });

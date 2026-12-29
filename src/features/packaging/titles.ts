@@ -115,6 +115,12 @@ export function createPackagingTitles(ctx: PackagingContext): PackagingTitles {
     if (added) ctx.select({ title: added.id });
   }
 
+  function restoreTitle(field: TextBox, stored: PackagingTitle): void {
+    field.value = stored.text;
+    const row = field.closest(".pk-title");
+    if (row) charsOf(row, stored.text);
+  }
+
   function commitTitle(field: TextBox): void {
     if (!touched(field)) return;
     const id = field.closest<HTMLElement>(".pk-title")?.dataset.id ?? null;
@@ -122,9 +128,7 @@ export function createPackagingTitles(ctx: PackagingContext): PackagingTitles {
     if (!stored || !id) return;
     const text = field.value.trim();
     if (!text) {
-      field.value = stored.text;
-      const row = field.closest(".pk-title");
-      if (row) charsOf(row, stored.text);
+      restoreTitle(field, stored);
       return;
     }
     if (text !== stored.text) {
@@ -182,7 +186,7 @@ export function createPackagingTitles(ctx: PackagingContext): PackagingTitles {
       if (active instanceof window.HTMLElement && active.matches(".pk-title-text")) active.blur();
     } else if (event.key === "Escape") {
       const stored = titleOf(target.closest<HTMLElement>(".pk-title")?.dataset.id ?? null);
-      if (stored) target.value = stored.text;
+      if (stored) restoreTitle(target, stored);
       target.blur();
     }
   }

@@ -38,6 +38,26 @@ test("the wizard's tour button closes the wizard and starts the tour", () => {
   assert.equal(wizardSetting().skipped, false);
 });
 
+for (const open of [false, true]) {
+  test("the phone comment step points to " + (open ? "Comments inside More" : "More with the menu closed"), t => {
+    const sidekick = document.getElementById("btn-sidekick");
+    const more = document.getElementById("phone-more");
+    const comments = document.querySelector('#phone-views [data-for="btn-comments"]');
+    const beat = document.querySelector('#phone-views [data-for="btn-sidekick"]');
+    sidekick.checkVisibility = () => false;
+    t.after(() => { delete sidekick.checkVisibility; });
+    for (const button of [comments, beat]) t.mock.method(button, "getClientRects", () => open ? [new window.DOMRect()] : []);
+    const target = t.mock.method(open ? comments : more, "scrollIntoView");
+    openOnboarding();
+    pressTourButton();
+    document.getElementById("tour-next").click();
+    document.getElementById("tour-next").click();
+    assert.equal(document.getElementById("tour-title").textContent, "Leave a comment");
+    assert.equal(document.getElementById("tour-step").textContent, "Step 3 of 5");
+    assert.equal(target.mock.callCount(), 1);
+  });
+}
+
 test("the wizard's tour button obeys the tour's availability rule", () => {
   openOnboarding();
   const other = document.createElement("div");
