@@ -37,12 +37,13 @@ export function detectTwoColumnFormat(text: string) {
 
   const pipeLines = nonBlank.filter(function (l) { return l.indexOf("|") !== -1; });
   const ownTable = nonBlank.some(line => /^\|\s*#\s*\|\s*(?:Start\s*\|\s*Status\s*\|\s*)?Visual\s*\|\s*Audio\s*\|/i.test(line));
-  if (ownTable || nonBlank[0]?.includes("|") && isMarkdownTableDivider(nonBlank[1]?.trim())) return "table";
+  const pipeTable = pipeLines.length >= 2 && pipeLines.length / nonBlank.length > 0.6;
+  if (ownTable || (pipeTable && nonBlank[0]?.includes("|") && isMarkdownTableDivider(nonBlank[1]?.trim()))) return "table";
   const rows = norm.includes("\t") ? tabRows(norm) : [];
   const tabs = rows.filter(row => row.length > 1).length > rows.length * 0.6;
   const header = rows[0];
   if (tabs && namedGridWidth(header)) return "tab";
-  if (pipeLines.length >= 2 && pipeLines.length / nonBlank.length > 0.6) return "table";
+  if (pipeTable) return "table";
   if (tabs) return "tab";
 
   const hasVisualLabel = nonBlank.some(function (l) { return VISUAL_LABEL_RE.test(l); });
@@ -132,6 +133,10 @@ function quotedCellEnd(text: string, from: number, width: number, column: number
   const end = closingQuote(text, from);
   if (end === -1 || !/^[\t\n]?$/.test(text.charAt(end + 1))) return -1;
   const cell = text.slice(from + 1, end);
+  if (width && cell.includes("\t") && !cell.includes("\n")) {
+    const newline = text.indexOf("\n", end);
+    if (column + text.slice(from, newline < 0 ? undefined : newline).split("\t").length === width) return -1;
+  }
   if (cell.includes('""')) return end;
   // why: when each line already fills the grid, joining dialogue across beats can bring private Notes into Audio.
   if (cell.includes("\n") && cell.includes("\t")) {

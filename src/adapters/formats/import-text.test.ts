@@ -135,6 +135,15 @@ test("a spreadsheet cell with line breaks stays one cell, its doubled quotes sin
   assert.deepEqual(pasted('Shelf\t"""Hi""\nthere"'), [["Shelf", '"Hi"\nthere']]);
 });
 
+test("a short Markdown table does not hide the prose that follows it", () => {
+  const text = "| Visual | Audio |\n| --- | --- |\n| Wide | Hello |\nOne\nTwo\nThree\nFour\nFive";
+  assert.equal(detectTwoColumnFormat(text), null);
+});
+
+test("dialogue quotes on a complete spreadsheet row cannot bring Notes into Audio", () => {
+  assert.deepEqual(pasted('Visual\tAudio\tNotes\nWide\t"Hello there\tfix tone"'), [["Wide", '"Hello there']]);
+});
+
 test("quoted tabs stay in their spreadsheet cell without shifting the next column", () => {
   assert.deepEqual(pasted('Visual\tAudio\tNotes\nWide\t"Hello\tthere\nstill speaking"\tprivate'), [
     ["Wide", "Hello\tthere\nstill speaking"]
