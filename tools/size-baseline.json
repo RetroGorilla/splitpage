@@ -94,7 +94,7 @@
 
     {"file":"src/features/packaging/board.ts","function":"createPackagingBoard","lines":306},
 
-    {"file":"src/features/prompter/prompter.ts","lines":1692},
+    {"file":"src/features/prompter/prompter.ts","lines":1712},
 
     {"file":"src/features/rows/render.ts","lines":1305},
 

@@ -2599,12 +2599,18 @@ test("Beats mode Next, Previous and arrow keys reset voice tracking onto the cue
     press("ArrowRight");
     assert.equal(readout(), "Beat A.3 of 3");
     assert.equal(highlighted(), "Third");
+    say("Second beat starts right");
+    assert.equal(highlighted(), "Third");
+    assert.equal(readout(), "Beat A.3 of 3");
     say("Third beat finishes");
     assert.equal(highlighted(), "finishes");
 
     (document.getElementById("pp-scene-prev") as HTMLElement).click();
     assert.equal(readout(), "Beat A.2 of 3");
     assert.equal(highlighted(), "Second");
+    say("Third beat finishes up");
+    assert.equal(highlighted(), "Second");
+    assert.equal(readout(), "Beat A.2 of 3");
     say("Second beat starts");
     assert.equal(highlighted(), "starts");
 

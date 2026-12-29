@@ -69,6 +69,7 @@ interface PrompterState {
   playRate: number;
   readingSeconds: number;
   voiceAdvancedAt: number | null;
+  voiceCuePending: boolean;
   voiceMissed: number;
   recognition: VoiceRecognition | null;
   voiceStarting: boolean;
@@ -117,6 +118,7 @@ function freshState(): PrompterState {
     playRate: 0,
     readingSeconds: 0,
     voiceAdvancedAt: null,
+    voiceCuePending: false,
     voiceMissed: 0,
     recognition: null,
     voiceStarting: false,
@@ -642,7 +644,7 @@ function cueBeat(idx: number): boolean {
 
 function syncVoiceToBeat(beat: number): void {
   if (ports.state.voiceFollowing() || state.voiceStarting) {
-    resetVoiceCursor(state.beatWordStart[beat] as number);
+    resetVoiceCursor(state.beatWordStart[beat] as number, true);
     applySpokenUpTo(state.wordCursor);
   } else clearSpokenHighlights();
 }
@@ -1202,6 +1204,14 @@ function onSpeechTranscript(): void {
   const now = performance.now();
   const inFlow = state.voiceAdvancedAt !== null && now - state.voiceAdvancedAt < VOICE_FLOW_MS;
   const next = voiceJump({ recent, script: state.speakNorms, cursor: state.speakCursor, inFlow, guess: state.interimTranscript !== "" });
+  if (state.voiceCuePending && next !== -1) {
+    // why: speech from the previous beat can arrive after a manual cue, before the reader starts the new beat
+    if (state.promptBeatMode && state.promptBeatIndex !== -1 && beatAtWord(state.speakable[next] as number) !== state.promptBeatIndex) {
+      state.finalTranscript = "";
+      return;
+    }
+    state.voiceCuePending = false;
+  }
 
   state.voiceMissed = next === -1 ? state.voiceMissed + 1 : 0;
   if (next !== -1 && next !== state.speakCursor) {
@@ -1233,7 +1243,8 @@ function releaseVoiceStream(): void {
   state.voiceTrack = null;
 }
 
-function resetVoiceCursor(readingWord: number): void {
+function resetVoiceCursor(readingWord: number, manual = false): void {
+  state.voiceCuePending = manual;
   state.finalTranscript = "";
   state.interimTranscript = "";
   state.voiceAdvancedAt = null;
