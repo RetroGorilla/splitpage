@@ -129,19 +129,20 @@ function namedGridWidth(header: readonly string[] | undefined): number {
   return header && header.length > 1 && columnIndicesFromHeader(header).visualIdx !== -1 ? header.length : 0;
 }
 
-function quotedCellEnd(text: string, from: number, width: number, column: number): number {
+function quotedCellEnd(text: string, from: number, width: number, column: number, scriptWidth: number): number {
   const end = closingQuote(text, from);
   if (end === -1 || !/^[\t\n]?$/.test(text.charAt(end + 1))) return -1;
   const cell = text.slice(from + 1, end);
   if (width && cell.includes("\t") && !cell.includes("\n")) {
     const newline = text.indexOf("\n", end);
-      if (column + text.slice(from, newline < 0 ? undefined : newline).split("\t").length <= width) return -1;
+    if (column + text.slice(from, newline < 0 ? undefined : newline).split("\t").length <= width) return -1;
   }
   // why: rows can omit trailing fields, so joining dialogue across short rows can bring private Notes into Audio.
   if (cell.includes("\n") && cell.includes("\t")) {
     const columnsLeft = width - column;
-    if (columnsLeft <= 0 || (text[end + 1] === "\t") !== (columnsLeft > 1)) return -1;
+    if (columnsLeft <= 0 || (text[end + 1] === "\t") !== (columnsLeft > 1)) return cell.includes('""') ? end : -1;
     const lines = cell.split("\n");
+    if (width > scriptWidth && lines.every((line, i) => line.split("\t").length + (i === 0 ? column : 0) <= scriptWidth)) return end;
     const separateRows = lines.every((line, index) => {
       const fields = line.split("\t").length;
       return index === lines.length - 1 ? fields === column + 1 : fields <= (index === 0 ? columnsLeft : width);
@@ -181,15 +182,19 @@ function spreadsheetColumn(text: string): string[] | null {
 function tabRows(text: string): string[][] {
   const src = text.replace(/\r\n/g, "\n"), rows: string[][] = [], cellEnd = /[\t\n]|$/g;
   let row: string[] = [];
-  let width = 0;
+  let width = 0, scriptWidth = 0;
   for (let at = 0; at <= src.length;) {
-    const quoted = src[at] === '"' ? quotedCellEnd(src, at, width, row.length) : -1;
+    const quoted = src[at] === '"' ? quotedCellEnd(src, at, width, row.length, scriptWidth) : -1;
     cellEnd.lastIndex = quoted === -1 ? at : quoted + 1;
     const end = (cellEnd.exec(src) as RegExpExecArray).index;
     row.push(quoted === -1 ? src.slice(at, end) : src.slice(at + 1, quoted).replace(/""/g, '"'));
     if (src[end] !== "\t") {
       if (row.some(cell => cell.trim())) {
-        if (!rows.length) width = namedGridWidth(row);
+        if (!rows.length) {
+          width = namedGridWidth(row);
+          const { audioIdx, visualIdx } = columnIndicesFromHeader(row);
+          scriptWidth = Math.max(audioIdx, visualIdx) + 1;
+        }
         rows.push(row);
       }
       row = [];

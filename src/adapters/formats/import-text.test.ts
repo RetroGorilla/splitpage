@@ -150,6 +150,10 @@ test("dialogue quotes on a complete spreadsheet row cannot bring Notes into Audi
 });
 
 test("quoted tabs stay in their spreadsheet cell without shifting the next column", () => {
+  assert.deepEqual(pasted('Visual\tAudio\tNotes\nWide\t"Hello\nstill\tspeaking"\tprivate'), [["Wide", "Hello\nstill\tspeaking"]]);
+  assert.deepEqual(pasted('Visual\tAudio\tNotes\n"Left\tx\nright"\tAudio\tprivate'), [["Left\tx\nright", "Audio"]]);
+  assert.deepEqual(pasted('Shelf\t"She said ""hi""\nthen\tleft"\nDoor\tBye'), [["Shelf", 'She said "hi"\nthen\tleft'], ["Door", "Bye"]]);
+  assert.deepEqual(pasted('Visual\tAudio\tNotes\nWide\t"Say ""hi""\nthen\tgo"'), [["Wide", 'Say "hi"\nthen\tgo']]);
   assert.deepEqual(pasted('Visual\tAudio\tNotes\nWide\t"Hello\tthere\nstill speaking"\tprivate'), [
     ["Wide", "Hello\tthere\nstill speaking"]
   ]);
