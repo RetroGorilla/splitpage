@@ -38,7 +38,7 @@ type ReplyDraft = { body?: string; name?: string };
 type CommentMenuEvent = KeyboardEvent & { readonly target: HTMLElement };
 
 import { RECORD_CONFLICT_FIELD, conflictRecordPlace } from "../../core/document/record-conflict.ts";
-import { codePointPrefix, escapeHtml, typedText, safeId as safeIdFrom } from "../../core/document/text-policy.ts";
+import { codePointPrefix, escapeHtml, safeId as safeIdFrom } from "../../core/document/text-policy.ts";
 import { editableCellHtml } from "../common/editable-cell.ts";
 import { formatTimestampAbsolute } from "../../../shared/clock.ts";
 
@@ -61,7 +61,7 @@ import {
   compareCommentPositions
 } from "../../core/document/comments.ts";
 import { idMap } from "../../core/document/id-map.ts";
-import { normalizeTagName } from "../../core/document/tags.ts";
+import { createCommentAssignees } from "./assignees.ts";
 import { EDITOR_NAME_MAX } from "../../core/document/fields.ts";
 import { jumpBehavior, restartAnimation, setShown } from "../common/motion.ts";
 import { cleanAuthorName } from "../../core/document/people.ts";
@@ -322,25 +322,6 @@ function commentMatchesAssigneeFilter(c: CommentRenderRecord, assignee: string) 
   return matchesAssignee(c, assignee, function () { return getSavedAuthorName((ports as CommentsRuntimePorts).preferences); });
 }
 
-function commentAssigneeCandidates() {
-  const seen = idMap<boolean>(); const out: string[] = [];
-  function add(name: string | null | undefined) {
-    const clean = typedText(name || "").trim();
-    if (!clean || clean === "Anonymous") return;
-    const norm = normalizeTagName(clean);
-    if (seen[norm]) return;
-    seen[norm] = true;
-    out.push(clean);
-  }
-  (((ports as CommentsRuntimePorts).document.current() as CommentsReadDocument | null)?.people || []).forEach(function (p) { add(p.name); });
-  (((ports as CommentsRuntimePorts).document.current() as CommentsReadDocument | null)?.comments || []).forEach(function (c) {
-    add(c.author);
-    (c.replies || []).forEach(function (r) { add(r.author); });
-  });
-  out.sort(function (a, b) { return a.localeCompare(b); });
-  return out;
-}
-
 export function setCommentAssignee(id: string | null, name: string | null) {
   const idx = findCommentIndex(id);
   if (idx === -1) return;
@@ -352,25 +333,7 @@ export function setCommentAssignee(id: string | null, name: string | null) {
   editComment(setCommentAssigneeCommand(id as string, name, (ports as CommentsRuntimePorts).edits.stamps.clock));
 }
 
-function commentAssigneeOptionsHtml(current: string | undefined) {
-  const candidates = commentAssigneeCandidates();
-  let found = false;
-  let html = '<option value=""' + (current ? "" : " selected") + '>' +
-    (current ? "Unassigned" : "Assign…") + '</option>';
-  candidates.forEach(function (name) {
-    const sel = normalizeTagName(name) === normalizeTagName(current || "");
-    if (sel) found = true;
-    html += '<option value="' + escapeHtml(name) + '"' + (sel ? " selected" : "") + '>' + escapeHtml(name) + '</option>';
-  });
-  if (current && !found) {
-    html += '<option value="' + escapeHtml(current) + '" selected>' + escapeHtml(current) + '</option>';
-  }
-  return html;
-}
-
-function renderCommentFilterBar() {
-  const doc = (ports as CommentsRuntimePorts).document.current() as CommentsReadDocument | null;
-  if (!doc) return;
+function renderCommentFilterBar(doc: CommentsReadDocument) {
   const seg = document.getElementById("comments-filter-seg");
   if (seg) {
     const modeCounts = { open: 0, resolved: 0, all: 0 };
@@ -390,34 +353,11 @@ function renderCommentFilterBar() {
     });
   }
 
-  const select = (document.getElementById("comments-assignee-filter") as HTMLSelectElement | null);
-  if (!select) return;
-  const mode = (commentFilter as CommentFilter).mode;
-  function countFor(matcher: (comment: CommentRenderRecord) => boolean) {
-    let n = 0;
-    (doc as CommentsReadDocument).comments.forEach(function (c) { if (commentMatchesFilterMode(c, mode) && matcher(c)) n++; });
-    return n;
-  }
-  const meNorm = normalizeTagName(getSavedAuthorName((ports as CommentsRuntimePorts).preferences));
-  const candidates = commentAssigneeCandidates();
-  const current = (commentFilter as CommentFilter).assignee;
-  const currentIsSpecial = current === "" || current === "me" || current === "__unassigned__";
-  let currentFound = false;
-  let html = '<option value="">Everyone (' + countFor(function () { return true; }) + ')</option>' +
-    '<option value="me">Assigned to me (' + (meNorm ? countFor(function (c) { return normalizeTagName(c.assignee || "") === meNorm; }) : 0) + ')</option>' +
-    '<option value="__unassigned__">Unassigned (' + countFor(function (c) { return !c.assignee; }) + ')</option>' +
-    candidates.map(function (name) {
-      if (!currentIsSpecial && normalizeTagName(name) === normalizeTagName(current)) currentFound = true;
-      const norm = normalizeTagName(name);
-      return '<option value="' + escapeHtml(name) + '">' + escapeHtml(name) + ' (' +
-        countFor(function (c) { return normalizeTagName(c.assignee || "") === norm; }) + ')</option>';
-    }).join("");
-  if (!currentIsSpecial && current && !currentFound) {
-    html += '<option value="' + escapeHtml(current) + '">' + escapeHtml(current) + ' (' +
-      countFor(function (c) { return normalizeTagName(c.assignee || "") === normalizeTagName(current); }) + ')</option>';
-  }
-  select.innerHTML = html;
-  select.value = current;
+  const filter = commentFilter as CommentFilter;
+  const assignees = createCommentAssignees(doc, filter.mode);
+  const select = document.getElementById("comments-assignee-filter") as HTMLSelectElement | null;
+  if (select) assignees.renderFilter(select, filter.assignee, getSavedAuthorName((ports as CommentsRuntimePorts).preferences));
+  return assignees;
 }
 
 function formatRelativeTime(iso: string | null | undefined) {
@@ -639,8 +579,15 @@ const COUNTED_KINDS: Record<string, boolean> = { adopt: true, disk: true, recove
 
 export function commentsChanged(change: SessionChange) {
   if (COUNTED_KINDS[change.kind] || change.changes.whole || change.changes.docFields.indexOf("comments") !== -1) updateCommentsCount();
-  // why: Undo and co-writers change people without a full paint, and only the filter may be rebuilt under typing
-  if (change.changes.docFields.indexOf("people") !== -1 && !document.getElementById("comments-panel")?.hidden) renderCommentFilterBar();
+  if (!change.changes.docFields.includes("people") || document.getElementById("comments-panel")?.hidden) return;
+  const doc = (ports as CommentsRuntimePorts).document.current() as CommentsReadDocument | null;
+  if (!doc) return;
+  // why: Replacing cards while a co-writer changes people would interrupt a reply in progress.
+  const assignees = renderCommentFilterBar(doc);
+  const assigned = new Map(doc.comments.map(c => [c.id, c.assignee]));
+  document.querySelectorAll<HTMLSelectElement>("#comments-list .comment-assignee-select").forEach(select => {
+    select.innerHTML = assignees.optionsHtml(assigned.get(select.dataset.id ?? ""));
+  });
 }
 
 function updateCommentsCount() {
@@ -1108,7 +1055,8 @@ function commentResolvedNoteHtml(c: CommentRenderRecord) {
     (c.resolvedAt ? ' · ' + escapeHtml(formatRelativeTime(c.resolvedAt)) : '') + '</div>';
 }
 
-function commentCardHtml(c: CommentRenderRecord, num: number, liveText: string, place: { rowId: string; archived: boolean }) {
+function commentCardHtml(c: CommentRenderRecord, num: number, liveText: string, place: { rowId: string; archived: boolean },
+  assignees: ReturnType<typeof createCommentAssignees>) {
   if (c.kind === "conflict") return conflictCardHtml(c);
   const orphaned = !liveText;
   const jumpable = !orphaned && !place.archived;
@@ -1151,7 +1099,7 @@ function commentCardHtml(c: CommentRenderRecord, num: number, liveText: string, 
         '<span class="ev-field comment-assign">' +
           '<svg class="comment-assign-icon" aria-hidden="true"><use href="#i-person"/></svg>' +
           '<select class="comment-assignee-select" id="comment-assignee-' + c.id + '" data-id="' + c.id + '" aria-label="Assign this thread to">' +
-            commentAssigneeOptionsHtml(c.assignee) +
+            assignees.optionsHtml(c.assignee) +
           '</select>' +
           '<svg class="ev-chevron" aria-hidden="true"><use href="#i-chevron-down"/></svg>' +
         '</span>' +
@@ -1276,7 +1224,7 @@ export function renderComments() {
   if (bodyEdit && !bodyDraftExists(bodyEdit.record, doc.comments)) bodyEdit = null;
   const listEl = (document.getElementById("comments-list") as HTMLElement);
   if (!listEl) return;
-  renderCommentFilterBar();
+  const assignees = renderCommentFilterBar(doc);
   const playLeaving = holdCards(window, listEl);
   let items = doc.comments.filter(function (c) {
     return commentMatchesFilterMode(c, (commentFilter as CommentFilter).mode) && commentMatchesAssigneeFilter(c, (commentFilter as CommentFilter).assignee);
@@ -1295,7 +1243,8 @@ export function renderComments() {
   const nums = commentThreadNumbers();
   const { quotes, place } = commentAnchorQuotes(doc, (ports as CommentsRuntimePorts).text.inertBody);
   const card = function (c: CommentRenderRecord) {
-    return commentCardHtml(c, c.resolved ? 0 : nums[c.id] || 0, quotes.get(c.anchorId || c.id)?.join("") ?? "", place(c.anchorId || c.id, c.rowId));
+    return commentCardHtml(c, c.resolved ? 0 : nums[c.id] || 0, quotes.get(c.anchorId || c.id)?.join("") ?? "",
+      place(c.anchorId || c.id, c.rowId), assignees);
   };
   if ((ports as CommentsRuntimePorts).sort.current() === "by-scene") {
     const current = (ports as CommentsRuntimePorts).document.current();
