@@ -10,7 +10,7 @@ import { currentPlainTags } from "./plain-tags.ts";
 import { currentWhoList } from "./who-list.ts";
 import { onPainted } from "../../features/rows/render.ts";
 import { refreshGalleryOverlay } from "../../features/gallery/overlay.ts";
-import { renderRundown, setRundownExtraSeconds } from "../../features/rundown/rundown.ts";
+import { refreshRundownVisuals, renderRundown, setRundownExtraSeconds } from "../../features/rundown/rundown.ts";
 import { paintTargetOverlay } from "../../features/rundown/target.ts";
 import { refreshAnnotator } from "../../features/gallery/annotate.ts";
 import { productionPanelsOpen, renderProduction, updateGearCount, updateProductionCount } from "../../features/tags/panels.ts";
@@ -18,6 +18,7 @@ import { runBrollRefresh } from "../../features/broll/panel.ts";
 import { scheduleBrollRefresh, updateBrollBadge } from "./broll.ts";
 import { commentsChanged, renderComments, repaintComments } from "../../features/comments/comments.ts";
 import { paintWriterForScreen, writerControls } from "./writer.ts";
+import { paintGuard } from "./editor-owners.ts";
 import { nativeEditorActive } from "./shared-session.ts";
 import { renderWorkspace } from "./ports/workspace.ts";
 
@@ -51,12 +52,14 @@ function renderHistoryPanel(): void {
 
 export function mountPanelListenersFeature(): void {
   stopPanelListenersFeature();
+  const changedVisuals = new Set<string>();
   const stops: (() => void)[] = [
     onPainted((kind: string) => {
       if (kind === "rows") syncAnchorResolvedClasses(documentReader.current(), document);
       else if (kind === "screen") {
         if (viewFlags().writerOpen()) paintWriterForScreen();
         updateScriptStats();
+        if (viewFlags().writerOpen()) renderRundown();
         updateTagBadges();
         scheduleBrollRefresh();
         renderProduction();
@@ -76,6 +79,7 @@ export function mountPanelListenersFeature(): void {
     currentWhoList()?.onPicked(refreshTagViews) ?? (() => {}),
     onScriptStats((targetSeconds: number) => {
       setRundownExtraSeconds(targetSeconds);
+      if (viewFlags().writerOpen()) return;
       renderRundown();
       paintTargetOverlay();
     }),
@@ -83,6 +87,15 @@ export function mountPanelListenersFeature(): void {
     onSessionChange(statsFollowChange),
     onSessionChange(refreshAnnotator),
     onSessionChange(({ changes }) => {
+      const structural = changes.whole || changes.rowsInserted.length > 0 || changes.rowsRemoved.length > 0;
+      if (structural) changedVisuals.clear();
+      else if (!viewFlags().writerOpen()) {
+        for (const cell of changes.cells) if (cell.field === "visualText" && cell.rowId) changedVisuals.add(cell.rowId);
+        if (changedVisuals.size) requestRefresh("rundownVisuals");
+      }
+      if (!structural && paintGuard().shown() && changes.cells.some(cell => cell.field === "audioText")) {
+        requestRefresh("timing");
+      }
       if (!nativeEditorActive()) return;
       const { cells, docFields } = changes;
       const people = docFields.includes("people"), tags = docFields.includes("productionTags"), shots = docFields.includes("brollShots");
@@ -107,7 +120,11 @@ export function mountPanelListenersFeature(): void {
       if (jobs.has("production")) {
         if (productionPanelsOpen()) renderProduction();
         else updateTagBadges();
-        updateScriptStats();
+      }
+      if (jobs.has("timing") || (jobs.has("writerStats") && viewFlags().writerOpen())) updateScriptStats();
+      if (jobs.has("rundownVisuals")) {
+        if (!jobs.has("timing") && !viewFlags().writerOpen()) refreshRundownVisuals(changedVisuals);
+        changedVisuals.clear();
       }
       if (jobs.has("writerStats")) writerControls()?.updateWriterStats();
       if (jobs.has("broll")) runBrollRefresh();

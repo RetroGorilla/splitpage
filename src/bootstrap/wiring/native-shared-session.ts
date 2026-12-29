@@ -12,7 +12,6 @@ import { enterSharedDocument } from "../../core/migrate.ts";
 import type { DocumentShape, ValidatedDocument } from "../../core/document/validated.ts";
 import { scriptCellOf, sanitizeHtml } from "../richtext.ts";
 import { htmlWithoutSpots } from "../../features/common/dom.ts";
-import { paintRowTimes } from "../../features/rows/render.ts";
 import { scheduleUntaggedScan } from "../../features/tags/production-tags.ts";
 import { keepNativeFieldPaint, mountNativeSharedInput } from "./native-shared-input.ts";
 import { captureNativeSwitchSelection, visualTextSurface } from "./native-narration-surfaces.ts";
@@ -31,7 +30,6 @@ import { notices } from "./ports/effects.ts";
 import { trackUnconfirmedEdits } from "./unconfirmed-edits.ts";
 import type { UnconfirmedEdits } from "./unconfirmed-edits.ts";
 import { viewFlags } from "./preferences-owner.ts";
-import { currentRowsRender } from "./render.ts";
 import { editAllowed, pendingAttribution, requestRefresh } from "./session-owner.ts";
 import type { SharedEditorBackend, SharedSwitchPorts } from "./shared-session.ts";
 import { fileTitleCommand } from "../../application/commands/title.ts";
@@ -166,6 +164,7 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
       else paintGuard().whileShown(emit);
       if (writerShown && buffered && row && buffered.cell instanceof HTMLElement) writerFlow?.markShownBeat?.(buffered.beat, buffered.cell, row);
       requestRefresh("production");
+      if (buffered?.field === "audioText") requestRefresh("timing");
       if (writerShown) requestRefresh("writerStats");
       else {
         if (buffered?.field === "visualText") requestRefresh("broll");
@@ -346,10 +345,7 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
       if (!stopRecords) {
         const stopFollow = followTypedCaret(window);
         const stopEvents = mountNativeRecordEvents(records);
-        const stopTimes = session.subscribe(change => {
-          if (currentRowsRender() && change.changes.cells.some(({ field }) => field === "lengthSeconds")) paintRowTimes();
-        });
-        stopRecords = () => { try { stopEvents(); } finally { stopTimes(); stopFollow(); } };
+        stopRecords = () => { try { stopEvents(); } finally { stopFollow(); } };
       }
       input ??= mountNativeSharedInput({
         native, session, editAttribution, preparePictures: records.preparePictures, now: ports.now, report: ports.report,
