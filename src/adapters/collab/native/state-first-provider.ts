@@ -24,8 +24,20 @@ function relayLacks(ours: Uint8Array, theirs: Uint8Array): boolean {
   const local = Y.decodeUpdate(ours);
   if (local.structs.length) return true;
   const known = Y.decodeUpdate(theirs).ds.clients;
-  return [...local.ds.clients].some(([client, deleted]) => deleted.some(mine =>
-    !known.get(client)?.some(item => item.clock <= mine.clock && item.clock + item.len >= mine.clock + mine.len)));
+  for (const [client, deleted] of local.ds.clients) {
+    const ranges = known.get(client) ?? [];
+    let next = 0, coveredUntil = 0;
+    for (const mine of deleted) {
+      // why: Yjs orders deletions by clock, and one wider relay range may cover several local deletions.
+      let range = ranges[next];
+      while (range && range.clock <= mine.clock) {
+        coveredUntil = Math.max(coveredUntil, range.clock + range.len);
+        range = ranges[++next];
+      }
+      if (coveredUntil < mine.clock + mine.len) return true;
+    }
+  }
+  return false;
 }
 
 function syncPayload(bytes: Uint8Array): Uint8Array {

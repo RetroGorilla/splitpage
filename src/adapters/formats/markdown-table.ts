@@ -1,6 +1,7 @@
 import markdownit from "markdown-it";
 import type { RowMedia } from "./markdown-media.ts";
 import { MEDIA_LINES_META_RE, takeRowMedia } from "./markdown-media.ts";
+import { scriptColumn } from "./script-column.ts";
 
 export interface MarkdownTableRow {
   readonly media?: readonly RowMedia[];
@@ -30,8 +31,8 @@ export function isStackedSectionHeading(lines: readonly string[], at: number): b
 }
 
 export function columnIndicesFromHeader(header: readonly string[]): ColumnIndices {
-  let visualIdx = header.findIndex(function (c) { return VISUAL_HEADER_RE.test(c.trim()); });
-  let audioIdx = header.findIndex(function (c) { return AUDIO_HEADER_RE.test(c.trim()); });
+  let visualIdx = scriptColumn(header, "visual", c => VISUAL_HEADER_RE.test(c.trim()));
+  let audioIdx = scriptColumn(header, "audio", c => AUDIO_HEADER_RE.test(c.trim()));
   if (visualIdx !== -1 && audioIdx === -1) audioIdx = visualIdx === 0 ? 1 : 0;
   else if (audioIdx !== -1 && visualIdx === -1) visualIdx = audioIdx === 0 ? 1 : 0;
   return { visualIdx: visualIdx, audioIdx: audioIdx };
@@ -52,6 +53,10 @@ function splitTableRowCells(line: string): string[] {
 
 function isTableDivider(cells: readonly string[]): boolean {
   return cells.every(c => /^:?-{2,}:?$/.test(c) || c === "");
+}
+
+export function isMarkdownTableDivider(line: string | undefined): boolean {
+  return !!line && line.includes("|") && line.includes("-") && isTableDivider(splitTableRowCells(line));
 }
 
 export function markdownExportScript(text: unknown): string {
@@ -82,7 +87,7 @@ export function parseMarkdownTable(text: unknown, opts?: { readonly keepEmpty?: 
     const cells = splitTableRowCells(line);
     if (isTableDivider(cells)) return;
     const next = lines[at + 1];
-    if (!rows.length && next?.includes("|") && next.includes("-")) hasDivider = isTableDivider(splitTableRowCells(next));
+    if (!rows.length) hasDivider = isMarkdownTableDivider(next);
     rows.push(cells);
   });
   const first = rows[0];

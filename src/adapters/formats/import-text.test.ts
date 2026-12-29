@@ -62,6 +62,18 @@ test("tab-separated import skips a leading index column and keeps empty visuals"
   ]);
 });
 
+test("Visual and Audio take precedence over earlier table aliases", () => {
+  for (const headings of [["Scene", "Script", "Audio", "Visual"], ["Shot", "VO", " Audio ", "VISUAL"]]) {
+    const content = ["1", "draft", "Welcome", "Wide"];
+    for (const text of [
+      headings.join("\t") + "\n" + content.join("\t"),
+      "| " + headings.join(" | ") + " |\n| -- | -- | -- | -- |\n| " + content.join(" | ") + " |"
+    ]) {
+      assert.deepEqual(parseImportRows(text, "twocolumn")?.map(row => [row.visualText, row.audioText]), [["Wide", "Welcome"]]);
+    }
+  }
+});
+
 test("tab-separated import ignores trailing notes and keeps empty audio", () => {
   const text = "Visual\tAudio\tNotes\nWide shot\tHello there.\tReview\nClose-up\t\tMaybe";
   assert.equal(detectTwoColumnFormat(text), "tab");
@@ -143,6 +155,45 @@ test("a spreadsheet cell with line breaks stays one cell, its doubled quotes sin
   assert.deepEqual(pasted('Shelf\t"""Hi""\nthere"'), [["Shelf", '"Hi"\nthere']]);
 });
 
+test("a short Markdown table does not hide the prose that follows it", () => {
+  const text = "| Visual | Audio |\n| --- | --- |\n| Wide | Hello |\nOne\nTwo\nThree\nFour\nFive";
+  assert.equal(detectTwoColumnFormat(text), null);
+});
+
+test("dialogue quotes on a complete spreadsheet row cannot bring Notes into Audio", () => {
+  assert.deepEqual(pasted('Visual\tAudio\tNotes\nWide\t"Hello there\tfix tone"'), [["Wide", '"Hello there']]);
+  assert.deepEqual(pasted('Visual\tAudio\tNotes\tStatus\nWide\t"Hello\tfix tone"'), [["Wide", '"Hello']]);
+  assert.deepEqual(pasted('Visual\tAudio\tNotes\nWide\t"Hello\tprivate1\nMid\tstill talking\nClose\tBye."\tprivate2'),
+    [["Wide", '"Hello'], ["Mid", "still talking"], ["Close", 'Bye."']]);
+  assert.deepEqual(pasted('Visual\tAudio\tNotes\nWide\t"Hello\tsay ""softly""\nClose\tBye."\tprivate2'),
+    [["Wide", '"Hello'], ["Close", 'Bye."']]);
+  assert.deepEqual(pasted('Visual\tAudio\tNotes\nWide\t"Hello\tsay ""softly""\nClose\tBye."'),
+    [["Wide", '"Hello'], ["Close", 'Bye."']]);
+  assert.deepEqual(pasted('Notes\tVisual\tAudio\tStatus\nn1\tWide\t"Hello\nprivate\tClose\tBye."\tdone'),
+    [["Wide", '"Hello'], ["Close", 'Bye."']]);
+  assert.deepEqual(pasted('Visual\tNotes\tAudio\tStatus\nWide\tn1\t"Hello\nClose\tprivate\tBye."\tdone'),
+    [["Wide", '"Hello'], ["Close", 'Bye."']]);
+});
+
+test("quoted tabs stay in their spreadsheet cell without shifting the next column", () => {
+  assert.deepEqual(pasted('Visual\tAudio\tNotes\nWide\t"Hello\nstill\tspeaking"\tprivate'), [["Wide", "Hello\nstill\tspeaking"]]);
+  assert.deepEqual(pasted('Visual\tAudio\tNotes\n"Left\tx\nright"\tAudio\tprivate'), [["Left\tx\nright", "Audio"]]);
+  assert.deepEqual(pasted('Shelf\t"She said ""hi""\nthen\tleft"\nDoor\tBye'), [["Shelf", 'She said "hi"\nthen\tleft'], ["Door", "Bye"]]);
+  assert.deepEqual(pasted('Visual\tAudio\tNotes\nWide\t"Say ""hi""\nthen\tgo"'), [["Wide", 'Say "hi"\nthen\tgo']]);
+  assert.deepEqual(pasted('Visual\tAudio\tNotes\nWide\t"Hello\tthere\nstill speaking"\tprivate'), [
+    ["Wide", "Hello\tthere\nstill speaking"]
+  ]);
+  assert.deepEqual(pasted('Visual\tAudio\n"Left\nthen\tright"\t"Yes\tand\nno"'), [
+    ["Left\nthen\tright", "Yes\tand\nno"]
+  ]);
+  assert.deepEqual(pasted('Visual\tAudio\tNotes\nWide\t"Hello\tthere"\tprivate\n"Left\tRight"\t"She said ""yes"""\tprivate'), [
+    ["Wide", "Hello\tthere"], ["Left\tRight", 'She said "yes"']
+  ]);
+  assert.deepEqual(pasted('Visual\tAudio\nWide\t"Hello\tthere"\nClose\t"Goodbye."'), [
+    ["Wide", "Hello\tthere"], ["Close", '"Goodbye."']
+  ]);
+});
+
 test("one spreadsheet column keeps one audio beat per copied cell, including tabs and blank lines inside cells", () => {
   const text = 'Intro\r\n"Line one\nline two\n\nShe said ""hi"""\r\n"A\tB"\r\n"Two\nlines"\r\nLast.';
   assert.equal(detectTwoColumnFormat(text), null);
@@ -179,10 +230,27 @@ test("paragraph paste preserves dialogue quotes, quotes around prose, mid-paragr
 });
 
 test("a writer's own quote marks in tab-separated text stay, in one cell or over two beats", () => {
+  assert.deepEqual(pasted('Visual\tAudio\tNotes\nWide\t"Hello\tprivate1\nClose\tBye."\tprivate2'), [
+    ["Wide", '"Hello'], ["Close", 'Bye."']
+  ]);
+  assert.deepEqual(pasted('Visual\tAudio\nWide\t"Hello\nClose\tBye."'), [
+    ["Wide", '"Hello'], ["Close", 'Bye."']
+  ]);
   assert.deepEqual(pasted('"Hello," she said\tShelf\n"Goodbye."\tDoor'), [['"Hello," she said', "Shelf"], ['"Goodbye."', "Door"]]);
   assert.deepEqual(pasted('Shelf\t"Hello there.\nDoor\tBye now."'), [["Shelf", '"Hello there.'], ["Door", 'Bye now."']]);
   assert.deepEqual(pasted('"Hello there.\tShelf\n"Bye now."\tDoor'), [['"Hello there.', "Shelf"], ['"Bye now."', "Door"]]);
   assert.deepEqual(pasted('Shelf\t"\nDoor\tBye.'), [["Shelf", '"'], ["Door", "Bye."]]);
+});
+
+test("pipes inside a named spreadsheet grid stay with their column", () => {
+  assert.deepEqual(pasted("Visual\tAudio\nWide\tOne | two\nClose\tThree | four\nEnd\tFive | six"), [
+    ["Wide", "One | two"], ["Close", "Three | four"], ["End", "Five | six"]
+  ]);
+  assert.deepEqual(pasted("VO\tShot\nOne\tA | B\nTwo\tC | D"), [["A | B", "One"], ["C | D", "Two"]]);
+  assert.equal(detectTwoColumnFormat("| Visual |\tAudio |\n| -- |\t-- |\n| Wide |\tOne |"), "table");
+  const aligned = "Visual\t| Audio\n---\t| ---\nWide\t| Welcome";
+  assert.equal(detectTwoColumnFormat(aligned), "table");
+  assert.deepEqual(parseImportRows(aligned, "twocolumn")?.map(row => [row.visualText, row.audioText]), [["Wide", "Welcome"]]);
 });
 
 test("detection keeps its label and delimiter thresholds", () => {
