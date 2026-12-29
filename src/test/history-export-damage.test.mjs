@@ -32,9 +32,9 @@ async function harness(t, kind, snapshots = [good, bad], fields = {}, options = 
   probe.idb = (options) => createIdbHistoryTestBackend({ ...options, indexedDB: factory });
   if (kind === "filesystem") {
     const dir = await fsp.mkdtemp(path.join(os.tmpdir(), "splitpage-history-export-"));
-    t.after(() => fsp.rm(dir, { recursive: true, force: true }));
     const backend = createHistoryFsBackend({ dir, fs, fsp, path, crypto, projectHistoryBucket });
-    await backend.exclusive(async (tx) => { await tx.put(sha, stateJson); await tx.commit(buckets, []); });
+    t.after(async () => { await backend.exclusive(() => null, { write: false }); await fsp.rm(dir, { recursive: true, force: true }); });
+    await backend.exclusive(async (tx) => { if (!options.withoutBodies) await tx.put(sha, stateJson); await tx.commit(buckets, []); });
     const store = createHistoryStore({ backend, now: () => 2000, hashText: (body) => crypto.createHash("sha256").update(body).digest("hex") });
     bridge = {
       historyListDocs: () => store.listDocs(),
@@ -48,7 +48,7 @@ async function harness(t, kind, snapshots = [good, bad], fields = {}, options = 
   if (!bridge) await storage.controls.forceBackend(kind);
   const backend = await storage.resolveHistoryBackend();
   if (!bridge) {
-    await backend.store.backend.seed(buckets, { [sha]: stateJson });
+    await backend.store.backend.seed(buckets, options.withoutBodies ? {} : { [sha]: stateJson });
     inspect = () => backend.store.backend.inspect();
   }
   const owner = startOwner(t, storage, options.pictures || { intern: () => null, persist: async () => [], ensureBytes: async () => [],
@@ -156,11 +156,11 @@ for (const kind of ["memory", "idb", "filesystem"]) {
   });
 
   test(`[${kind}] missing bodies are counted instead of silently omitted`, async (t) => {
-    const h = await harness(t, kind, [good]);
-    h.backend.get = async () => null;
+    const h = await harness(t, kind, [good], {}, { withoutBodies: true });
     const out = await h.owner.exportHistoryAll();
     assert.equal(out.docs[0].snapshots.length, 0);
     assert.equal(out.omittedSnapshots, 2);
+    assert.deepEqual((await h.owner.listDocHistory(docId)).entries, [], "the read still removes a version whose body is gone");
   });
 
   test(`[${kind}] quarantined and opaque entries remain reported during export`, async (t) => {
@@ -283,14 +283,16 @@ test("an unavailable persistent image store never offers a partial export", asyn
 });
 
 test("choosing export rest rereads fresh history and includes recovered versions", async (t) => {
-  const h = await harness(t, "memory", [good, { ...good, id: "other" }]);
-  const get = h.backend.get;
-  h.backend.get = (bucket, id, options) => id === "intact" ? Promise.reject(new Error("locked")) : get(bucket, id, options);
+  const otherBody = JSON.stringify({ docId, title: "Other", rows: [] }), otherSha = crypto.createHash("sha256").update(otherBody).digest("hex");
+  const h = await harness(t, "memory", [good, { ...good, id: "other", sha: otherSha }]);
+  const stored = h.backend.store.backend, exclusive = stored.exclusive;
+  await stored.seed(await h.backend.store.rawIndex(), { [sha]: stateJson, [otherSha]: otherBody });
+  stored.exclusive = (job, options) => exclusive((tx) => job({ ...tx, get: (wanted) => wanted === sha ? Promise.reject(new Error("locked")) : tx.get(wanted) }), options);
   const a = appHarness(t, h.owner);
   await a.app.exportAppData();
   assert.equal(a.delivered.length, 0);
   assert.equal(a.choices.length, 1);
-  h.backend.get = get;
+  stored.exclusive = exclusive;
   const fresh = JSON.stringify({ docId, title: "Added after the prompt", rows: [] });
   assert.equal((await h.backend.store.put(docId, { id: "new", atMs: 3000 }, fresh)).stored, true);
   const before = await h.inspect();

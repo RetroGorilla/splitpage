@@ -143,6 +143,13 @@ export interface HistoryTestingStorage extends HistoryStorage {
   readonly controls: Pick<HistoryTestControls, "forceBackend" | "injectFault" | "releaseDelayedPut" | "releaseDelayedImport" | "importGateHit" | "setCapOverride">;
 }
 
+export interface HistoryExportSource {
+  readonly docs: readonly { docId: string; title: unknown; lastOpenedAt: number; damaged: number; metas: readonly HistorySnapshotMeta[] }[];
+  readonly older: readonly HistorySnapshotMeta[];
+  readonly olderDamaged: number;
+  readonly read: (wanted: readonly { bucket: string; id: string }[]) => Promise<PromiseSettledResult<HistorySnapshotReply | null>[]>;
+}
+
 export interface HistoryResolvedBackend {
   name: string;
   persistent: boolean;
@@ -159,7 +166,7 @@ export interface HistoryResolvedBackend {
   readonly get: (bucket: string, id: string) => Promise<HistorySnapshotReply | null>;
   readonly touch: (docId: string, title: string) => Promise<unknown>;
   readonly copy: (from: string, to: string) => Promise<{ ok: boolean; copied: number; code?: string | undefined }>;
-  readonly rawDocIds: () => Promise<string[] | null>;
+  readonly exportSource: () => Promise<HistoryExportSource | null>;
   readonly rawDoc: (bucket: string) => Promise<{ title: unknown; lastOpenedAt: number; damaged?: number } | null>;
   readonly rawList: (bucket: string) => Promise<HistorySnapshotMeta[]>;
   readonly importOlder: (entries: HistorySnapshotRead[]) => Promise<{ ok: boolean; added: number; count?: number; code?: string }>;
