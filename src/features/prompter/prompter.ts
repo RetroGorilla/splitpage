@@ -3,7 +3,7 @@ import { numberHtml } from "../common/number-html.ts";
 import { forgetReadingLine, sizePrompterBar } from "./bar-fit.ts";
 import { firstSurvivingBeat, indexBeatRows, lineBreaksChanged, paragraphMembership, resolveWordAtPlace } from "./beat-place.ts";
 import type { PrompterLineBreaks, PrompterWordPlace } from "./beat-place.ts";
-import { VOICE_FLOW_MS, voiceJump } from "./voice-match.ts";
+import { VOICE_FLOW_MS, matchedWords, voiceJump } from "./voice-match.ts";
 import { VOICE_NOT_MATCHING, isClearableVoiceWarning, voiceLostPlace, voiceWarningText } from "./voice-warnings.ts";
 import { estimatedSeconds, formatTimecode, rowSeconds } from "../../core/production/timing.ts";
 import { withoutCues } from "../../core/text/cues.ts";
@@ -69,7 +69,7 @@ interface PrompterState {
   playRate: number;
   readingSeconds: number;
   voiceAdvancedAt: number | null;
-  voiceCuePending: boolean;
+  voiceCueUntil: number;
   voiceMissed: number;
   recognition: VoiceRecognition | null;
   voiceStarting: boolean;
@@ -118,7 +118,7 @@ function freshState(): PrompterState {
     playRate: 0,
     readingSeconds: 0,
     voiceAdvancedAt: null,
-    voiceCuePending: false,
+    voiceCueUntil: 0,
     voiceMissed: 0,
     recognition: null,
     voiceStarting: false,
@@ -1204,13 +1204,14 @@ function onSpeechTranscript(): void {
   const now = performance.now();
   const inFlow = state.voiceAdvancedAt !== null && now - state.voiceAdvancedAt < VOICE_FLOW_MS;
   const next = voiceJump({ recent, script: state.speakNorms, cursor: state.speakCursor, inFlow, guess: state.interimTranscript !== "" });
-  if (state.voiceCuePending && next !== -1) {
+  if (now < state.voiceCueUntil && next !== -1 && state.promptBeatMode && state.promptBeatIndex !== -1) {
     // why: speech from the previous beat can arrive after a manual cue, before the reader starts the new beat
-    if (state.promptBeatMode && state.promptBeatIndex !== -1 && beatAtWord(state.speakable[next] as number) !== state.promptBeatIndex) {
+    const first = next - Math.max(1, matchedWords(recent, state.speakNorms, next)) + 1;
+    if (beatAtWord(state.speakable[next] as number) < state.promptBeatIndex || beatAtWord(state.speakable[first] as number) > state.promptBeatIndex) {
       state.finalTranscript = "";
       return;
     }
-    state.voiceCuePending = false;
+    state.voiceCueUntil = 0;
   }
 
   state.voiceMissed = next === -1 ? state.voiceMissed + 1 : 0;
@@ -1244,7 +1245,6 @@ function releaseVoiceStream(): void {
 }
 
 function resetVoiceCursor(readingWord: number, manual = false): void {
-  state.voiceCuePending = manual;
   state.finalTranscript = "";
   state.interimTranscript = "";
   state.voiceAdvancedAt = null;
@@ -1252,6 +1252,7 @@ function resetVoiceCursor(readingWord: number, manual = false): void {
   const restart = state.speakable.findIndex(at => at >= readingWord);
   state.speakCursor = readingWord < 0 ? -1 : restart < 0 ? state.speakable.length - 1 : restart;
   state.wordCursor = state.speakable[state.speakCursor] ?? -1;
+  state.voiceCueUntil = manual && restart >= 0 && beatAtWord(state.wordCursor) === state.promptBeatIndex ? performance.now() + 1500 : 0;
 }
 
 export async function startVoiceFollow(): Promise<void> {

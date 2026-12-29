@@ -2626,6 +2626,24 @@ test("Beats mode Next, Previous and arrow keys reset voice tracking onto the cue
   } finally { mounted.dispose(); runtime.dispose(); }
 });
 
+test("a voice result spanning a one-word cue and the next beat still finishes the cue", async t => {
+  const recognition = new FakeRecognition();
+  const { runtime, scroller } = liveBeatHarness(t, [
+    { id: "a", audioText: "First comes this." }, { id: "b", audioText: "Yes." }, { id: "c", audioText: "Then we go now." }
+  ], true, { available: () => true, hasRelay: () => true, createRelay: () => recognition });
+  const mounted = mountPrompter({ window: win as unknown as Window, ports: runtime });
+  scroller.scrollTo = () => {};
+  try {
+    runtime.openPrompter();
+    await runtime.startVoiceFollow();
+    runtime.setPrompterControlsHidden(false);
+    (document.getElementById("pp-scene-next") as HTMLElement).click();
+    assert.equal(document.getElementById("pp-scene-readout")?.textContent, "Beat A.2 of 3");
+    recognition.onresult?.({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: "yes then we" } }] });
+    assert.equal(document.getElementById("pp-scene-readout")?.textContent, "Beat A.3 of 3");
+  } finally { mounted.dispose(); runtime.dispose(); }
+});
+
 function sendRemoteChange(listener: SessionListener | null, change: Parameters<SessionListener>[0]) {
   assert.ok(listener);
   listener(change);
