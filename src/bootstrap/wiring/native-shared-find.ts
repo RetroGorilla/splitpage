@@ -321,7 +321,10 @@ export function createNativeEditorFind({ native, session, input, editAttribution
             step = native.commands.replaceText.withSelection(range, range, insert.runs, editAttribution(), undefined, true);
           }
           if (step.result.kind === "refused" || step.result.kind === "recovery") { typing.refuseCommand(step.result.reason); return null; }
-          if (step.result.kind === "unchanged") return { changed: 0, left, reason };
+          if (step.result.kind === "unchanged") {
+            const alreadyMatched = index !== null && target.cell === "name" && source.text.slice(start, end) === text;
+            return { changed: 0, left, reason, alreadyMatched };
+          }
           const landing = start + length;
           let after: NativeTextRange | null = null;
           if (target.cell === "narration" || edit.projected) {

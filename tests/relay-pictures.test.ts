@@ -3,7 +3,7 @@ import { fork } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import fs from "node:fs";
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import fsp, { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { Agent, request, ServerResponse } from "node:http";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
@@ -112,6 +112,44 @@ test("completed pictures are scoped to a script and an active invitation", async
   f.relay.revokeInvitation(f.first.id);
   assert.equal((await f.get("first", f.first.token)).status, 403);
   assert.equal((await f.put(png)).status, 403);
+});
+
+test("picture verification requires active upload access and freshly checks this script's file", async () => {
+  await using f = await fixture();
+  const origin = "http://localhost";
+  const proof = "X-Splitpage-Verified-Sha256";
+  const head = (token = f.first.token, script = "first", from = origin) => fetch(f.url(script), {
+    method: "HEAD", headers: { origin: from, authorization: "Bearer " + token }
+  });
+  const options = await fetch(f.url(), { method: "OPTIONS", headers: { origin, "access-control-request-method": "HEAD" } });
+  assert.equal(options.status, 204);
+  assert.ok(options.headers.get("access-control-allow-methods")?.includes("HEAD"));
+  assert.equal((await f.put(png)).status, 201);
+  const verified = await head();
+  assert.equal(verified.status, 200);
+  assert.equal(verified.headers.get("access-control-allow-origin"), origin);
+  assert.equal(verified.headers.get("access-control-expose-headers"), proof);
+  assert.equal(verified.headers.get(proof), hash(png));
+  assert.equal(verified.headers.get("cache-control"), "no-store");
+  assert.equal(verified.body, null);
+  assert.equal((await head(f.second.token, "second")).status, 404);
+  assert.equal((await head(f.second.token)).status, 403);
+  assert.equal((await head(f.first.token, "first", "http://other.test")).status, 403);
+  const viewer = f.relay.issueInvitation("first", "viewer", "viewer");
+  assert.equal((await head(viewer.token)).status, 403);
+  const file = join(f.pictures, hash(png));
+  for (const bad of [png.subarray(1), Buffer.concat([png, Buffer.alloc(1)]), Buffer.alloc(png.length)]) {
+    await writeFile(file, bad);
+    const reply = await head();
+    assert.equal(reply.status, 409);
+    assert.equal(reply.headers.has(proof), false);
+  }
+  await rm(file);
+  assert.equal((await head()).status, 404);
+  assert.equal((await f.put(png)).status, 204);
+  assert.equal((await head()).headers.get(proof), hash(png));
+  f.relay.revokeInvitation(f.first.id);
+  assert.equal((await head()).status, 403);
 });
 
 test("revoking a reader after its picture's last byte leaves the reused keep-alive connection working", async t => {
@@ -224,6 +262,27 @@ test("picture storage enforces the per-script quota", async () => {
   assert.equal((await f.put(left, hash(left), f.second.token, "image/png", "second")).status, 201);
 });
 
+test("a verified retry repairs the script's stored length and image type", async () => {
+  await using f = await fixture();
+  assert.equal((await f.put(png)).status, 201);
+  const head = () => fetch(f.url(), { method: "HEAD", headers: { authorization: "Bearer " + f.first.token } });
+  for (const [size, type] of [[png.length + 1, "image/png"], [png.length, "image/gif"], [png.length - 1, "image/jpeg"]] as const) {
+    {
+      using db = openWriter(f.directory);
+      db.prepare("UPDATE script_pictures SET bytes = ?, mime = ? WHERE script = ? AND sha = ?").run(size, type, "first", hash(png));
+    }
+    assert.equal((await head()).status, 409);
+    assert.equal((await f.put(png, hash(png), f.first.token, "image/gif")).status, 415);
+    assert.equal((await head()).status, 409);
+    assert.equal((await f.put(png)).status, 204);
+    assert.equal((await head()).status, 200);
+    const read = await f.get("first", f.first.token);
+    assert.equal(read.headers.get("content-type"), "image/png");
+    assert.equal(read.headers.get("content-length"), String(png.length));
+    assert.deepEqual(Buffer.from(await read.arrayBuffer()), png);
+  }
+});
+
 test("a retry or a second script's upload restores a missing picture body", async () => {
   await using f = await fixture();
   const body = join(f.pictures, hash(png));
@@ -242,6 +301,77 @@ test("a retry or a second script's upload restores a missing picture body", asyn
   }
 });
 
+test("a retry or a second script's upload repairs a damaged picture body", async () => {
+  await using f = await fixture();
+  const sha = hash(png);
+  const body = join(f.pictures, sha);
+  assert.equal((await f.put(png)).status, 201);
+
+  const damaged = Buffer.from(png);
+  damaged.writeUInt8(damaged.readUInt8(damaged.length - 1) ^ 1, damaged.length - 1);
+  await writeFile(body, damaged);
+  assert.equal((await f.put(png)).status, 204);
+  assert.deepEqual(await readFile(body), png);
+  let downloaded = await f.get("first", f.first.token);
+  assert.equal(downloaded.status, 200);
+  assert.deepEqual(Buffer.from(await downloaded.arrayBuffer()), png);
+
+  await writeFile(body, png.subarray(0, 10));
+  assert.equal((await f.put(png, sha, f.second.token, "image/png", "second")).status, 201);
+  assert.deepEqual(await readFile(body), png);
+  for (const [script, token] of [["first", f.first.token], ["second", f.second.token]] as const) {
+    downloaded = await f.get(script, token);
+    assert.equal(downloaded.status, 200);
+    assert.deepEqual(Buffer.from(await downloaded.arrayBuffer()), png);
+  }
+  assert.deepEqual(await readdir(f.pictures), [sha]);
+
+  await writeFile(body, damaged);
+  f.relay.revokeInvitation(f.first.id);
+  assert.equal((await f.put(png)).status, 403);
+  assert.deepEqual(await readFile(body), damaged);
+  assert.equal((await f.put(damaged, sha, f.second.token, "image/png", "second")).status, 422);
+  assert.deepEqual(await readFile(body), damaged);
+  assert.equal((await f.put(png, sha, f.second.token, "image/png", "second")).status, 204);
+  assert.deepEqual(await readFile(body), png);
+  downloaded = await f.get("second", f.second.token);
+  assert.equal(downloaded.status, 200);
+  assert.deepEqual(Buffer.from(await downloaded.arrayBuffer()), png);
+});
+
+test("a damaged staged upload is refused before replacing a stored picture", async t => {
+  await using f = await fixture();
+  const picture = Buffer.concat([png, Buffer.from([1])]);
+  const damaged = Buffer.concat([png, Buffer.from([2])]);
+  const sha = hash(picture);
+  const body = join(f.pictures, sha);
+  const staged = join(f.pictures, "upload-0");
+  assert.equal((await f.put(picture)).status, 201);
+
+  const original = fsp.readFile;
+  let corrupted = false;
+  const read = t.mock.method(fsp, "readFile", async (...args: Parameters<typeof original>) => {
+    if (!corrupted && args[0] === staged) {
+      corrupted = true;
+      await writeFile(staged, damaged);
+    }
+    return original(...args);
+  });
+  syncBuiltinESMExports();
+  try {
+    assert.equal((await f.put(picture)).status, 500);
+    assert.equal(corrupted, true);
+    assert.deepEqual(await readFile(body), picture);
+    assert.deepEqual(await readdir(f.pictures), [sha]);
+    const downloaded = await fetch(f.url("first", sha), { headers: { authorization: "Bearer " + f.first.token } });
+    assert.equal(downloaded.status, 200);
+    assert.deepEqual(Buffer.from(await downloaded.arrayBuffer()), picture);
+  } finally {
+    read.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
+
 for (const addingScript of [false, true]) {
   test(addingScript ? "repair sync precedes a second script association" : "repair sync precedes acknowledgment of a retry", async t => {
     await using f = await fixture();
@@ -256,6 +386,7 @@ for (const addingScript of [false, true]) {
     const fsyncSync = fs.fsyncSync;
     let directoryFd: number | undefined;
     let syncs = 0;
+    const failures = addingScript ? 2 : 3;
     const open = t.mock.method(fs, "openSync", (path: fs.PathLike, flags: fs.OpenMode = "r", mode?: fs.Mode) => {
       if (path !== f.pictures) return openSync(path, flags, mode);
       // why: Windows cannot open a directory descriptor, so use the repaired body to exercise ordering there.
@@ -265,7 +396,7 @@ for (const addingScript of [false, true]) {
     const sync = t.mock.method(fs, "fsyncSync", (fd: number) => {
       assert.equal(fd, directoryFd);
       syncs += 1;
-      if (syncs <= 2) throw Object.assign(new Error(), { code: "EIO" });
+      if (syncs <= failures) throw Object.assign(new Error(), { code: "EIO" });
       fsyncSync(fd);
     });
     if (platform.value === "win32") Object.defineProperty(process, "platform", { ...platform, value: "linux" });
@@ -280,9 +411,15 @@ for (const addingScript of [false, true]) {
       assert.equal((await put()).status, 500);
       assert.equal(syncs, 2);
       if (addingScript) assert.equal((await f.get(script, token)).status, 404);
+      else {
+        const check = await fetch(f.url(script), { method: "HEAD", headers: { authorization: "Bearer " + token } });
+        assert.equal(check.status, 500);
+        assert.equal(check.headers.has("X-Splitpage-Verified-Sha256"), false);
+        assert.equal(syncs, 3);
+      }
 
       assert.equal((await put()).status, addingScript ? 201 : 204);
-      assert.equal(syncs, 3);
+      assert.equal(syncs, failures + 1);
       const downloaded = await f.get(script, token);
       assert.equal(downloaded.status, 200);
       assert.deepEqual(Buffer.from(await downloaded.arrayBuffer()), png);

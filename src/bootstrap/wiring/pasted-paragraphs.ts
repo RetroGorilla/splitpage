@@ -1,6 +1,7 @@
 import { explode, implode } from "../../core/text/edits.ts";
 import { projection } from "../../core/text/runs.ts";
 import type { Run } from "../../core/text/runs.ts";
+import { LIST_MARKER } from "../../features/clipboard/plain-words.ts";
 
 export interface PastedParagraph {
   readonly text: string;
@@ -9,7 +10,6 @@ export interface PastedParagraph {
 
 interface Span { from: number; to: number }
 
-const LIST_MARKER = /^(?:[•‣⁃∙·▪▫■□●○◦*§o]|[-–—]|[0-9A-Za-z]{1,8}[.)])[^\S\n]+(?!\s)/;
 const BLANK_ITEM = /^\s*(?:•|(?:-?[0-9]+|[a-z]|[ivxlcdm]{1,8})\.)\s*$/i;
 const SPACE = /\s/;
 
@@ -78,22 +78,6 @@ function keepOuterSpace(words: string, spans: readonly (Span | null)[]): void {
   if (!end) return;
   const rest = words.slice(end.to), line = rest.indexOf("\n");
   end.to = rest.trim() && line !== -1 ? end.to + line : words.length;
-}
-
-function comparable(text: string): string {
-  return text.normalize("NFKC").replace(/[\p{P}\p{Cf}\uFE0E\uFE0F]/gu, "").toUpperCase();
-}
-
-export function lacksWords(pasted: string, plain: string): boolean {
-  const lines = plain.replace(/<(?:https?|mailto):[^>\s]*>/gi, " ").split("\n").map(line => line.trimStart().replace(LIST_MARKER, ""));
-  const words = comparable(pasted).match(/\S+/g) ?? [];
-  const wanted = comparable(lines.join("\n")).match(/\S+/g) ?? [];
-  let at = 0;
-  for (const word of words) {
-    if (word === wanted[at]) at++;
-  }
-  // why: adjacent table cells can lose their separator, so compare the complete text before dropping formatting
-  return at < wanted.length && words.join("") !== wanted.join("");
 }
 
 // why: the plain text decides where beats split, so a formatted paste splits as the same words pasted plain do

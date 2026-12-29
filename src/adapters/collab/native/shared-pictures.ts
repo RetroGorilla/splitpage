@@ -16,6 +16,7 @@ export function startSharedPictures(http: PictureHttp, store: Pick<BlobStore, "h
   const authorized = AbortSignal.any([signal, access.signal]);
   const pending = new Map<string, PendingPicture>();
   const relayConfirmed = new Set<string>();
+  const recheck = new Set<string>();
   const refusedUploads = createRefusedUploads(uploadRefused, () => { track(current, refusedUploads.used()); }, authorized);
   const rejected = new Set<string>();
   const unstored = new Set<string>();
@@ -168,11 +169,19 @@ export function startSharedPictures(http: PictureHttp, store: Pick<BlobStore, "h
     }
     if (available(sha)) changed();
     if (transferDone(sha) || !available(sha)) return;
+    const generation = reconnectGeneration;
+    if (recheck.has(sha)) {
+      const verified = await http.verify(sha, requestSignal).catch(() => false);
+      if (requestSignal.aborted) return;
+      if (verified === "access") return handleAccessRefused();
+      if (generation !== reconnectGeneration) return;
+      recheck.delete(sha);
+      if (verified) { relayConfirmed.add(sha); return; }
+    }
     const local = store.bytesFor(sha);
     const record = store.recordFor(sha);
     if (!local || !record) return;
     setItemKind(sha, "uploading");
-    const generation = reconnectGeneration;
     const outcome = await http.upload(sha, local, record.mime, requestSignal).catch(() => "retry" as const);
     if (requestSignal.aborted) return;
     if (outcome === "access") {
@@ -221,6 +230,7 @@ export function startSharedPictures(http: PictureHttp, store: Pick<BlobStore, "h
     current = new Set(refs);
     refusedUploads.track(current, shown);
     for (const sha of relayConfirmed) if (!current.has(sha)) relayConfirmed.delete(sha);
+    for (const sha of recheck) if (!current.has(sha)) recheck.delete(sha);
     for (const sha of rejected) if (!current.has(sha)) rejected.delete(sha);
     for (const sha of unstored) if (!current.has(sha)) unstored.delete(sha);
     for (const [sha, item] of pending) {
@@ -278,6 +288,7 @@ export function startSharedPictures(http: PictureHttp, store: Pick<BlobStore, "h
       if (authorized.aborted) return;
       reconnectGeneration++;
       retryGeneration++;
+      for (const sha of relayConfirmed) recheck.add(sha);
       relayConfirmed.clear();
       refusedUploads.reconnect();
       for (const item of pending.values()) item.due = 0;
