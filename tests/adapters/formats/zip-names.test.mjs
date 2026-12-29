@@ -24,6 +24,10 @@ for (const method of [0, 8]) {
       await assert.rejects(read(), /damaged-zip-entry/);
       zip[field] ^= 1;
     }
+    if (method === 8) {
+      zip[30 + "story".length] |= 6;
+      await assert.rejects(read(), /damaged-zip-entry/);
+    }
   });
 }
 

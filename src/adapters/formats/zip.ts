@@ -81,9 +81,12 @@ export function zipWrite(entries: readonly ZipEntry[], day?: Date | null): Uint8
 
 async function inflateRaw(bytes: Uint8Array<ArrayBuffer>): Promise<Uint8Array> {
   if (typeof DecompressionStream === "undefined") throw new Error("no-decompression-stream");
-  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
-  const buf = await new Response(stream).arrayBuffer();
-  return new Uint8Array(buf);
+  try {
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+  } catch {
+    throw new Error("damaged-zip-entry");
+  }
 }
 
 export async function zipRead(arrayBuffer: ArrayBuffer): Promise<ZipReader> {
