@@ -1,5 +1,6 @@
 import { MAX_MARKS } from "../../core/document/gallery.ts";
 import type { Mark } from "../../core/document/gallery.ts";
+import { sameScript } from "../../application/session/operation.ts";
 import { THUMBNAIL_NOTE_MAX, layerKey } from "../../core/document/packaging.ts";
 import type { PackagingThumbnail } from "../../core/document/packaging.ts";
 import { createMarkEditor, drawMarks } from "../common/mark-editor.ts";
@@ -239,7 +240,7 @@ export function createPackagingMarkup(ctx: PackagingContext): PackagingMarkup {
     if (!ink.isReady()) return;
     ink.finishGesture();
     const session = ed;
-    if (!ports.ownership.stillOwns(session.owner)) { replaced(); return; }
+    if (!sameScript(ports.ownership, session.owner)) { replaced(); return; }
     if (restoredSince(session)) { checkRestore(); return; }
     const thumb = thumbnail(session.id);
     if (!thumb) { lost(); return; }

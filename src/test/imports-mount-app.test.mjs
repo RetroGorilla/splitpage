@@ -7,8 +7,13 @@ await bootApp();
 const { mountImportsFeature } = await import("../bootstrap/wiring/views.ts");
 const { documentTransitions, openDocument } = await import("../bootstrap/wiring/transition-owners.ts");
 const { render } = await import("../features/rows/render.ts");
-const { openImportModal, closeImportModal } = (await import("../bootstrap/wiring/imports.ts")).importControls();
+const importControls = (await import("../bootstrap/wiring/imports.ts")).importControls();
+const { openImportModal, closeImportModal } = importControls;
 const { importMode } = await import("../bootstrap/wiring/ports/preferences.ts");
+const { openSoloDocument, testOnBothEditors } = await import("./_m4-solo.mjs");
+const { holdSaveToNewFile, SAVES } = await import("./_save-lands.mjs");
+const { migrateRows } = await import("../bootstrap/document-ports.ts");
+const { notices } = await import("../bootstrap/wiring/ports/effects.ts");
 after(closeApp);
 
 function open() {
@@ -165,6 +170,19 @@ for (const via of ["file-input", "open-document"]) {
     }
   });
 }
+
+for (const [kind, what] of SAVES) testOnBothEditors("imports app: the import window still imports when " + what + " lands while it is open", async (t) => {
+  openSoloDocument(migrateRows({ title: "Import lifetime", rows: [{ id: "r1", audioText: "One" }] }));
+  const said = [];
+  t.mock.method(notices, "show", (message) => { said.push(message); });
+  const land = await holdSaveToNewFile(t, kind);
+  t.after(closeImportModal);
+  openImportModal();
+  document.getElementById("import-textarea").value = "Imported words";
+  await land();
+  importControls.confirmImport();
+  assert.deepEqual(currentDocument().rows.map((row) => row.audioText), ["One", "Imported words"], "told: " + said.join(" | "));
+});
 
 for (const entry of [
   { label: "typing over delayed txt", name: "slow.txt", body: "Visual: Stale\nAudio: From txt", next: "Typed beats" },

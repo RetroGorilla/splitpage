@@ -3,6 +3,7 @@ import type { LocalFileOpening } from "../../application/transitions/local-files
 import type { ImportDialogControls, ImportDialogOptions, ImportDialogPorts, ImportDialogSource } from "./ports.ts";
 import type { DocumentRow, ValidatedDocument } from "../../core/document/validated.ts";
 import { importRowsCommand } from "../../application/commands/import-rows.ts";
+import { sameScript } from "../../application/session/operation.ts";
 import { truncateForPreview } from "../../core/document/text-policy.ts";
 import { fileKindFromName } from "../../../shared/file-names.ts";
 import { holdFocus, returnHeldFocus } from "../common/held-focus.ts";
@@ -146,7 +147,7 @@ function importAsked() {
 
 function stillAsked(asked: ReturnType<typeof importAsked>) {
   return asked.modal === importModalEpoch && asked.decode === importDecodes &&
-    (!asked.operation || running().ownership.stillOwns(asked.operation));
+    (!asked.operation || sameScript(running().ownership, asked.operation));
 }
 
 function importDocumentSource(): ImportDialogSource {
@@ -231,7 +232,7 @@ function confirmImport() {
     finishImport(newRows.length, found);
     return;
   }
-  if (!importOperation || !running().ownership.stillOwns(importOperation)) {
+  if (!importOperation || !sameScript(running().ownership, importOperation)) {
     closeImportModal();
     running().notices.show(IMPORT_MOVED, "warn");
     return;

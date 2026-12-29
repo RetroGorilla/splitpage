@@ -1,13 +1,16 @@
 import "./_legacy-solo.mjs";
-import { bootApp, closeApp } from "./_app-boot.mjs";
+import { bootApp, closeApp, until } from "./_app-boot.mjs";
 import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
+import { currentDocument, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { createHeldImageDecode, pngDataUrl } from "./_m4-matrix.mjs";
+import { openSoloDocument, testOnBothEditors } from "./_m4-solo.mjs";
+import { holdSaveToNewFile, SAVES } from "./_save-lands.mjs";
 import { saveChanges } from "../bootstrap/wiring/save-owners.ts";
+import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { watch } from "./_cell-dom.mjs";
 
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 
 const { migrateRows } = await import("../bootstrap/document-ports.ts");
 const { exportDocumentOf } = await import("../bootstrap/wiring/export-capture.ts");
@@ -19,7 +22,7 @@ const flushEdits = () => undoOwner().flush();
 const { liveSession } = await import("../bootstrap/wiring/session-owner.ts");
 const { rowSlots } = await import("../core/document/gallery.ts");
 const { openGalleryOverlay, closeGalleryOverlay } = await import("../features/gallery/overlay.ts");
-const { openDocument } = await import("../bootstrap/wiring/transition-owners.ts");
+const { documentTransitions, openDocument } = await import("../bootstrap/wiring/transition-owners.ts");
 
 const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 const decode = createHeldImageDecode({ dataUrl: pngDataUrl(229, 56, 59) });
@@ -175,6 +178,51 @@ test("Replace cannot follow an identical picture and beat ID into another script
   await settle();
   assert.deepEqual(rowSlots(row("r2")), before);
   assert.equal(liveSession().generation(), generation);
+});
+
+function replacePictureNotices(t) {
+  const said = [];
+  t.mock.method(notices, "show", (message) => { said.push(message); });
+  t.mock.method(notices, "showAction", (message) => { said.push(message); });
+  return said;
+}
+
+for (const [kind, what] of SAVES) testOnBothEditors("Replace puts in the picked picture when " + what + " lands while the chooser is open", async (t) => {
+  const said = replacePictureNotices(t);
+  openSoloDocument(migrateRows(fixture()));
+  const before = rowSlots(row("r2"))[0].ref.sha256;
+  const land = await holdSaveToNewFile(t, kind);
+  click(button("r2", "image-replace"));
+  await land();
+  pick(new window.File(["other"], "other.png", { type: "image/png" }));
+  await until(() => row("r2").imageName === "other.png", "the picture was replaced; told: " + said.join(" | "));
+  assert.notEqual(rowSlots(row("r2"))[0].ref.sha256, before);
+});
+
+const same = () => ({ from: { raw: fixture() }, reason: "replace-ownership" });
+const enterShared = async () => { assert.deepEqual(await window.__sharedTest.enter(), { ok: true }); };
+const LEAVINGS = [
+  ["another script is opened", async () => { documentTransitions().open(same()); }],
+  ["New starts a script", async () => { documentTransitions().startNew(same()); }],
+  ["a version is restored", async () => { documentTransitions().restore(same()); }],
+  ["a shared script is entered", enterShared],
+  ["a shared script is left", async () => { window.__sharedTest.leave(); }, enterShared]
+];
+
+for (const [what, happen, before] of LEAVINGS) testOnBothEditors("Replace is refused when " + what + " while the chooser is open", async (t) => {
+  const said = replacePictureNotices(t);
+  openSoloDocument(migrateRows(fixture()));
+  t.after(() => { if (sharedSession()) window.__sharedTest.leave(); });
+  if (before) await before();
+  click(button("r2", "image-replace"));
+  await happen();
+  const held = JSON.stringify(rowSlots(row("r2")));
+  said.length = 0;
+  pick(new window.File(["other"], "other.png", { type: "image/png" }));
+  await settle();
+  assert.deepEqual(said, ["The script changed while you were choosing a picture. Nothing was replaced."]);
+  assert.equal(JSON.stringify(rowSlots(row("r2"))), held);
+  if (sharedSession()) window.__sharedTest.leave();
 });
 
 test("Remove on a scene's picture is one gallery command, and undo puts the picture back", async () => {

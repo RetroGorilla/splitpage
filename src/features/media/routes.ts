@@ -1,6 +1,6 @@
 import type { NoticePort } from "../../application/effects/ports.ts";
 import type { DocumentReader } from "../../application/session/document-reader.ts";
-import type { OperationContext, Operations } from "../../application/session/operation.ts";
+import { sameScript, type OperationContext, type Operations } from "../../application/session/operation.ts";
 import { rowSlots } from "../../core/document/gallery.ts";
 import { closestTarget, idOf } from "../common/dom.ts";
 
@@ -63,7 +63,7 @@ export function mountMediaRoutes(mount: MediaRoutesMount): MediaRoutes {
     if (!file || !target?.rowId) return;
     const { rowId, replacement } = target;
     if (replacement) {
-      if (!ports.ownership.stillOwns(replacement.owner)) {
+      if (!sameScript(ports.ownership, replacement.owner)) {
         ports.notices.show("The script changed while you were choosing a picture. Nothing was replaced.", "warn");
         return;
       }

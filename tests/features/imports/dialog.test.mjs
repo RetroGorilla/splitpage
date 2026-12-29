@@ -32,7 +32,7 @@ function harness(storageDisabled = false, docx) {
         return { kind: "applied", generation: 1, changes: plan.changes };
       }
     },
-    ownership: { capture: () => ({}), stillOwns: () => owned },
+    ownership: { capture: () => ({ epoch: owned ? 1 : 2 }) },
     history: { keep: (label) => calls.push(label) },
     text: { sanitizeHtml: (html) => html },
     notices: { show: (message) => calls.push(message) },
