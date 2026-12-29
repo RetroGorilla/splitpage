@@ -305,6 +305,50 @@ async function writeDuringReply(t: TestContext, closeDuringReply: boolean) {
   else assert.deepEqual(bridge.links[0]?.sent, [messageYjsSyncStep1, messageYjsSyncStep2, messageYjsUpdate]);
 }
 
+test("a viewer compares deletion coverage separately for each writer, including gaps and wider relay ranges", () => {
+  const base = new Y.Doc();
+  for (const name of ["one", "two"]) {
+    const writer = new Y.Doc();
+    writer.getText(name).insert(0, "abcdefgh");
+    Y.applyUpdate(base, Y.encodeStateAsUpdate(writer));
+    writer.destroy();
+  }
+  function copy(one: string, two: string) {
+    const doc = new Y.Doc();
+    Y.applyUpdate(doc, Y.encodeStateAsUpdate(base));
+    for (const [name, removed] of [["one", one], ["two", two]] as const) {
+      const text = doc.getText(name);
+      for (const ch of removed) text.delete(text.toString().indexOf(ch), 1);
+    }
+    return doc;
+  }
+  const socket = new HocuspocusProviderWebsocket({ url: "ws://127.0.0.1", autoConnect: false });
+  try {
+    for (const [left, right, missing] of [
+      ["bdf", "ch", false], ["abcdefg", "abcdefgh", false], ["abdfgh", "acdh", false],
+      ["bcfg", "ch", true], ["abcdef", "", true], ["", "abcdefgh", true], ["bdf", "cg", true]
+    ] as const) {
+      const local = copy("bdf", "ch"), relay = copy(left, right);
+      const compared: boolean[] = [];
+      const provider = new StateFirstProvider({ name: "viewer", document: local, websocketProvider: socket },
+        () => {}, () => {}, () => true, {
+          onReset() {}, onSyncReplySent() {}, onConnectedUpdateSent() {}, onLocalUpdate() {}, onSyncStatus() {},
+          onReadOnlyComparison(value) { compared.push(value); }
+        }, true);
+      try {
+        for (const write of [writeSyncStep1, writeSyncStep2]) {
+          const encoder = createEncoder();
+          writeVarString(encoder, "viewer");
+          writeVarUint(encoder, MessageType.Sync);
+          write(encoder, relay, Y.encodeStateVector(local));
+          provider.onMessage(new MessageEvent("message", { data: toUint8Array(encoder).buffer }));
+        }
+        assert.deepEqual(compared, [missing], JSON.stringify({ left, right }));
+      } finally { provider.destroy(); local.destroy(); relay.destroy(); }
+    }
+  } finally { socket.destroy(); base.destroy(); }
+});
+
 test("an interrupted reply releases its temporary write buffer", t => {
   const document = new Y.Doc();
   const socket = new HocuspocusProviderWebsocket({ url: "ws://127.0.0.1", autoConnect: false });

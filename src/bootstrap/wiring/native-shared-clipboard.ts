@@ -22,7 +22,8 @@ import { inheritOpenedTags } from "../../features/common/clipboard-tags.ts";
 import type { NativeWriterEdit } from "../../adapters/collab/native/writer-edit.ts";
 import type { NativeEditorRecords } from "./native-shared-records.ts";
 import { inertBody, scriptCellOf } from "../richtext.ts";
-import { lacksWords, pastedParagraphs } from "./pasted-paragraphs.ts";
+import { losesPlainWords } from "../../features/clipboard/plain-words.ts";
+import { pastedParagraphs } from "./pasted-paragraphs.ts";
 
 export const PICTURE_NOT_ADDED_AFTER_SWITCH = "The picture finished loading after the script changed, so it was not added.";
 const PICTURE_PASTE_UNSUPPORTED = "native-input-unavailable";
@@ -59,15 +60,6 @@ export function htmlWithEmojiText(html: string): string {
   const body = inertBody(html);
   emojiPicturesToText(body);
   return body.innerHTML;
-}
-
-function losesPlainWords(html: string, plain: string, cell: readonly Run[]): boolean {
-  if (!lacksWords(projection(cell), plain)) return false;
-  // why: the original can include Word review notes and picture descriptions, but repeats the cell's words
-  const body = inertBody(html);
-  body.querySelectorAll("style, script, template, noscript, title").forEach(node => node.remove());
-  body.querySelectorAll("img[alt]").forEach(image => image.replaceWith(" " + image.getAttribute("alt") + " "));
-  return lacksWords(body.textContent, plain);
 }
 
 function htmlWithoutImages(html: string): string {
@@ -196,15 +188,17 @@ export function readSharedCellPaste(html: string, plain: string, cell: Element |
   field: "visualText" | "audioText", beat: string, live: () => DocumentShape, nonce: string | null,
   options: { pictures: boolean; videoLinks: boolean; drop: boolean; writer: boolean }) {
   const writerVisual = field === "visualText" && !!cell?.closest("#writer");
+  const original = html;
   if (!writerVisual && options.pictures && /<img\b/i.test(html)) {
     html = htmlWithoutImages(html);
   }
   const target = () => ({ rowId: beat, field, rest });
   let pasted = readCellPaste(html, plain, nonce, target, {
-    extractMedia: !writerVisual && !options.writer, cleanLinks: !writerVisual && !options.drop
+    extractMedia: !writerVisual && !options.writer, cleanLinks: !writerVisual && !options.drop,
+    original: options.writer ? undefined : original
   });
   // why: words that only the plain text holds must reach the script, even without their formatting
-  if (options.writer && losesPlainWords(html, plain, pasted.cell)) pasted = readCellPaste("", plain, null, target, { extractMedia: false, cleanLinks: false });
+  if (options.writer && losesPlainWords(() => inertBody(html), plain, pasted.cell)) pasted = readCellPaste("", plain, null, target, { extractMedia: false, cleanLinks: false });
   const videos = pasted.attach.flatMap(item => item.kind === "video" ? [item.href] : []);
   if (pasted.media || pasted.attach.length) {
     if (!options.videoLinks || !videos.length || videos.length !== pasted.attach.length || pasted.lost

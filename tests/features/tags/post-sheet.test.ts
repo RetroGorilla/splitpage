@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { WorkspaceView } from "../../../src/features/workspace/ports.ts";
 import { createWorkspaceShell } from "../../../src/features/workspace/shell.ts";
+import { createPostPlaces } from "../../../src/features/tags/post-places.ts";
 import { POST_SHEET_COLUMNS, createPostSheetViews } from "../../../src/features/tags/post-sheet.ts";
 import { beatScope, click, rowKeys, settle, sheetFixture } from "./sheet-support.ts";
 
@@ -295,6 +296,29 @@ test("Add post asset creates the item with its path and the view's category", ()
   submit("all", "Stinger", "edit/sfx/stinger.wav", "sound");
   assert.deepEqual(h.calls.at(-1), ["add", "sound", "Stinger", "edit/sfx/stinger.wav"]);
   set.dispose();
+});
+
+test("bulk status looks up the selected Post places in one pass over the script", () => {
+  const h = sheetFixture();
+  const { productionReaders } = h.ports.text;
+  let reads = 0;
+  const places = createPostPlaces({
+    ...h.ports,
+    text: { ...h.ports.text, productionReaders: {
+      ...productionReaders,
+      tagsInField: html => { reads++; return productionReaders.tagsInField(html); }
+    } }
+  });
+  const ids = places.entries().map(item => item.key);
+  assert.deepEqual(ids, ["vfx explosion", "sound boom", "vfx title card"]);
+  const rows = h.doc.rows.map(row => row.id === "r1" ? { ...row, visualText: h.tagged("vfx", "Explosion", "Flash") } : row);
+  h.document.edit({ ...h.doc, rows });
+  reads = 0;
+  places.writers.setStatusOf(ids, "have", 2);
+  const original = JSON.stringify(["vfx explosion", "r3", "visualText"]);
+  assert.deepEqual(h.calls, [["status-of", [original, "sound boom", "vfx title card"], "have"]]);
+  assert.deepEqual(h.notShown, [2]);
+  assert.equal(reads, rows.length * 2);
 });
 
 test("post selection uses its own bulk bar and the post column layout", () => {

@@ -44,6 +44,38 @@ const NUMBERED_TRIES = 999;
 const PART_NAME = /^~splitpage-[0-9a-f]{16}\.part$/;
 const COMPARE_CHUNK = 1024 * 1024;
 
+async function waitForFolder(before: Promise<void>, signal: AbortSignal): Promise<boolean> {
+  if (signal.aborted) return false;
+  let stop = () => {};
+  const cancelled = new Promise<boolean>(resolve => { stop = () => resolve(false); });
+  signal.addEventListener("abort", stop, { once: true });
+  try { return await Promise.race([before.then(() => true), cancelled]); }
+  finally { signal.removeEventListener("abort", stop); }
+}
+
+async function sameBytes(a: string, b: string, size: number, signal: AbortSignal, counted: (bytes: number) => void = () => {}): Promise<boolean | "cancelled"> {
+  let fa: NodeFsPromises.FileHandle | null = null, fb: NodeFsPromises.FileHandle | null = null;
+  try {
+    fa = await fsp.open(a, "r");
+    fb = await fsp.open(b, "r");
+    const chunk = Math.min(COMPARE_CHUNK, Math.max(1, size));
+    const ba = Buffer.alloc(chunk), bb = Buffer.alloc(chunk);
+    let remaining = size;
+    for (;;) {
+      if (signal.aborted) return "cancelled";
+      const [ra, rb] = await Promise.all([fa.read(ba, 0, chunk, null), fb.read(bb, 0, chunk, null)]);
+      if (ra.bytesRead !== rb.bytesRead || ra.bytesRead > remaining) return false;
+      if (ra.bytesRead === 0) return remaining === 0;
+      remaining -= ra.bytesRead;
+      if (!ba.subarray(0, ra.bytesRead).equals(bb.subarray(0, rb.bytesRead))) return false;
+      counted(ra.bytesRead);
+    }
+  } catch { return false; } finally {
+    if (fa) { try { await fa.close(); } catch { } }
+    if (fb) { try { await fb.close(); } catch { } }
+  }
+}
+
 function createBundleCopier(options: {
   bundleFiles: Pick<typeof VideoEmbed, "bundleFolderOf" | "bundleableName" | "missingFile" | "numberedName" | "openableVideoPath" | "realBundleFolder" |
     "resolveBundledFile" | "samePath">;
@@ -83,10 +115,7 @@ function createBundleCopier(options: {
     const tail = before.then(() => mine);
     publishing.set(key, tail);
     const settle = () => { release(); if (publishing.get(key) === tail) publishing.delete(key); };
-    const turn = await Promise.race([before.then(() => true), new Promise<boolean>((resolve) => {
-      if (signal.aborted) resolve(false);
-      else signal.addEventListener("abort", () => resolve(false), { once: true });
-    })]);
+    const turn = await waitForFolder(before, signal);
     if (!turn) { void before.then(settle); return "cancelled"; }
     try {
       if (signal.aborted) return "cancelled";
@@ -242,24 +271,12 @@ function createBundleCopier(options: {
     } catch (e) { return missingFile(e) ? null : -1; }
   }
 
-  async function sameBytes(a: string, b: string, signal: AbortSignal, counted: (bytes: number) => void = () => {}): Promise<boolean | "cancelled"> {
-    let fa: NodeFsPromises.FileHandle | null = null, fb: NodeFsPromises.FileHandle | null = null;
-    try {
-      fa = await fsp.open(a, "r");
-      fb = await fsp.open(b, "r");
-      const ba = Buffer.alloc(COMPARE_CHUNK), bb = Buffer.alloc(COMPARE_CHUNK);
-      for (;;) {
-        if (signal.aborted) return "cancelled";
-        const [ra, rb] = await Promise.all([fa.read(ba, 0, COMPARE_CHUNK, null), fb.read(bb, 0, COMPARE_CHUNK, null)]);
-        if (ra.bytesRead !== rb.bytesRead) return false;
-        if (ra.bytesRead === 0) return true;
-        if (!ba.subarray(0, ra.bytesRead).equals(bb.subarray(0, rb.bytesRead))) return false;
-        counted(ra.bytesRead);
-      }
-    } catch { return false; } finally {
-      if (fa) { try { await fa.close(); } catch { } }
-      if (fb) { try { await fb.close(); } catch { } }
-    }
+  async function wholeCopy(source: string, planned: SourceStamp, part: string, signal: AbortSignal): Promise<boolean | "cancelled"> {
+    const now = await stampOf(source);
+    if (!now || now === "gone" || (await sizeOfFile(part)) !== Number(planned.size)) return false;
+    if (now.size !== planned.size || now.mtime !== planned.mtime || now.ino !== planned.ino || now.dev !== planned.dev) return false;
+    // why: a rewrite during the copy can keep the size and, on a coarse clock, both times; only the bytes show it
+    return sameBytes(source, part, Number(planned.size), signal);
   }
 
   async function copyIn(source: string, scriptPath: string, allow: RegExp, onProgress: BundleProgress, signal: AbortSignal): Promise<BundleCopyResult> {
@@ -267,14 +284,11 @@ function createBundleCopier(options: {
     const base = path.basename(source);
     if (!bundleableName(base, allow)) return { ok: false, code: "REFUSED" };
     let real: string;
-    let total: number;
-    try {
-      real = await fsp.realpath(source);
-      if (!bundleableName(path.basename(real), allow)) return { ok: false, code: "REFUSED" };
-      const st = await fsp.stat(real);
-      if (!st.isFile()) return { ok: false, code: "REFUSED" };
-      total = st.size;
-    } catch (e) { return { ok: false, code: missingFile(e) ? "GONE" : "REFUSED" }; }
+    try { real = await fsp.realpath(source); } catch (e) { return { ok: false, code: missingFile(e) ? "GONE" : "REFUSED" }; }
+    if (!bundleableName(path.basename(real), allow)) return { ok: false, code: "REFUSED" };
+    const stamp = await stampOf(real);
+    if (!stamp || stamp === "gone") return { ok: false, code: stamp ? "GONE" : "REFUSED" };
+    const total = Number(stamp.size);
     try { await fsp.mkdir(bundleFolderOf(scriptPath, path), { recursive: true }); } catch { return { ok: false, code: "FAILED" }; }
     const folder = await realBundleFolder(scriptPath, fsp, path);
     if (!folder.ok) return { ok: false, code: "REFUSED" };
@@ -287,12 +301,12 @@ function createBundleCopier(options: {
       const target = path.join(folder.path, name);
       const size = await sizeOfFile(target);
       if (size === total) {
-        const same = await sameBytes(real, target, signal);
+        const same = await sameBytes(real, target, size, signal);
         if (same === "cancelled") return { ok: false, code: "CANCELLED" };
         if (same) return { ok: true, name };
       }
       if (size !== null) continue;
-      const got = await writeCopy(real, target, signal, progress.add);
+      const got = await writeCopy(real, target, signal, progress.add, () => {}, (part) => wholeCopy(real, stamp, part, signal));
       if (got === "taken") continue;
       if (got === "cancelled") return { ok: false, code: "CANCELLED" };
       if (got === "failed") return { ok: false, code: "FAILED" };
@@ -311,15 +325,15 @@ function createBundleCopier(options: {
     }
     let missing = 0;
     let firstMissing = "";
-    const sources: { name: string; from: string; size: number; there: boolean }[] = [];
+    const sources: { name: string; from: string; size: number; stamp: SourceStamp; there: boolean }[] = [];
     for (const name of wanted) {
       const found = hooks.source && bundleableName(name, allow) ? await hooks.source(name) : await resolveBundledFile(fromScript, name, allow, fsp, path, foldCase);
-      const size = found.ok ? await sizeOfFile(found.path) : null;
-      if (!found.ok || size === null || size < 0) {
+      const stamp = found.ok ? await stampOf(found.path) : null;
+      if (!found.ok || !stamp || stamp === "gone") {
         if (!missing++) firstMissing = typeof name === "string" ? name : "";
         continue;
       }
-      sources.push({ name: name as string, from: found.path, size, there: false });
+      sources.push({ name: name as string, from: found.path, size: Number(stamp.size), stamp, there: false });
     }
     if (missing && hooks.strict) return { ok: false, code: "MISSING", name: firstMissing, copied: 0, missing };
     if (!sources.length) return { ok: true, copied: 0, kept: 0, missing };
@@ -330,7 +344,7 @@ function createBundleCopier(options: {
       for (const s of sources) {
         const size = await sizeOfFile(path.join(existing.path, s.name));
         if (size === null) continue;
-        const same = size === s.size ? await sameBytes(s.from, path.join(existing.path, s.name), signal) : false;
+        const same = size === s.size ? await sameBytes(s.from, path.join(existing.path, s.name), size, signal) : false;
         if (same === "cancelled") return { ok: false, code: "CANCELLED", name: s.name, copied: 0 };
         if (!same) return { ok: false, code: "CLASH", name: s.name, copied: 0 };
         s.there = true;
@@ -353,7 +367,8 @@ function createBundleCopier(options: {
         folderPath = made.path;
       }
       if (!copied) await sweep(folderPath, since);
-      const got = await writeCopy(s.from, path.join(folderPath, s.name), signal, progress.add, () => { copied++; onCommitted(copied); });
+      const got = await writeCopy(s.from, path.join(folderPath, s.name), signal, progress.add, () => { copied++; onCommitted(copied); },
+        (part) => wholeCopy(s.from, s.stamp, part, signal));
       if (got === "cancelled") return { ok: false, code: "CANCELLED", name: s.name, copied };
       if (got === "taken") return { ok: false, code: "CLASH", name: s.name, copied };
       if (got === "failed") return { ok: false, code: "FAILED", name: s.name, copied };
@@ -409,7 +424,7 @@ function createBundleCopier(options: {
       if (placeholders.has(placeKey(target))) continue;
       const size = await sizeOfFile(target);
       if (size === total) {
-        const same = await sameBytes(source, target, signal);
+        const same = await sameBytes(source, target, size, signal);
         if (same === "cancelled") return { ok: false, code: "CANCELLED" };
         if (same) return { ok: true, name, outcome: await removeIfUnchanged(source, grant, signal), at: target };
       }
@@ -424,7 +439,7 @@ function createBundleCopier(options: {
         sameDrive = false;
       }
       const progress = copying || (copying = reporter(total * 2, onProgress));
-      const got = await writeCopy(source, target, signal, progress.add, () => {}, (part) => sameBytes(source, part, signal, progress.add));
+      const got = await writeCopy(source, target, signal, progress.add, () => {}, (part) => sameBytes(source, part, total, signal, progress.add));
       if (got === "taken") continue;
       if (got === "cancelled") return { ok: false, code: "CANCELLED" };
       if (got === "failed") return { ok: false, code: "FAILED" };

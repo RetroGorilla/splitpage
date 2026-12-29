@@ -35,14 +35,19 @@ export function mountImports(mount: { window: Window; ports: ImportsPorts }): { 
   life.listen(element("import-cancel"), "click", ports.closeImportModal);
   life.listen(element("import-confirm"), "click", ports.confirmImport);
   let importPreviewDebounce: number | undefined;
-  life.release(() => window.clearTimeout(importPreviewDebounce));
+  function cancelImportPreview() {
+    window.clearTimeout(importPreviewDebounce);
+    importPreviewDebounce = undefined;
+    previewGeneration++;
+  }
+  life.release(cancelImportPreview);
   life.listen(element("import-textarea"), "input", function (e) {
     const value = e.target.value;
-    if (value) ports.clearPendingFileRows();
-    window.clearTimeout(importPreviewDebounce);
+    ports.clearPendingFileRows();
+    cancelImportPreview();
     const owns = ports.capture();
     const textarea = e.target;
-    const generation = ++previewGeneration;
+    const generation = previewGeneration;
     importPreviewDebounce = window.setTimeout(function () {
       if (!life.active() || !owns() || generation !== previewGeneration || element("import-textarea") !== textarea) return;
       importPreviewDebounce = undefined;
@@ -61,7 +66,10 @@ export function mountImports(mount: { window: Window; ports: ImportsPorts }): { 
   });
   life.listen(element("import-file-input"), "change", function (e) {
     const file = e.target.files && e.target.files[0];
-    if (file) ports.handleImportFile(file);
+    if (file) {
+      cancelImportPreview();
+      ports.handleImportFile(file);
+    }
     e.target.value = "";
   });
   life.listen(element("import-modal"), "click", function (e) {

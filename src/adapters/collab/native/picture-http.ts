@@ -47,13 +47,14 @@ export function sharedPictureHttp(origin: string, script: string, token: string,
   if (!["https:", "http:"].includes(base.protocol) || base.username || base.password) {
     throw new Error("Invalid picture service origin");
   }
-  function picture(sha: string, signal: AbortSignal, upload?: { bytes: Uint8Array; mime: string }) {
+  function picture(sha: string, signal: AbortSignal, operation: "GET" | "HEAD" | { bytes: Uint8Array; mime: string }) {
     if (!isSha256Hex(sha)) throw new Error("Invalid picture hash");
     const url = new URL("/api/scripts/" + encodeURIComponent(script) + "/pictures/" + sha, base.origin);
     const headers = new Headers({ Authorization: "Bearer " + token });
+    const upload = typeof operation === "string" ? undefined : operation;
     if (upload) headers.set("Content-Type", upload.mime);
     return request(url, {
-      method: upload ? "PUT" : "GET",
+      method: typeof operation === "string" ? operation : "PUT",
       body: upload ? Uint8Array.from(upload.bytes) : null,
       headers,
       cache: "no-store",
@@ -63,6 +64,12 @@ export function sharedPictureHttp(origin: string, script: string, token: string,
     });
   }
   return {
+    async verify(sha: string, signal: AbortSignal) {
+      const response = await picture(sha, AbortSignal.any([signal, AbortSignal.timeout(inactivityMs)]), "HEAD");
+      if (response.status === 401 || response.status === 403) return "access";
+      // why: a proxy may answer HEAD from an ordinary GET without checking the stored bytes.
+      return response.status === 200 && response.headers.get("X-Splitpage-Verified-Sha256") === sha;
+    },
     async upload(sha: string, bytes: Uint8Array, mime: string, signal: AbortSignal) {
       if (bytes.byteLength > MAX_BYTES) return "too-large";
       const response = await picture(sha, signal, { bytes, mime });
@@ -76,7 +83,7 @@ export function sharedPictureHttp(origin: string, script: string, token: string,
       const stall = new AbortController();
       let timer = setTimeout(() => stall.abort(), inactivityMs);
       try {
-        const response = await picture(sha, AbortSignal.any([signal, stall.signal]));
+        const response = await picture(sha, AbortSignal.any([signal, stall.signal]), "GET");
         if (response.status !== 200) {
           await response.body?.cancel();
           return refusal(response.status);

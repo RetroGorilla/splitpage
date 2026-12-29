@@ -5,7 +5,7 @@ import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 
 await bootApp();
 const { mountImportsFeature } = await import("../bootstrap/wiring/views.ts");
-const { documentTransitions } = await import("../bootstrap/wiring/transition-owners.ts");
+const { documentTransitions, openDocument } = await import("../bootstrap/wiring/transition-owners.ts");
 const { render } = await import("../features/rows/render.ts");
 const { openImportModal, closeImportModal } = (await import("../bootstrap/wiring/imports.ts")).importControls();
 const { importMode } = await import("../bootstrap/wiring/ports/preferences.ts");
@@ -28,24 +28,8 @@ for (const scenario of ["dispose and reopen", "same-ID replacement", "stale comp
   test("imports app: S31 preview timer, " + scenario, async () => {
     open();
     const owner = mountImportsFeature();
-    const set = window.setTimeout;
-    const clear = window.clearTimeout;
-    const pending = new Map();
-    const held = [];
-    const cancelled = [];
-    let serial = 1000000;
-    window.setTimeout = function (fn, ms, ...args) {
-      if (ms !== 150) return set(fn, ms, ...args);
-      const id = ++serial;
-      const run = () => fn(...args);
-      pending.set(id, run);
-      held.push(run);
-      return id;
-    };
-    window.clearTimeout = function (id) {
-      if (pending.delete(id)) cancelled.push(id);
-      else clear(id);
-    };
+    const timers = holdImportTimers();
+    const { pending, held, cancelled } = timers;
     let replacement;
     try {
       const textarea = document.getElementById("import-textarea");
@@ -68,9 +52,7 @@ for (const scenario of ["dispose and reopen", "same-ID replacement", "stale comp
         openImportModal();
         document.getElementById("import-preview").textContent = "replacement preview";
       }
-      const jobs = [...pending.values()];
-      pending.clear();
-      jobs.forEach((run) => run());
+      timers.flush();
       if (scenario === "stale completion after remount") held.forEach((run) => run());
       await Promise.resolve();
       const normal = scenario === "normal completion";
@@ -82,16 +64,144 @@ for (const scenario of ["dispose and reopen", "same-ID replacement", "stale comp
         textarea.value = "Fresh text";
         textarea.dispatchEvent(new window.Event("input", { bubbles: true }));
         assert.equal(pending.size, 1);
-        const fresh = [...pending.values()];
-        pending.clear();
-        fresh.forEach((run) => run());
+        timers.flush();
         assert.match(document.getElementById("import-preview").textContent, /Fresh text/);
       }
     } finally {
       owner.dispose();
       replacement?.dispose();
+      timers.dispose();
+    }
+  });
+}
+
+function holdImportTimers() {
+  const set = window.setTimeout;
+  const clear = window.clearTimeout;
+  const pending = new Map();
+  const held = [];
+  const cancelled = [];
+  let serial = 2000000;
+  window.setTimeout = function (fn, ms, ...args) {
+    if (ms !== 150) return set(fn, ms, ...args);
+    const id = ++serial;
+    const run = () => fn(...args);
+    pending.set(id, run);
+    held.push(run);
+    return id;
+  };
+  window.clearTimeout = function (id) {
+    if (pending.delete(id)) cancelled.push(id);
+    else clear(id);
+  };
+  return {
+    pending, held, cancelled,
+    flush() {
+      const jobs = [...pending.values()];
+      pending.clear();
+      jobs.forEach((run) => run());
+    },
+    dispose() {
       window.setTimeout = set;
       window.clearTimeout = clear;
+    }
+  };
+}
+
+function deferredFile(name, text) {
+  const ready = Promise.withResolvers();
+  const gate = Promise.withResolvers();
+  return {
+    reached: ready.promise,
+    release: () => gate.resolve(),
+    file: {
+      name,
+      size: text.length,
+      text: async () => {
+        ready.resolve();
+        await gate.promise;
+        return text;
+      }
+    }
+  };
+}
+
+for (const via of ["file-input", "open-document"]) {
+  test("imports app: choosing a file invalidates an older preview timer (" + via + ")", async () => {
+    open();
+    const owner = mountImportsFeature();
+    const timers = holdImportTimers();
+    try {
+      openImportModal();
+      const textarea = document.getElementById("import-textarea");
+      textarea.value = "Visual: Forest\nAudio: Hello";
+      textarea.dispatchEvent(new window.Event("input", { bubbles: true }));
+      assert.equal(timers.pending.size, 1);
+      const chosen = new window.File(["Plain narration only."], "plain.txt", { type: "text/plain" });
+      if (via === "file-input") {
+        const input = document.getElementById("import-file-input");
+        Object.defineProperty(input, "files", { value: [chosen], configurable: true });
+        const preview = Promise.withResolvers();
+        const observer = new window.MutationObserver(() => preview.resolve());
+        observer.observe(document.getElementById("import-preview"), { childList: true });
+        try {
+          input.dispatchEvent(new window.Event("change", { bubbles: true }));
+          assert.equal(timers.pending.size, 0);
+          assert.equal(timers.cancelled.length, 1);
+          await preview.promise;
+        } finally { observer.disconnect(); }
+      } else {
+        await openDocument({ kind: "import", file: chosen });
+      }
+      timers.flush();
+      timers.held.forEach((run) => run());
+      assert.equal(document.querySelector('input[name="import-split"][value="twocolumn"]').checked, false);
+      assert.equal(textarea.value, "Plain narration only.");
+      assert.match(document.getElementById("import-preview").textContent, /Plain narration only\./);
+    } finally {
+      closeImportModal();
+      owner.dispose();
+      timers.dispose();
+    }
+  });
+}
+
+for (const entry of [
+  { label: "typing over delayed txt", name: "slow.txt", body: "Visual: Stale\nAudio: From txt", next: "Typed beats" },
+  { label: "deleting back to empty over delayed txt", name: "slow.txt", body: "Visual: Stale\nAudio: From txt", next: "" },
+  { label: "typing over delayed csv", name: "slow.csv", body: "Visual,Audio\nStale,From csv\n", next: "Typed beats" },
+  { label: "deleting back to empty over delayed csv", name: "slow.csv", body: "Visual,Audio\nStale,From csv\n", next: "" }
+]) {
+  test("imports app: " + entry.label, async () => {
+    open();
+    const owner = mountImportsFeature();
+    const timers = holdImportTimers();
+    try {
+      openImportModal();
+      const textarea = document.getElementById("import-textarea");
+      textarea.value = "Initial";
+      const slow = deferredFile(entry.name, entry.body);
+      const decoding = openDocument({ kind: "import", file: slow.file });
+      await slow.reached;
+      textarea.value = entry.next;
+      textarea.dispatchEvent(new window.Event("input", { bubbles: true }));
+      slow.release();
+      await decoding;
+      timers.flush();
+      assert.equal(textarea.value, entry.next);
+      assert.equal(document.querySelector('input[name="import-split"][value="twocolumn"]').checked, false);
+      if (entry.next) assert.match(document.getElementById("import-preview").textContent, /Typed beats/);
+      else assert.equal(document.getElementById("import-preview").textContent, "Paste some text to see a preview.");
+      document.getElementById("import-confirm").click();
+      if (entry.next) {
+        assert.deepEqual(currentDocument().rows.map((row) => row.audioText), ["One", "Typed beats"]);
+      } else {
+        assert.deepEqual(currentDocument().rows.map((row) => row.audioText), ["One"]);
+      }
+    } finally {
+      closeImportModal();
+      owner.dispose();
+      timers.dispose();
     }
   });
 }
