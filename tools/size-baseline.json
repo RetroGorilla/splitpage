@@ -95,11 +95,11 @@
 
     {"file":"src/features/prompter/prompter.ts","lines":1712},
 
-    {"file":"src/features/rows/render.ts","lines":1305},
+    {"file":"src/features/rows/render.ts","lines":1298},
 
     {"file":"src/features/rows/scene-controls.ts","function":"mountSceneControls","lines":387},
 
-    {"file":"src/features/rundown/rundown.ts","lines":1406},
+    {"file":"src/features/rundown/rundown.ts","lines":1359},
 
     {"file":"src/features/settings/app-data.ts","function":"mountAppData","lines":384},
 
