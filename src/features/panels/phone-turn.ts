@@ -151,7 +151,9 @@ export function mountPhoneTurn(win: Window, ports: PhoneTurnPorts): { dispose: (
   }
 
   life.listen(window, "resize", resized);
-  life.listen(document, "scroll", note, { capture: true, passive: true });
+  life.listen(document, "scroll", (event: Event) => {
+    if (touch?.matches && event.target === (openWriter() ?? document)) note();
+  }, { capture: true, passive: true });
   life.listen(document, "selectionchange", note);
   life.listen(document, "focusin", note);
   const Observer = (window as { ResizeObserver?: typeof ResizeObserver }).ResizeObserver;
