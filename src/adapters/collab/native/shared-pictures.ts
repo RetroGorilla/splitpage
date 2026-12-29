@@ -26,7 +26,7 @@ export function startSharedPictures(http: PictureHttp, store: Pick<BlobStore, "h
   let lastStorageFailed = false;
   let current = new Set<string>();
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let working = false;
+  let workingOn: string | undefined;
   let reconnectGeneration = 0;
   let retryGeneration = 0;
 
@@ -176,7 +176,7 @@ export function startSharedPictures(http: PictureHttp, store: Pick<BlobStore, "h
       if (verified === "access") return handleAccessRefused();
       if (generation !== reconnectGeneration) return;
       recheck.delete(sha);
-      if (verified) { relayConfirmed.add(sha); return; }
+      if (verified) { relayConfirmed.add(sha); refusedUploads.record(sha, "stored", 0); return; }
     }
     const local = store.bytesFor(sha);
     const record = store.recordFor(sha);
@@ -195,7 +195,7 @@ export function startSharedPictures(http: PictureHttp, store: Pick<BlobStore, "h
 
   function schedule() {
     clearTimeout(timer);
-    if (working || authorized.aborted) return;
+    if (workingOn || authorized.aborted) return;
     let next = Infinity;
     for (const item of pending.values()) next = Math.min(next, item.due);
     if (Number.isFinite(next)) timer = setTimeout(() => { void run(); }, Math.max(0, next - Date.now()));
@@ -206,19 +206,19 @@ export function startSharedPictures(http: PictureHttp, store: Pick<BlobStore, "h
     if (!entry) return schedule();
     const [sha, item] = entry;
     const generation = retryGeneration;
-    working = true;
+    workingOn = sha;
     try {
       await process(sha, AbortSignal.any([authorized, item.cancel.signal]));
     } finally {
       if (authorized.aborted) {
-        working = false;
+        workingOn = undefined;
       } else {
         const finished = transferDone(sha) && pending.get(sha) === item;
         if (finished) pending.delete(sha);
         emitCounts();
         const backoff = Math.min(30_000, 500 * 2 ** item.attempts++);
         if (generation === retryGeneration) item.due = Date.now() + backoff;
-        working = false;
+        workingOn = undefined;
         schedule();
         if (finished) changed();
       }
@@ -288,7 +288,7 @@ export function startSharedPictures(http: PictureHttp, store: Pick<BlobStore, "h
       if (authorized.aborted) return;
       reconnectGeneration++;
       retryGeneration++;
-      for (const sha of relayConfirmed) recheck.add(sha);
+      for (const sha of [...relayConfirmed, workingOn]) if (sha) recheck.add(sha);
       relayConfirmed.clear();
       refusedUploads.reconnect();
       for (const item of pending.values()) item.due = 0;

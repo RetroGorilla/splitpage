@@ -290,6 +290,149 @@ test("a verification reply from the previous connection cannot confirm the next 
   assert.equal(worker.counts().refused, "full");
 });
 
+const verifiedHead = () => new Response(null, { headers: { "X-Splitpage-Verified-Sha256": pictureHash } });
+
+async function reconnectMidUpload(t: TestContext, head: () => Response | Promise<Response>) {
+  const store = localStore();
+  store.intern(png);
+  assert.deepEqual(await store.persist([pictureHash]), []);
+  const methods: string[] = [];
+  const started = eventResult<undefined>(), held = eventResult<Response>(), settled = eventResult<undefined>();
+  const http = sharedPictureHttp("http://127.0.0.1", NAME, "fixture", async (_url, init) => {
+    methods.push(String(init?.method));
+    if (init?.method === "HEAD") return head();
+    if (methods.length > 1) return new Response(null, { status: 204 });
+    started.resolve(undefined);
+    return held.promise;
+  });
+  const worker = startSharedPictures(http, store, () => {});
+  t.after(worker.stop);
+  worker.track([pictureHash]);
+  await started.promise;
+  worker.subscribeCounts(counts => { if (!counts.uploading) settled.resolve(undefined); });
+  worker.reconnect();
+  return { worker, methods, settled: settled.promise, finishUpload: (status = 201) => held.resolve(new Response(null, { status })) };
+}
+
+test("an upload whose answer is lost across a reconnect is asked about before it is sent again", { timeout: 5000 }, async t => {
+  const run = await reconnectMidUpload(t, verifiedHead);
+  run.finishUpload(503);
+  await run.settled;
+  assert.deepEqual(run.methods, ["PUT", "HEAD"]);
+  assert.equal(run.worker.confirmedOnRelay([pictureHash]), true);
+});
+
+test("a picture downloaded across a reconnect is checked on the relay, not sent back", { timeout: 5000 }, async t => {
+  const methods: string[] = [];
+  const started = eventResult<undefined>(), held = eventResult<Response>(), done = eventResult<undefined>();
+  const http = sharedPictureHttp("http://127.0.0.1", NAME, "fixture", async (_url, init) => {
+    methods.push(init?.method ?? "GET");
+    if (init?.method === "HEAD") return verifiedHead();
+    started.resolve(undefined);
+    return held.promise;
+  });
+  const worker = startSharedPictures(http, localStore(), () => {
+    if (worker.confirmedOnRelay([pictureHash])) done.resolve(undefined);
+  });
+  t.after(worker.stop);
+  worker.track([pictureHash]);
+  await started.promise;
+  worker.reconnect();
+  held.resolve(new Response(png.slice(), { status: 200 }));
+  await done.promise;
+  assert.deepEqual(methods, ["GET", "HEAD"]);
+});
+
+for (const [relay, head, expected] of [
+  ["that has the picture is asked, not sent it again", verifiedHead, ["PUT", "HEAD"]],
+  ["that lost the picture is sent it again", () => new Response(null, { status: 404 }), ["PUT", "HEAD", "PUT"]],
+  ["from 0.9.2 without the check is sent it again", () => new Response(null, { status: 405 }), ["PUT", "HEAD", "PUT"]],
+  ["whose check fails is sent it again", () => Promise.reject(new TypeError("offline")), ["PUT", "HEAD", "PUT"]]
+] as const) {
+  test("after a reconnect during an upload, a relay " + relay, { timeout: 5000 }, async t => {
+    const confirmedWhenAsked: boolean[] = [];
+    const run = await reconnectMidUpload(t, () => {
+      confirmedWhenAsked.push(run.worker.confirmedOnRelay([pictureHash]));
+      return head();
+    });
+    run.finishUpload();
+    await run.settled;
+    assert.deepEqual(run.methods, expected);
+    assert.deepEqual(confirmedWhenAsked, [false]);
+    assert.equal(run.worker.confirmedOnRelay([pictureHash]), true);
+  });
+}
+
+test("a second reconnect during the check of an interrupted upload asks the relay again", { timeout: 5000 }, async t => {
+  const asked = eventResult<undefined>(), late = eventResult<Response>();
+  let checks = 0;
+  const run = await reconnectMidUpload(t, () => {
+    if (++checks > 1) return new Response(null, { status: 404 });
+    asked.resolve(undefined);
+    return late.promise;
+  });
+  run.finishUpload();
+  await asked.promise;
+  run.worker.reconnect();
+  late.resolve(verifiedHead());
+  await run.settled;
+  assert.deepEqual(run.methods, ["PUT", "HEAD", "HEAD", "PUT"]);
+  assert.equal(run.worker.confirmedOnRelay([pictureHash]), true);
+});
+
+for (const moment of ["upload", "check"] as const) {
+  for (const leaving of ["removed from the script", "left with its script"] as const) {
+    test("a picture " + leaving + " during the " + moment + " after a reconnect is not counted as stored", { timeout: 5000 }, async t => {
+      const asked = eventResult<undefined>(), late = eventResult<Response>();
+      const run = await reconnectMidUpload(t, () => {
+        asked.resolve(undefined);
+        return late.promise;
+      });
+      if (moment === "check") {
+        run.finishUpload();
+        await asked.promise;
+      }
+      if (leaving === "left with its script") run.worker.stop();
+      else run.worker.track([]);
+      run.finishUpload();
+      late.resolve(verifiedHead());
+      await delay(20, undefined, { signal: t.signal });
+      const sent = moment === "check" ? ["PUT", "HEAD"] : ["PUT"];
+      assert.deepEqual(run.methods, sent);
+      assert.equal(run.worker.confirmedOnRelay([pictureHash]), false);
+      if (leaving === "left with its script") return;
+      run.worker.track([pictureHash]);
+      await delay(20, undefined, { signal: t.signal });
+      assert.deepEqual(run.methods, [...sent, "PUT"]);
+    });
+  }
+}
+
+test("a refusal is withdrawn when the relay confirms an upload that a reconnect interrupted", { timeout: 5000 }, async t => {
+  const store = localStore();
+  store.intern(png);
+  assert.deepEqual(await store.persist([pictureHash]), []);
+  const started = eventResult<undefined>(), held = eventResult<Response>();
+  let puts = 0;
+  const http = sharedPictureHttp("http://127.0.0.1", NAME, "fixture", async (_url, init) => {
+    if (init?.method === "HEAD") return verifiedHead();
+    if (++puts === 1) return new Response(null, { status: 413 });
+    started.resolve(undefined);
+    return held.promise;
+  });
+  const worker = startSharedPictures(http, store, () => {});
+  t.after(worker.stop);
+  worker.track([pictureHash]);
+  while (!worker.counts().refused) await delay(5, undefined, { signal: t.signal });
+  worker.reconnect();
+  await started.promise;
+  worker.reconnect();
+  held.resolve(new Response(null, { status: 201 }));
+  while (!worker.confirmedOnRelay([pictureHash])) await delay(5, undefined, { signal: t.signal });
+  assert.equal(worker.counts().refused, undefined);
+  assert.equal(puts, 2);
+});
+
 test("only positive relay picture evidence survives the transfer, and reconnect clears it", { timeout: 5000 }, async t => {
   const store = localStore();
   store.intern(png);
