@@ -135,19 +135,20 @@ function quotedCellEnd(text: string, from: number, width: number, column: number
   const cell = text.slice(from + 1, end);
   if (width && cell.includes("\t") && !cell.includes("\n")) {
     const newline = text.indexOf("\n", end);
-    if (column + text.slice(from, newline < 0 ? undefined : newline).split("\t").length === width) return -1;
+      if (column + text.slice(from, newline < 0 ? undefined : newline).split("\t").length <= width) return -1;
   }
-  if (cell.includes('""')) return end;
-  // why: when each line already fills the grid, joining dialogue across beats can bring private Notes into Audio.
+  // why: rows can omit trailing fields, so joining dialogue across short rows can bring private Notes into Audio.
   if (cell.includes("\n") && cell.includes("\t")) {
     const columnsLeft = width - column;
     if (columnsLeft <= 0 || (text[end + 1] === "\t") !== (columnsLeft > 1)) return -1;
     const lines = cell.split("\n");
-    const complete = lines.every((line, index) =>
-      line.split("\t").length === (index === 0 ? columnsLeft : index === lines.length - 1 ? column + 1 : width));
-    return complete ? -1 : end;
+    const separateRows = lines.every((line, index) => {
+      const fields = line.split("\t").length;
+      return index === lines.length - 1 ? fields === column + 1 : fields <= (index === 0 ? columnsLeft : width);
+    });
+    return separateRows ? -1 : end;
   }
-  return cell.includes("\n") || cell.includes("\t") ? end : -1;
+  return cell.includes("\n") || cell.includes("\t") || cell.includes('""') ? end : -1;
 }
 
 function spreadsheetColumn(text: string): string[] | null {
