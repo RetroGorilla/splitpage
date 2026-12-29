@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import fsp, { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
+import { symlinkSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -9,7 +10,7 @@ import { readSharedScriptCatalogueEntry, readSharedScriptIdentity } from "../../
 const require = createRequire(import.meta.url);
 const { createSharedFileCopies } = require("../shared-file-copy.ts");
 const { createDesktopStateStore } = require("../desktop-state.ts");
-const { createFileRegistry, fileFingerprint, pathKey } = require("../file-service.ts");
+const { createFileKeys, createFileRegistry, fileFingerprint, pathKey } = require("../file-service.ts");
 const identity = { deployment: "test-deployment", script: "test-script" };
 const key = identity.deployment + "/" + identity.script;
 const docId = "d" + "a".repeat(32);
@@ -159,6 +160,92 @@ test("a new copy's path is kept from other tabs while it is checked, and a refus
     assert.equal(service.reserved(replacement), false);
     assert.equal((await readdir(h.root)).includes("New copy.splitpage"), false, "nothing was written");
   }
+});
+
+for (const mode of ["new", "export"]) {
+  test(`${mode} refuses the original through a folder link and still writes a different file through it`, async t => {
+    const h = await setup(t);
+    const linked = join(h.root, "linked");
+    symlinkSync(h.root, linked, "junction");
+    const service = h.reopen(), copy = h.body("Current script", anotherId);
+    const external = h.body("External edit");
+    await writeFile(h.absPath, external);
+    assert.deepEqual(await service.write(key, h.body("Peer edit"), 0, "check", docId, h.neverPick), { kind: "file-copy-problem", problem: "changed" });
+    const through = join(linked, "Pilot.splitpage");
+    assert.deepEqual(await service.write(key, copy, 0, mode, anotherId, async () => through), { kind: "file-copy-problem", problem: "unavailable" });
+    assert.deepEqual(await readFile(h.absPath), external);
+    assert.deepEqual(service.forPath(h.absPath), h.record);
+
+    const different = join(linked, "Different.splitpage");
+    await writeFile(different, "Replaced on purpose");
+    assert.equal((await service.write(key, copy, 0, mode, anotherId, async () => different)).kind, "file-copy-written");
+    assert.deepEqual(await readFile(join(h.root, "Different.splitpage")), copy);
+    assert.deepEqual(await readFile(h.absPath), external);
+    assert.equal(service.reserved(join(h.root, "Different.splitpage")), mode === "new");
+    assert.equal(service.reserved(h.absPath), mode === "export");
+  });
+}
+
+for (const mode of ["new", "export"]) for (const sameBytes of [false, true]) {
+  test(`${mode} stops when the chosen folder link is pointed at the original${sameBytes ? ", which already holds the same bytes," : ""} during the check`, async t => {
+    const h = await setup(t);
+    const elsewhere = join(h.root, "elsewhere"), linked = join(h.root, "linked");
+    await mkdir(elsewhere);
+    symlinkSync(elsewhere, linked, "junction");
+    const copy = h.body("Current script", anotherId), external = sameBytes ? copy : h.body("External edit");
+    await writeFile(h.absPath, external);
+    const service = createSharedFileCopies(h.store, h.files, async () => {
+      unlinkSync(linked);
+      symlinkSync(h.root, linked, "junction");
+      return false;
+    });
+    const through = join(linked, "Pilot.splitpage");
+    assert.deepEqual(await service.write(key, copy, 0, mode, anotherId, async () => through), { kind: "file-copy-problem", problem: "unavailable" });
+    assert.deepEqual(await readFile(h.absPath), external);
+    assert.deepEqual(h.store.read().sharedFileCopies, [h.record]);
+    assert.deepEqual(await readdir(elsewhere), []);
+    assert.deepEqual((await readdir(h.root)).filter(name => name.includes(".tmp-")), []);
+  });
+}
+
+test("a file copy recorded through a folder link reserves the real file after a restart", async t => {
+  const h = await setup(t);
+  const linked = join(h.root, "linked");
+  symlinkSync(h.root, linked, "junction");
+  const record = { ...h.record, absPath: join(linked, "Pilot.splitpage") };
+  assert.ok(await h.store.write(state => { state.sharedFileCopies = [record]; }));
+  const service = h.reopen();
+  await service.readIdentities();
+  assert.deepEqual(service.forPath(h.absPath), record);
+  assert.equal(service.reserved(h.absPath), true);
+  assert.equal(service.reserved(join(h.root, "Other.splitpage")), false);
+  assert.equal(await service.matches(record), true);
+  assert.equal((await h.reopen().write(key, h.body("New", anotherId), 0, "new", anotherId, async () => h.absPath)).kind, "file-copy-problem");
+  assert.ok(await service.forget(key));
+  assert.equal(service.reserved(h.absPath), false);
+});
+
+test("two scripts cannot write one new file at once through two folder names", async t => {
+  const h = await setup(t);
+  const linked = join(h.root, "linked");
+  symlinkSync(h.root, linked, "junction");
+  const second = { ...h.record, script: "second-script", absPath: join(h.root, "Second.splitpage"), docId: "d" + "c".repeat(32) };
+  assert.ok(await h.store.write(state => { state.sharedFileCopies = [h.record, second]; }));
+  const asked = Promise.withResolvers(), proceed = Promise.withResolvers();
+  const service = createSharedFileCopies(h.store, h.files, async () => { asked.resolve(); await proceed.promise; return false; }, createFileKeys());
+  const target = join(h.root, "New copy.splitpage"), through = join(linked, "New copy.splitpage");
+  const body = h.body("First", anotherId);
+  const first = service.write(key, body, 0, "export", anotherId, async () => target);
+  await asked.promise;
+  const other = service.write(identity.deployment + "/second-script", h.body("Second", anotherId), 0, "export", anotherId, async () => through);
+  const settled = await Promise.race([other, new Promise(resolve => setTimeout(resolve, 500, "still writing"))]);
+  assert.equal(service.reserved(through), true);
+  proceed.resolve();
+  assert.equal((await first).kind, "file-copy-written");
+  await other;
+  assert.deepEqual(settled, { kind: "file-copy-problem", problem: "unavailable" });
+  assert.deepEqual(await readFile(target), body);
+  assert.equal(service.reserved(through), false);
 });
 
 test("an erased replica cannot keep its source reserved after a desktop state write fails", async t => {

@@ -577,10 +577,7 @@ const desktopState = createDesktopStateStore({
 const recents = createRecents({ store: desktopState, pathKey, fileIds, shared: COLLAB_UI && sharedScriptKey });
 const fileCopies = COLLAB_UI ? (() => {
   const { createSharedFileCopies }: { createSharedFileCopies: typeof CreateSharedFileCopies } = require("./shared-file-copy.ts");
-  return createSharedFileCopies(desktopState, fileIds, async absPath => {
-    await fileKeys.read(absPath);
-    return !!tabOnFile(absPath);
-  });
+  return createSharedFileCopies(desktopState, fileIds, async absPath => !!tabOnFile(absPath), fileKeys);
 })() : undefined;
 const shareSources = new WeakMap<Electron.WebContents, { id: string; record: SharedFileRecord; complete: boolean }>();
 const sharedRecoveryAttempts = new WeakMap<DesktopMainTab, object>();
@@ -603,7 +600,8 @@ const { hadPriorSession, isRestoringSession, restoreSessionAtLaunch, registerAct
   claimRoutingKey, unreachableTabs, createTabWindow, createTab, activateTab, liveWindows, firstWindowRecord, payloadForSource,
   routeLaunchFile, argvFilesToOpen, persistShellState,
   restoreShared: COLLAB_UI,
-  canRestoreShared: source => COLLAB_UI && !!retainedSharedScript(source)
+  canRestoreShared: source => COLLAB_UI && !!retainedSharedScript(source),
+  reservedForCopy: absPath => !!fileCopies?.reserved(absPath)
 });
 
 function noteRecentDocumentAndPersist(absPath: unknown, title: string) {
@@ -1698,8 +1696,9 @@ function letGoOfPage(tab: DesktopMainTab) {
 type OpenPathResult = (NonNullable<DesktopIpcResult<"splitpage:route-open">> & { tabId: string }) | null;
 type OpenPathOptions = { fromWindowId?: string | null; fromTabId?: string };
 
-async function routeFileCopy(record: SharedFileRecord, options?: OpenPathOptions): Promise<OpenPathResult> {
+async function routeFileCopy(record: SharedFileRecord, options?: OpenPathOptions, alias?: string): Promise<OpenPathResult> {
   if (!fileCopies) return null;
+  if (alias && !await fileCopies.stillLinked(record, alias)) return routeOpenPath(alias, options);
   const w = windowRecordFor(options?.fromWindowId);
   if (!w) return null;
   if (!retainedSharedScript(record)) {
@@ -1739,15 +1738,13 @@ function noticeFileBeingSaved(w: DesktopMainWindow, name: string, here: boolean)
 
 function routeOpenPath(absPath: unknown, opts?: OpenPathOptions): OpenPathResult | Promise<OpenPathResult> {
   const o = opts || {};
-  const copy = typeof absPath === "string" ? fileCopies?.forPath(absPath) : undefined;
+  const copy = typeof absPath === "string" ? fileCopies?.recorded(absPath) : undefined;
   if (copy) return routeFileCopy(copy, opts);
-  if (typeof absPath === "string" && fileCopies?.reserved(absPath)) return null;
-  let resolved;
-  try {
-    if (!fs.statSync(absPath).isFile()) return null;
-    resolved = path.resolve(absPath);
-  } catch { return null; }
-  fileKeys.reached(resolved);
+  const resolved = fileKeys.resolveFile(absPath);
+  if (!resolved) return null;
+  const linkedCopy = fileCopies?.forPath(resolved);
+  if (linkedCopy) return routeFileCopy(linkedCopy, opts, resolved);
+  if (fileCopies?.reserved(resolved)) return null;
 
   const existing = unreachableTabs.open(tabOnFile(resolved));
   if (existing) {
@@ -1899,15 +1896,13 @@ function flushPendingPayload(tab: DesktopMainTab, opts?: { force: boolean }) {
 }
 
 function routeLaunchFile(absPath: string, w = firstWindowRecord()) {
-  const copy = fileCopies?.forPath(absPath);
+  const copy = fileCopies?.recorded(absPath);
   if (copy) { void routeFileCopy(copy); return; }
-  if (fileCopies?.reserved(absPath)) return;
-  let resolved;
-  try {
-    if (!fs.statSync(absPath).isFile()) return;
-    resolved = path.resolve(absPath);
-  } catch { return; }
-  fileKeys.reached(resolved);
+  const resolved = fileKeys.resolveFile(absPath);
+  if (!resolved) return;
+  const linkedCopy = fileCopies?.forPath(resolved);
+  if (linkedCopy) { void routeFileCopy(linkedCopy, undefined, resolved); return; }
+  if (fileCopies?.reserved(resolved)) return;
 
   const existing = unreachableTabs.open(tabOnFile(resolved));
   if (existing) {
@@ -2511,7 +2506,7 @@ const { registerDocumentIpc } = createDocumentIpc({
   documentStateChanged: scheduleTabSuspension, contentShown,
   tabOf, tabs, pathToTabId, tabOnFile, fileKeys, fileIds, unindexTabSource, indexTabSource, recents, windowsById, applyWindowTitle,
   pushShellState, persistShellState, docClaims, testMode: TEST_MODE, flushPendingPayload, deliverPendingJoin, deliverMenuCommand, restoreNotice,
-  routeOpenPath, isFileCopy: absPath => !!fileCopies?.forPath(absPath), noticeRefusedFiles,
+  routeOpenPath, isFileCopy: absPath => !!fileCopies?.recorded(absPath), noticeRefusedFiles,
   draftStore: () => draftStore, draftFiniteNumber, draftBodyTooLarge, buildDraftHeader,
   pendingDraftFlushes, nativeReplicaForDevice, routeSharedRecent,
   ...(sharedMediaForDevice && { sharedMediaForDevice }),
@@ -2643,6 +2638,8 @@ app.whenReady().then(async () => {
 
   if (!SKIP_UPDATE_CHECK) checkForUpdate();
 
+  // why: a file opened from here on is compared with each file copy's real name, which only the disk knows
+  await fileCopies?.readIdentities();
   restoreSessionAtLaunch(draftInit);
   finishLaunchRestore();
 

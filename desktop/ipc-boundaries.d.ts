@@ -206,6 +206,7 @@ export interface DesktopCloseQuitDependencies extends Pick<DesktopMainCommon, "t
 
 export interface DesktopSessionRestoreDependencies extends Pick<DesktopMainCommon, "tabs" | "windowsById" | "draftStore" | "createTab" | "activateTab">, Pick<ReturnType<typeof createTabRegistry>, "pathToTabId" | "claimRoutingKey" | "firstWindowRecord"> {
   unreachableTabs: Pick<ReturnType<typeof createUnreachableTabs>, "hold" | "check" | "afterCheck">;
+  reservedForCopy?: (absPath: string) => boolean;
   canRestoreShared?: (source: Extract<DesktopMainTab["source"], { kind: "shared" }>) => boolean;
   app: Pick<App, "on">;
   BrowserWindow: Pick<typeof BrowserWindow, "getAllWindows">;
