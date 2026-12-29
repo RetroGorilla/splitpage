@@ -114,6 +114,8 @@ function createSharedFileCopies(store: Store, files: Registry, occupied: (absPat
     try {
       const absPath = newFile ? await pick() : record.absPath;
       if (!absPath || !path.isAbsolute(absPath)) return unavailable;
+      // why: the remembered real name may be out of date, so before the wait only the name as written can refuse
+      if (newFile && recorded(absPath)) return unavailable;
       // why: another name can lead to the original, which a new copy or an export must never replace
       const keys = await (newFile ? fileKeys.readWithoutLimit(absPath) : fileKeys.read(absPath));
       // why: a drive this path has just woken now gives the original's real name in time too
@@ -134,13 +136,14 @@ function createSharedFileCopies(store: Store, files: Registry, occupied: (absPat
       let lastModified: number | undefined;
       if (observed !== digest) {
         const result = await writeFileEntry(absPath, buffer, undefined, async () => {
+          // why: a folder link can be pointed at the original after the check above, and only its real name shows that
+          if (newFile && !await sameIdentity(absPath, keys)) throw unavailable;
+          // why: the real name can take long on a slow drive, so an outside edit made meanwhile must still be seen
           const before = await fingerprint(absPath);
           if (before !== observed) {
             if (!newFile) conflicts.set(name, before);
             throw newFile ? unavailable : changed;
           }
-          // why: a folder link can be pointed at the original after the check above, and only its real name shows that
-          if (newFile && !await sameIdentity(absPath, keys)) throw unavailable;
         });
         if (!newFile) pendingFingerprints.set(name, digest);
         // why: the write replaces a link at this path with a file of its own, so its old target is another file now

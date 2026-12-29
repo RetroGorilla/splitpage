@@ -261,6 +261,7 @@ function slowDrive(t, folder) {
     t.mock.timers.tick(1000);
     await turn();
     drive.lateAnswers++;
+    await drive.onLate?.();
     drive.asleep = drive.staysAsleep;
     return realpath(given);
   };
@@ -368,6 +369,75 @@ for (const mode of ["new", "export"]) for (const lateRead of ["first", "last", "
 }
 
 for (const mode of ["new", "export"]) {
+  for (const existed of [true, false]) {
+    test(`${mode} keeps an outside edit to ${existed ? "an existing" : "a missing"} chosen file made while its last real name is late`, async t => {
+      const h = await setup(t);
+      const share = join(h.root, "share"), mapped = join(h.root, "mapped");
+      await mkdir(share);
+      symlinkSync(share, mapped, "junction");
+      const picked = join(mapped, "Copy.splitpage"), outside = h.body("Outside edit");
+      if (existed) await writeFile(picked, "Replaced on purpose");
+      const drive = slowDrive(t, mapped);
+      drive.onLate = () => writeFile(picked, outside);
+      const service = createSharedFileCopies(h.store, h.files, async () => { drive.asleep = true; return false; });
+      assert.deepEqual(await service.write(key, h.body("Current script", anotherId), 0, mode, anotherId, async () => picked), unavailable);
+      assert.equal(drive.lateAnswers, 1);
+      assert.deepEqual(await readFile(picked), outside);
+      assert.deepEqual(await readdir(share), ["Copy.splitpage"]);
+    });
+  }
+
+  test(`${mode} keeps the original when a folder link is pointed at it right after the last content check`, async t => {
+    const h = await setup(t);
+    const elsewhere = join(h.root, "elsewhere"), linked = join(h.root, "linked"), external = h.body("External edit");
+    await mkdir(elsewhere);
+    symlinkSync(elsewhere, linked, "junction");
+    await writeFile(h.absPath, external);
+    const picked = join(linked, "Pilot.splitpage");
+    await writeFile(picked, "Replaced on purpose");
+    const read = fsp.readFile;
+    let reads = 0;
+    t.after(() => { fsp.readFile = read; });
+    fsp.readFile = async (path, ...rest) => {
+      const bytes = await read(path, ...rest);
+      if (path === picked && ++reads === 2) {
+        unlinkSync(linked);
+        symlinkSync(h.root, linked, "junction");
+      }
+      return bytes;
+    };
+    assert.deepEqual(await h.reopen().write(key, h.body("Current script", anotherId), 0, mode, anotherId, async () => picked), unavailable);
+    assert.equal(reads, 2);
+    assert.deepEqual(await read(h.absPath), external);
+    assert.deepEqual(await read(join(elsewhere, "Pilot.splitpage"), "utf8"), "Replaced on purpose");
+    assert.deepEqual(h.store.read().sharedFileCopies, [h.record]);
+  });
+
+  test(`${mode} refuses the original by its own name at once when its drive never answers`, async t => {
+    const h = await setup(t);
+    const realpath = fsp.realpath;
+    t.after(() => { fsp.realpath = realpath; });
+    fsp.realpath = () => new Promise(() => {});
+    const service = h.reopen();
+    const writing = service.write(key, h.body("Current script", anotherId), 0, mode, anotherId, async () => h.absPath);
+    assert.deepEqual(await Promise.race([writing, new Promise(resolve => setTimeout(resolve, 500, "still waiting"))]), unavailable);
+    assert.equal(await service.forget(key), true, "the script is free again");
+  });
+
+  test(`${mode} writes through a folder link that led to the original at an earlier try`, async t => {
+    const h = await setup(t);
+    const elsewhere = join(h.root, "elsewhere"), linked = join(h.root, "linked"), picked = join(linked, "Pilot.splitpage");
+    await mkdir(elsewhere);
+    symlinkSync(h.root, linked, "junction");
+    const service = h.reopen(), body = h.body("Current script", anotherId), original = await readFile(h.absPath);
+    assert.deepEqual(await service.write(key, body, 0, mode, anotherId, async () => picked), unavailable);
+    unlinkSync(linked);
+    symlinkSync(elsewhere, linked, "junction");
+    assert.equal((await service.write(key, body, 0, mode, anotherId, async () => picked)).kind, "file-copy-written");
+    assert.deepEqual(await readFile(join(elsewhere, "Pilot.splitpage")), body);
+    assert.deepEqual(await readFile(h.absPath), original);
+  });
+
   test(`${mode} refuses the original when the original's own real name was late`, async t => {
     const h = await setup(t);
     const mapped = join(h.root, "mapped"), external = h.body("External edit");
