@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readFile, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { test } from "node:test";
 import type { TestContext } from "node:test";
 import { setImmediate as nextTurn, setTimeout as delay } from "node:timers/promises";
@@ -175,6 +177,117 @@ test("a thumbnail added in the shared session is required by a guest, inlined in
 
   assert.equal(changeNativePackaging(owner, { kind: "removeThumbnail", id: added.created }).kind, "written");
   assert.deepEqual(owner.reader.pictureReferences(), { required: [], tracked: [coverRef.sha256] });
+});
+
+test("after a relay restart a writer uploads only missing or damaged pictures", { timeout: 15_000 }, async t => {
+  const kit = serverHarness(t);
+  kit.seed();
+  const first = kit.launch();
+  let port = await first.port();
+  const store = localStore();
+  const images = [png, sized(1), sized(2)];
+  const refs = images.map(bytes => {
+    store.intern(bytes);
+    const record = imageRecordOf(bytes);
+    assert.ok(record);
+    return record.sha256;
+  });
+  assert.deepEqual(await store.persist(refs), []);
+  const requests: string[] = [];
+  const http = sharedPictureHttp("http://127.0.0.1", NAME, kit.invitation().token, async (input, init) => {
+    const url = new URL(String(input));
+    url.port = String(port);
+    const response = await fetch(url, init);
+    requests.push([init?.method, refs.indexOf(url.pathname.split("/").at(-1) ?? ""), response.status].join(" "));
+    return response;
+  });
+  let done = eventResult<undefined>();
+  const worker = startSharedPictures(http, store, () => {
+    if (worker.confirmedOnRelay(refs)) done.resolve(undefined);
+  });
+  t.after(worker.stop);
+  worker.track(refs);
+  await done.promise;
+  assert.deepEqual(requests, ["PUT 0 201", "PUT 1 201", "PUT 2 201"]);
+  assert.equal((await first.stop("clean")).code, 0);
+  const paths = refs.map(sha => join(kit.directory, "pictures", sha));
+  const [, missing, damaged] = paths;
+  assert.ok(missing && damaged);
+  await rm(missing);
+  await writeFile(damaged, Uint8Array.from([...png, 0, 1]));
+  port = await kit.launch().port();
+  requests.length = 0;
+  done = eventResult<undefined>();
+  worker.reconnect();
+  assert.equal(worker.confirmedOnRelay(refs), false);
+  await done.promise;
+  assert.deepEqual(requests, ["HEAD 0 200", "HEAD 1 404", "PUT 1 204", "HEAD 2 409", "PUT 2 204"]);
+  for (const [i, path] of paths.entries()) assert.deepEqual(new Uint8Array(await readFile(path)), images[i]);
+});
+
+test("unverified HEAD responses fall back to upload and an access denial stops transfers", { timeout: 5000 }, async t => {
+  const store = localStore();
+  store.intern(png);
+  assert.deepEqual(await store.persist([pictureHash]), []);
+  const methods: string[] = [];
+  let head: Response | undefined;
+  const http = sharedPictureHttp("http://127.0.0.1", NAME, "fixture", async (_url, init) => {
+    methods.push(String(init?.method));
+    if (init?.method === "PUT") return new Response(null, { status: 204 });
+    if (!head) throw new TypeError("Legacy relay denied the HEAD preflight");
+    return head;
+  });
+  const worker = startSharedPictures(http, store, () => {});
+  t.after(worker.stop);
+  let done = eventResult<undefined>();
+  worker.subscribeCounts(counts => { if (!counts.uploading) done.resolve(undefined); });
+  worker.track([pictureHash]);
+  await done.promise;
+  for (head of [undefined, new Response(null, { status: 405 }), new Response(null, { status: 204 }),
+    new Response(null, { headers: { "X-Splitpage-Verified-Sha256": "0".repeat(64) } }),
+    new Response(null, { status: 422, headers: { "X-Splitpage-Verified-Sha256": pictureHash } }),
+    new Response(null, { status: 403 })]) {
+    methods.length = 0;
+    done = eventResult<undefined>();
+    worker.reconnect();
+    await done.promise;
+    const refused = head?.status === 403;
+    assert.deepEqual(methods, refused ? ["HEAD"] : ["HEAD", "PUT"]);
+    assert.equal(worker.refused(), refused);
+    assert.equal(worker.confirmedOnRelay([pictureHash]), !refused);
+  }
+});
+
+test("a verification reply from the previous connection cannot confirm the next one", { timeout: 5000 }, async t => {
+  const store = localStore();
+  store.intern(png);
+  assert.deepEqual(await store.persist([pictureHash]), []);
+  const uploaded = eventResult<undefined>(), verifying = eventResult<undefined>(), late = eventResult<Response>();
+  const refused = eventResult<undefined>();
+  let checks = 0, puts = 0;
+  const http = sharedPictureHttp("http://127.0.0.1", NAME, "fixture", async (_url, init) => {
+    if (init?.method === "PUT") return new Response(null, { status: ++puts === 1 ? 201 : 413 });
+    if (++checks > 1) return new Response(null, { status: 404 });
+    verifying.resolve(undefined);
+    return late.promise;
+  });
+  const worker = startSharedPictures(http, store, () => {});
+  t.after(worker.stop);
+  worker.subscribeCounts(counts => {
+    if (counts.refused) refused.resolve(undefined);
+    else if (!counts.uploading) uploaded.resolve(undefined);
+  });
+  worker.track([pictureHash]);
+  await uploaded.promise;
+  worker.reconnect();
+  await verifying.promise;
+  worker.reconnect();
+  late.resolve(new Response(null, { headers: { "X-Splitpage-Verified-Sha256": pictureHash } }));
+  await refused.promise;
+  assert.equal(checks, 2);
+  assert.equal(puts, 2);
+  assert.equal(worker.confirmedOnRelay([pictureHash]), false);
+  assert.equal(worker.counts().refused, "full");
 });
 
 test("only positive relay picture evidence survives the transfer, and reconnect clears it", { timeout: 5000 }, async t => {
