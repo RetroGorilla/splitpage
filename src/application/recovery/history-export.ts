@@ -9,7 +9,7 @@ export type HistoryImageData = { mime: string; b64: string };
 type HistoryExportWanted = { bucket: string; id: string; atMs: number; sizeBytes: number };
 
 const HISTORY_EXPORT_BATCH = 25;
-const HISTORY_EXPORT_BATCH_BYTES = 8 * 1024 * 1024;
+const HISTORY_EXPORT_BATCH_BYTES = 8_388_608;
 
 function historyFlattenForExport(source: HistoryExportSource) {
   const wantedOf = (bucket: string, metas: readonly HistorySnapshotMeta[]) => metas.map((m): HistoryExportWanted =>
