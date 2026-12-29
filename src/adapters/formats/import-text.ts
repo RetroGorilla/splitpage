@@ -1,5 +1,5 @@
 type ParsedImportTextRow = ReturnType<typeof parseAlternatingLines>[number];
-import { MD_DATA_NOTE, MD_EXPORT_TAIL_RE, columnIndicesFromHeader, isStackedSectionHeading, markdownExportScript, parseMarkdownTable } from "./markdown-table.ts";
+import { MD_DATA_NOTE, MD_EXPORT_TAIL_RE, columnIndicesFromHeader, isMarkdownTableDivider, isStackedSectionHeading, markdownExportScript, parseMarkdownTable } from "./markdown-table.ts";
 import { unescapeMarkdownBlocks } from "./markdown-blocks.ts";
 import { MD_BEAT_MEDIA_RE, MD_VISUAL_LEAD_RE, signedAsStackedCommonMark, signedAsTableCommonMark } from "./stacked-markdown.ts";
 
@@ -37,10 +37,13 @@ export function detectTwoColumnFormat(text: string) {
 
   const pipeLines = nonBlank.filter(function (l) { return l.indexOf("|") !== -1; });
   const ownTable = nonBlank.some(line => /^\|\s*#\s*\|\s*(?:Start\s*\|\s*Status\s*\|\s*)?Visual\s*\|\s*Audio\s*\|/i.test(line));
-  if (ownTable || pipeLines.length >= 2 && pipeLines.length / nonBlank.length > 0.6) return "table";
-
-  const rows = tabRows(norm);
-  if (rows.filter(row => row.length > 1).length / rows.length > 0.6) return "tab";
+  if (ownTable || nonBlank[0]?.includes("|") && isMarkdownTableDivider(nonBlank[1]?.trim())) return "table";
+  const rows = norm.includes("\t") ? tabRows(norm) : [];
+  const tabs = rows.filter(row => row.length > 1).length > rows.length * 0.6;
+  const header = rows[0];
+  if (tabs && namedGridWidth(header)) return "tab";
+  if (pipeLines.length >= 2 && pipeLines.length / nonBlank.length > 0.6) return "table";
+  if (tabs) return "tab";
 
   const hasVisualLabel = nonBlank.some(function (l) { return VISUAL_LABEL_RE.test(l); });
   const hasAudioLabel = nonBlank.some(function (l) { return AUDIO_LABEL_RE.test(l); });
@@ -121,11 +124,25 @@ function closingQuote(text: string, from: number): number {
   return end;
 }
 
-// why: a spreadsheet quotes a copied cell that holds a line break; quote marks round one line may be the writer's own.
-function quotedCellEnd(text: string, from: number): number {
+function namedGridWidth(header: readonly string[] | undefined): number {
+  return header && header.length > 1 && columnIndicesFromHeader(header).visualIdx !== -1 ? header.length : 0;
+}
+
+function quotedCellEnd(text: string, from: number, width: number, column: number): number {
   const end = closingQuote(text, from);
-  const cell = end === -1 ? "" : text.slice(from, end);
-  return cell.includes("\n") && !cell.includes("\t") && /^[\t\n]?$/.test(text.charAt(end + 1)) ? end : -1;
+  if (end === -1 || !/^[\t\n]?$/.test(text.charAt(end + 1))) return -1;
+  const cell = text.slice(from + 1, end);
+  if (cell.includes('""')) return end;
+  // why: when each line already fills the grid, joining dialogue across beats can bring private Notes into Audio.
+  if (cell.includes("\n") && cell.includes("\t")) {
+    const columnsLeft = width - column;
+    if (columnsLeft <= 0 || (text[end + 1] === "\t") !== (columnsLeft > 1)) return -1;
+    const lines = cell.split("\n");
+    const complete = lines.every((line, index) =>
+      line.split("\t").length === (index === 0 ? columnsLeft : index === lines.length - 1 ? column + 1 : width));
+    return complete ? -1 : end;
+  }
+  return cell.includes("\n") || cell.includes("\t") ? end : -1;
 }
 
 function spreadsheetColumn(text: string): string[] | null {
@@ -158,13 +175,17 @@ function spreadsheetColumn(text: string): string[] | null {
 function tabRows(text: string): string[][] {
   const src = text.replace(/\r\n/g, "\n"), rows: string[][] = [], cellEnd = /[\t\n]|$/g;
   let row: string[] = [];
+  let width = 0;
   for (let at = 0; at <= src.length;) {
-    const quoted = src[at] === '"' ? quotedCellEnd(src, at) : -1;
+    const quoted = src[at] === '"' ? quotedCellEnd(src, at, width, row.length) : -1;
     cellEnd.lastIndex = quoted === -1 ? at : quoted + 1;
     const end = (cellEnd.exec(src) as RegExpExecArray).index;
     row.push(quoted === -1 ? src.slice(at, end) : src.slice(at + 1, quoted).replace(/""/g, '"'));
     if (src[end] !== "\t") {
-      if (row.some(cell => cell.trim())) rows.push(row);
+      if (row.some(cell => cell.trim())) {
+        if (!rows.length) width = namedGridWidth(row);
+        rows.push(row);
+      }
       row = [];
     }
     at = end + 1;

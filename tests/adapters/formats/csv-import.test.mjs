@@ -96,6 +96,13 @@ test("a header names the columns, wherever they are", () => {
   assert.deepEqual(rows("VISUAL,AUDIO\nV,A"), [["V", "A"]]);
 });
 
+test("exact script columns win over earlier aliases and production notes", () => {
+  for (const other of ["Voice actor", "Audio notes", "Line number", "Voiceover", "Script"]) {
+    assert.deepEqual(rows(other + ",Shot,Visual,Audio\nPat,1,Wide,Welcome"), [["Wide", "Welcome"]], other);
+    assert.deepEqual(rows(other + ",Audio,Visual\nPat,Welcome,Wide"), [["Wide", "Welcome"]], other);
+  }
+});
+
 test("every accepted visual heading is recognised, in the singular and the plural", () => {
   for (const word of ["visual", "video", "picture", "image", "shot", "action"]) {
     for (const head of [word, word + "s", word.toUpperCase()]) {
