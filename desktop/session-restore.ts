@@ -12,7 +12,7 @@ const { pathKey }: { pathKey: typeof FilePathKey } = require("./file-service.ts"
 function createSessionRestore({
   app, BrowserWindow, desktopState, draftStore, draftsList, tabs, windowsById, pathToTabId, claimRoutingKey, unreachableTabs,
   createTabWindow, createTab, activateTab, liveWindows, firstWindowRecord, payloadForSource, routeLaunchFile,
-  argvFilesToOpen, persistShellState, canRestoreShared, restoreShared
+  argvFilesToOpen, persistShellState, canRestoreShared, restoreShared, reservedForCopy
 }: DesktopSessionRestoreDependencies) {
   let hadPriorSession = false;
   let sessionRestoreInProgress = false;
@@ -26,7 +26,7 @@ function createSessionRestore({
     if (typeof filePath !== "string" || !filePath) return false;
     const key = pathKey(filePath);
     const owner = pathToTabId.get(key);
-    return fileTabPaths.has(key) || (!!owner && owner !== tabId && tabs.has(owner));
+    return !!reservedForCopy?.(filePath) || fileTabPaths.has(key) || (!!owner && owner !== tabId && tabs.has(owner));
   }
 
   function draftSource(source: DesktopMainTab["source"], listing: ReturnType<typeof draftsList>[number], fileTabPaths: ReadonlySet<string>): DesktopMainTab["source"] {

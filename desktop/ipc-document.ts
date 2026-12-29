@@ -182,7 +182,7 @@ function createDocumentIpc({
             if (isFile) fileKeys.reached(filePath);
             if (!isFile) {
               taken.fileProblem = "unreadable";
-            } else if (tabOnFile(filePath, tab.id)) {
+            } else if (tabOnFile(filePath, tab.id) || (canAttachFile && !canAttachFile(tab, filePath))) {
               taken.fileProblem = "open-elsewhere";
             } else {
               pathToTabId.set(key, tab.id);
