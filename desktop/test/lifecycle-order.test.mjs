@@ -745,6 +745,21 @@ for (const launch of [false, true]) {
   }, true);
 }
 
+test("a recorded folder link moved away from a real path no longer owns that path", async w => {
+  const linked = linkTo(w);
+  const { window } = await sharedFileTab(w, linked);
+  await w.main.fileCopies.readIdentities();
+  assert.ok(w.main.fileCopies.forPath(w.existing));
+  const target = path.join(w.userData, "new-target");
+  fs.mkdirSync(target);
+  fs.unlinkSync(path.dirname(linked));
+  fs.symlinkSync(target, path.dirname(linked), "junction");
+  fs.writeFileSync(linked, "{}");
+  await w.main.routeOpenPath(w.existing, { fromWindowId: window.id });
+  assert.equal(fileTabsFor(w, w.existing).length, 1);
+  assert.equal(w.main.fileCopies.forPath(w.existing), undefined);
+}, true);
+
 for (const recordedThroughLink of [false, true]) {
   test(`a shared script's file opens the shared script when ${recordedThroughLink ? "its record" : "the open"} goes through a folder link`, async (w) => {
     const linked = linkTo(w);

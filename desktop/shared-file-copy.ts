@@ -42,6 +42,11 @@ function createSharedFileCopies(store: Store, files: Registry, occupied: (absPat
     [...busyKeys.values()].some(busy => busy.some(key => keys.includes(key)));
   const reserved = (absPath: string) => keysReserved(fileKeys.known(absPath));
 
+  async function stillLinked(record: SharedFileRecord, alias: string): Promise<boolean> {
+    await fileKeys.read(record.absPath);
+    return forPath(alias)?.docId === record.docId;
+  }
+
   async function readIdentities(): Promise<void> {
     await Promise.all(records().map(record => fileKeys.read(record.absPath)));
   }
@@ -170,7 +175,7 @@ function createSharedFileCopies(store: Store, files: Registry, occupied: (absPat
     }
   }
 
-  return { lookup, recorded, forPath, reserved, readIdentities, matches, status, forget, releaseOrphan, write };
+  return { lookup, recorded, forPath, reserved, stillLinked, readIdentities, matches, status, forget, releaseOrphan, write };
 }
 
 export type { createSharedFileCopies };

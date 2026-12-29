@@ -1696,8 +1696,9 @@ function letGoOfPage(tab: DesktopMainTab) {
 type OpenPathResult = (NonNullable<DesktopIpcResult<"splitpage:route-open">> & { tabId: string }) | null;
 type OpenPathOptions = { fromWindowId?: string | null; fromTabId?: string };
 
-async function routeFileCopy(record: SharedFileRecord, options?: OpenPathOptions): Promise<OpenPathResult> {
+async function routeFileCopy(record: SharedFileRecord, options?: OpenPathOptions, alias?: string): Promise<OpenPathResult> {
   if (!fileCopies) return null;
+  if (alias && !await fileCopies.stillLinked(record, alias)) return routeOpenPath(alias, options);
   const w = windowRecordFor(options?.fromWindowId);
   if (!w) return null;
   if (!retainedSharedScript(record)) {
@@ -1742,7 +1743,7 @@ function routeOpenPath(absPath: unknown, opts?: OpenPathOptions): OpenPathResult
   const resolved = fileKeys.resolveFile(absPath);
   if (!resolved) return null;
   const linkedCopy = fileCopies?.forPath(resolved);
-  if (linkedCopy) return routeFileCopy(linkedCopy, opts);
+  if (linkedCopy) return routeFileCopy(linkedCopy, opts, resolved);
   if (fileCopies?.reserved(resolved)) return null;
 
   const existing = unreachableTabs.open(tabOnFile(resolved));
@@ -1900,7 +1901,7 @@ function routeLaunchFile(absPath: string, w = firstWindowRecord()) {
   const resolved = fileKeys.resolveFile(absPath);
   if (!resolved) return;
   const linkedCopy = fileCopies?.forPath(resolved);
-  if (linkedCopy) { void routeFileCopy(linkedCopy); return; }
+  if (linkedCopy) { void routeFileCopy(linkedCopy, undefined, resolved); return; }
   if (fileCopies?.reserved(resolved)) return;
 
   const existing = unreachableTabs.open(tabOnFile(resolved));
