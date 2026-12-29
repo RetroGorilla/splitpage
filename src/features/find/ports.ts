@@ -15,6 +15,7 @@ import type { DocumentView } from "../../application/session/document-session.ts
 
 export type FindNativeReplace = ((index: number | null, text: string) => {
   readonly changed: number;
+  readonly alreadyMatched?: boolean;
   readonly left: number;
   readonly reason: string;
 } | null) & {

@@ -1,3 +1,5 @@
+import { scriptColumn } from "./script-column.ts";
+
 const VISUAL_HEAD = /^(?:video|visual|picture|image|shots?|action|camera|b-?roll|screen|graphics?)\b/;
 const AUDIO_HEAD = /^(?:audio|voice|vo|narration|narrator|dialogue|dialog|script|lines?|copy|speech)\b/;
 const VOICEOVER_HEAD = /^voiceovers?$/;
@@ -109,8 +111,8 @@ export function mapTableColumns(rows: readonly (readonly DocxTableCell[])[], pic
   const firstRow = rows[0] || [];
   const head = firstRow.map(cell => cell.directText.toLowerCase().trim());
   if (isBreakdownHeader(head)) return null;
-  const knownVi = head.findIndex(cell => VISUAL_HEAD.test(cell));
-  const knownAi = head.findIndex(cell => AUDIO_HEAD.test(cell));
+  const knownVi = scriptColumn(head, "visual", cell => VISUAL_HEAD.test(cell));
+  const knownAi = scriptColumn(head, "audio", cell => AUDIO_HEAD.test(cell));
   const visual = knownVi === -1 ? expandedHeaderColumn(head, VISUAL_HEAD) : null;
   const audio = knownAi === -1 ? expandedHeaderColumn(head, AUDIO_HEAD, VOICEOVER_HEAD) : null;
   const vi = visual ?? knownVi, ai = audio ?? knownAi;

@@ -177,6 +177,81 @@ test("imports: a newer input cancels the old timer and split changes stay immedi
   h.window.close();
 });
 
+test("imports: deleting textarea back to empty still clears pending file state", () => {
+  const h = setup();
+  const timers = heldTimers(h.window, 150);
+  const owners = h.mount();
+  try {
+    h.el("import-textarea").value = "";
+    h.fire(h.el("import-textarea"), "input");
+    assert.deepEqual(h.calls, [{ name: "clearPendingFileRows", args: [] }]);
+    h.calls.length = 0;
+    timers.advance();
+    assert.deepEqual(h.calls, [
+      { name: "maybeAutoDetectTwoColumn", args: [""] },
+      { name: "updateImportPreview", args: [] }
+    ]);
+  } finally {
+    owners.forEach((owner) => owner.dispose());
+    timers.dispose();
+    h.window.close();
+  }
+});
+
+test("imports: choosing a file cancels a pending preview timer and ignores stale callbacks", () => {
+  const h = setup();
+  const timers = heldTimers(h.window, 150);
+  const owners = h.mount();
+  try {
+    h.el("import-textarea").value = "Visual: forest\nAudio: hello";
+    h.fire(h.el("import-textarea"), "input");
+    assert.equal(timers.pending.size, 1);
+    h.calls.length = 0;
+    const input = h.el("import-file-input");
+    const chosen = new h.window.File(["Plain text"], "plain.txt", { type: "text/plain" });
+    Object.defineProperty(input, "files", { value: [chosen], configurable: true });
+    h.fire(input, "change");
+    assert.equal(timers.pending.size, 0);
+    assert.equal(timers.cancelled.length, 1);
+    assert.deepEqual(h.calls, [{ name: "handleImportFile", args: [chosen] }]);
+    h.calls.length = 0;
+    timers.advance();
+    timers.held.forEach((run) => run());
+    assert.deepEqual(h.calls, []);
+  } finally {
+    owners.forEach((owner) => owner.dispose());
+    timers.dispose();
+    h.window.close();
+  }
+});
+
+test("imports: dismissing the file picker without choosing a file keeps a pending preview timer", () => {
+  const h = setup();
+  const timers = heldTimers(h.window, 150);
+  const owners = h.mount();
+  try {
+    h.el("import-textarea").value = "Visual: forest\nAudio: hello";
+    h.fire(h.el("import-textarea"), "input");
+    assert.equal(timers.pending.size, 1);
+    h.calls.length = 0;
+    const input = h.el("import-file-input");
+    Object.defineProperty(input, "files", { value: [], configurable: true });
+    h.fire(input, "change");
+    assert.equal(timers.pending.size, 1);
+    assert.equal(timers.cancelled.length, 0);
+    assert.deepEqual(h.calls, []);
+    timers.advance();
+    assert.deepEqual(h.calls, [
+      { name: "maybeAutoDetectTwoColumn", args: ["Visual: forest\nAudio: hello"] },
+      { name: "updateImportPreview", args: [] }
+    ]);
+  } finally {
+    owners.forEach((owner) => owner.dispose());
+    timers.dispose();
+    h.window.close();
+  }
+});
+
 test("imports: Markdown and Google Docs keyboard, backdrop and buttons keep their routes", () => {
   const h = setup();
   const owners = h.mount();

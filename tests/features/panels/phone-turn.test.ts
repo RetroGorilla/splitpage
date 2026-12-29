@@ -80,7 +80,11 @@ function setup({ touch = true, beats = 60 } = {}) {
   return { ...h, frames, scroll, settle, beatTop, owner: mountScriptPlace(window),
     reads: () => read,
     keyboard(height: number) { keyboard = height; },
-    scrollTo(list: "page" | "writer", y: number) { scroll[list] = y; h.fire(document, "scroll"); settle(); },
+    scrollTo(list: "page" | "writer", y: number) {
+      scroll[list] = y;
+      (list === "page" ? document : scroller).dispatchEvent(new window.Event("scroll"));
+      settle();
+    },
     write(i: number, list = "rows") {
       const cell = document.querySelector<HTMLElement>("#" + list + ' [data-id="b' + i + '"] .cell-editable');
       const text = cell?.firstChild;
@@ -93,6 +97,24 @@ function setup({ touch = true, beats = 60 } = {}) {
     turn(next: Screen) { screen = next; h.fire(window, "resize"); },
     end() { this.owner.dispose(); assert.equal(h.entries.length, 0); assert.equal(frames.size, 0); window.close(); }
   };
+}
+
+for (const list of ["page", "writer"] as const) {
+  test("phone turn: Present scrolling does not remeasure the " + list + " or lose its place", () => {
+    const h = setup({ beats: 800 });
+    h.el("writer").hidden = list === "page";
+    h.scrollTo(list, 600 * 300);
+    const before = h.reads();
+    for (let i = 0; i < 10; i++) {
+      h.el("prompter-scroll").dispatchEvent(new h.window.Event("scroll"));
+      h.settle();
+    }
+    assert.equal(h.reads() - before, 0);
+    h.turn(LANDSCAPE);
+    h.settle();
+    assert.equal(h.scroll[list], 600 * 120);
+    h.end();
+  });
 }
 
 test("phone turn: the beat with the caret stays on screen both ways in Split", () => {
