@@ -8,6 +8,7 @@ import { Readable } from "node:stream";
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import zlib from "node:zlib";
 import { NO_SYMLINKS, gate, junction, makeSender, readZip, trySymlink } from "./support.mjs";
 
 const require = createRequire(import.meta.url);
@@ -208,12 +209,39 @@ test("a script's path links never authorize a read: they are left out and counte
   } finally { s.done(); }
 });
 
+test("each layout checks repeated names once and the write sees files removed or added after planning", async () => {
+  const s = scratch();
+  try {
+    const old = s.put(path.join(s.folder, "old.mp4"), "old");
+    const links = Array.from({ length: 400 }, () => bundled("old.mp4"));
+    links.push(bundled("new.mp4"), bundled("new.mp4"));
+    const body = project(links);
+    const checked = [];
+    const ipc = harness({
+      source: s.script,
+      resolving: (resolve) => (script, name, allow) => { checked.push(name); return resolve(script, name, allow); }
+    });
+    assert.deepEqual(await ipc.plan(body), { ok: true, plan: { files: 1, bytes: 3, left: 1 } });
+    assert.deepEqual(checked, ["old.mp4", "new.mp4"]);
+    const zip = path.join(s.out, "Share.zip");
+    const picked = await ipc.pick(zip);
+    fs.unlinkSync(old);
+    s.put(path.join(s.folder, "new.mp4"), "new take");
+    assert.deepEqual(await ipc.call("splitpage:bundle-export", "export1", picked.id), { ok: true, files: 1, left: 1 });
+    assert.deepEqual(checked, ["old.mp4", "new.mp4", "old.mp4", "new.mp4"]);
+    const { entries } = readZip(zip);
+    assert.equal(entries.has("Episode 12 files/old.mp4"), false);
+    assert.equal(entries.get("Episode 12 files/new.mp4").bytes.toString(), "new take");
+    assert.deepEqual(entries.get("Episode 12.splitpage").bytes, Buffer.from(body));
+  } finally { s.done(); }
+});
+
 test("distinct files whose names differ only in case get numbered names, and one file linked twice goes in once", async () => {
   const s = scratch();
   try {
     const a = s.put(path.join(s.drops, "a", "take.mp4"), "from-a");
     const b = s.put(path.join(s.drops, "b", "TAKE.mp4"), "from-b");
-    const body = project([bundled("take.mp4", "one"), bundled("TAKE.mp4", "two"), bundled("take.mp4", "three")]);
+    const body = project([bundled("take.mp4", "one"), bundled("TAKE.mp4", "two"), bundled("take.mp4", "three"), bundled("TAKE.mp4", "four")]);
     const ipc = harness({ source: s.script, resolving: resolverWith({ "take.mp4": a, "TAKE.mp4": b }) });
     const zip = path.join(s.out, "Share.zip");
     const { result } = await ipc.exportTo(zip, body);
@@ -221,7 +249,7 @@ test("distinct files whose names differ only in case get numbered names, and one
     const { entries } = readZip(zip);
     assert.deepEqual([...entries.keys()].slice(2), ["Episode 12 files/take.mp4", "Episode 12 files/TAKE (2).mp4"], "the zip may be unzipped on Windows");
     const zipped = JSON.parse(entries.get("Episode 12.splitpage").bytes.toString("utf8"));
-    assert.deepEqual(zipped.rows[0].imageLinks.map((l) => l.location.name), ["take.mp4", "TAKE (2).mp4", "take.mp4"]);
+    assert.deepEqual(zipped.rows[0].imageLinks.map((l) => l.location.name), ["take.mp4", "TAKE (2).mp4", "take.mp4", "TAKE (2).mp4"]);
     assert.equal(entries.get("Episode 12 files/TAKE (2).mp4").bytes.toString(), "from-b");
   } finally { s.done(); }
 });
@@ -299,6 +327,62 @@ test("the folder is the one of the script the bytes were captured from: a plan f
     assert.deepEqual(await ipc.call("splitpage:bundle-export", "export1", picked.id), { ok: true, files: 1, left: 0 });
     assert.equal(readZip(path.join(s.out, "Share.zip")).entries.get("Episode 12 files/brief.pdf").bytes.toString(), "A's brief",
       "a plan made for A writes A's file, even after the tab opened B");
+  } finally { s.done(); }
+});
+
+test("Cancel during asynchronous script compression leaves the old zip and writes no entry", async (t) => {
+  const s = scratch();
+  try {
+    const zip = s.put(path.join(s.out, "Share.zip"), "old");
+    const original = zlib.deflateRaw;
+    let aborted = false;
+    t.mock.method(zlib, "deflateRaw", (body, options, callback) => {
+      original(body, options, (error, bytes) => { aborted = error?.code === "ABORT_ERR"; callback(error, bytes); });
+      queueMicrotask(() => ipc.send("splitpage:bundle-cancel", "export1"));
+    });
+    const ipc = harness({ source: s.script });
+    const { result } = await ipc.exportTo(zip, project([]));
+    assert.deepEqual(result, { ok: false, code: "CANCELLED" });
+    assert.equal(aborted, true);
+    assert.deepEqual(ipc.notes("splitpage:bundle-progress"), []);
+    assert.equal(fs.readFileSync(zip, "utf8"), "old");
+    assert.deepEqual(fs.readdirSync(s.out), ["Share.zip"]);
+    assert.equal(ipc.bundleJobs.busy(), false);
+  } finally { s.done(); }
+});
+
+test("an asynchronous compression error leaves no partial zip and releases the queue", async (t) => {
+  const s = scratch();
+  try {
+    t.mock.method(zlib, "deflateRaw", (_body, _options, callback) => setImmediate(callback, new Error("compression failed")));
+    const ipc = harness({ source: s.script });
+    const { result } = await ipc.exportTo(path.join(s.out, "Share.zip"), project([]));
+    assert.deepEqual(result, { ok: false, code: "FAILED" });
+    assert.deepEqual(ipc.notes("splitpage:bundle-progress"), []);
+    assert.deepEqual(fs.readdirSync(s.out), []);
+    assert.equal(ipc.bundleJobs.busy(), false);
+  } finally { s.done(); }
+});
+
+test("Cancel while closing the complete zip prevents even starting publication", async () => {
+  const s = scratch();
+  try {
+    const ctl = new AbortController();
+    const copier = createBundleCopier({ bundleFiles });
+    let publishes = 0;
+    const writer = createBundleExporter({
+      bundleFiles,
+      publisher: { ...copier, publishWhole: async () => { publishes++; return "failed"; } },
+      openPart: async (part) => {
+        const handle = await fsp.open(part, "wx");
+        return { write: handle.write.bind(handle), close: async () => { await handle.close(); ctl.abort(); } };
+      }
+    });
+    const plan = await writer.layout(project([]), path.basename(s.script), s.script, ATTACHABLE_FILE);
+    const result = await writer.write(plan, path.join(s.out, "Share.zip"), false, ctl.signal, () => {});
+    assert.deepEqual(result, { ok: false, code: "CANCELLED" });
+    assert.equal(publishes, 0);
+    assert.deepEqual(fs.readdirSync(s.out), []);
   } finally { s.done(); }
 });
 

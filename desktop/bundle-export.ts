@@ -3,6 +3,7 @@
 import type * as NodeFs from "node:fs";
 import type * as NodeFsPromises from "node:fs/promises";
 import type * as NodePath from "node:path";
+import type * as NodeUtil from "node:util";
 import type * as NodeZlib from "node:zlib";
 import type * as VideoEmbed from "../shared/video-embed.ts";
 import type { BundleProgress } from "./bundle-copy.ts";
@@ -10,6 +11,7 @@ import type { BundleProgress } from "./bundle-copy.ts";
 const fs: typeof NodeFs = require("node:fs");
 const fsp: typeof NodeFsPromises = require("node:fs/promises");
 const path: typeof NodePath = require("node:path");
+const { promisify }: typeof NodeUtil = require("node:util");
 const zlib: typeof NodeZlib = require("node:zlib");
 
 interface BundleExportSource {
@@ -81,6 +83,7 @@ function createBundleExporter(options: {
 }) {
   const { bundleableName, fileLinksIn, numberedName, projectRecord } = options.bundleFiles;
   const { folderName, partIn, publishWhole, resolveIn } = options.publisher;
+  const deflateRaw = promisify(zlib.deflateRaw);
   const foldCase = process.platform === "win32";
   const wide = typeof options.zip64Above === "number" ? options.zip64Above : MAX32;
   const openPart = options.openPart || ((part: string) => fsp.open(part, "wx"));
@@ -104,16 +107,22 @@ function createBundleExporter(options: {
     if (!record || typeof record !== "object" || Array.isArray(record)) return null;
     const lost = new Set<string>();
     const taken = new Set<string>();
-    const kept: { holder: VideoEmbed.FileLinkHolder; name: string; from: string; size: number; mtime: Date }[] = [];
+    const byName = new Map<string, VideoEmbed.FileLinkHolder[]>();
     for (const holder of fileLinksIn(record)) {
       const at = holder.location;
       // why: a script is untrusted, so its path links never authorize a read; they stay paths and are counted
       if (at.kind !== "bundled") { lost.add("p:" + key(at.path)); continue; }
-      const found = scriptPath ? await resolveIn(scriptPath, at.name, allow) : null;
+      const holders = byName.get(at.name);
+      if (holders) holders.push(holder);
+      else byName.set(at.name, [holder]);
+    }
+    const kept: (BundleExportSource & { holders: VideoEmbed.FileLinkHolder[] })[] = [];
+    for (const [name, holders] of byName) {
+      const found = scriptPath ? await resolveIn(scriptPath, name, allow) : null;
       const file = found && found.ok ? await regularFile(found.path) : null;
       // why: an empty file may be a placeholder a crashed copy left, so it is never exported as the linked file
-      if (!found || !found.ok || !file || !file.size) { lost.add("b:" + key(at.name)); taken.add(at.name.toLowerCase()); continue; }
-      kept.push({ holder, name: at.name, from: found.path, ...file });
+      if (!found || !found.ok || !file || !file.size) { lost.add("b:" + key(name)); taken.add(name.toLowerCase()); continue; }
+      kept.push({ holders, name, from: found.path, ...file });
     }
     const named = new Map<string, string>();
     const sources: BundleExportSource[] = [];
@@ -130,7 +139,7 @@ function createBundleExporter(options: {
         named.set(key(k.from), name);
         sources.push({ name, from: k.from, size: k.size, mtime: k.mtime });
       }
-      k.holder.location = { kind: "bundled", name };
+      for (const holder of k.holders) holder.location = { kind: "bundled", name };
     }
     return {
       script: scriptName, folder: folderName(scriptName), body: Buffer.from(JSON.stringify(record, null, 2), "utf8"),
@@ -232,7 +241,10 @@ function createBundleExporter(options: {
       await put(data);
       records.push({ ...r, offset, stamp: edited });
     };
-    const packed = zlib.deflateRawSync(plan.body);
+    if (signal.aborted) return "cancelled";
+    const compression = { signal, chunkSize: 64 * 1024 };
+    const packed = await deflateRaw(plan.body, compression);
+    if (signal.aborted) return "cancelled";
     await whole(plan.script, packed, 8, plan.body.length, zlib.crc32(plan.body, 0), false);
     done += plan.body.length;
     onProgress(done, total);
@@ -286,7 +298,7 @@ function createBundleExporter(options: {
     try {
       try { wrote = await writeZip(handle, plan, signal, onProgress); } catch { wrote = signal.aborted ? "cancelled" : "failed"; }
       try { await handle.close(); } catch { wrote = "failed"; }
-      if (wrote === "done") published = await publishWhole(part, target, signal, replace);
+      if (wrote === "done" && !signal.aborted) published = await publishWhole(part, target, signal, replace);
     } finally {
       if (published !== "copied") { try { await fsp.unlink(part); } catch { } }
     }
