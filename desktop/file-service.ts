@@ -110,7 +110,15 @@ function createFileKeys(platform: string = process.platform) {
   async function read(absPath: string): Promise<string[]> {
     const given = path.resolve(absPath);
     const found = await diskPathInTime(given);
-    if (!found) return known(given);
+    return found ? keysOf(given, found) : known(given);
+  }
+
+  async function readWithoutLimit(absPath: string): Promise<string[]> {
+    const given = path.resolve(absPath);
+    return keysOf(given, await diskPathOf(given));
+  }
+
+  function keysOf(given: string, found: DiskPath): string[] {
     remember(given, found.real);
     if (platform !== "darwin" || !found.isNew) return known(given);
     // why: a usual macOS disk has one file for both spellings, but a file that exists is known by its real name alone
@@ -123,7 +131,7 @@ function createFileKeys(platform: string = process.platform) {
     return first.some((key) => second.includes(key));
   }
 
-  return { known, reached, resolveFile, read, same };
+  return { known, reached, resolveFile, read, readWithoutLimit, same };
 }
 
 type FileKeys = ReturnType<typeof createFileKeys>;
