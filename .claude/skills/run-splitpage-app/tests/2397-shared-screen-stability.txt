@@ -7,6 +7,8 @@ eval S.enter()
 wait S.read().peer!==null
 jsclick #btn-comments
 wait Q('#comments-list .comment-reply-open')
+# why: a point taken while the panel slides in is beside the button by the release, so nothing gets clicked
+wait !Q('#comments-panel').getAnimations().length
 eval window.reply=Q('#comments-list .comment-reply-open');window.point=()=>{const r=reply.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}};true
 wait (p=>document.elementFromPoint(p.x,p.y)?.closest('.comment-reply-open')===reply)(point())
 eval window.down=point();true
