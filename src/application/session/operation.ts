@@ -23,6 +23,11 @@ export interface Operations {
   readonly documentLifetime?: () => object;
 }
 
+// why: a first Save or Save As moves the script to another file, so a choice made over it still belongs to it
+export function sameScript(operations: Pick<Operations, "capture">, context: OperationContext): boolean {
+  return operations.capture().epoch === context.epoch;
+}
+
 export function createOperations(ports: OperationPorts): Operations {
   function capture(): OperationContext {
     return Object.freeze({
