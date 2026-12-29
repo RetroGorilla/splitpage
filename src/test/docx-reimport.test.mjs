@@ -236,6 +236,15 @@ test("Word preserves established header forms across the legacy keywords", async
   assert.deepEqual(plainRows(imported.rows), headings.map((_, i) => ({ v: "Shot " + i, a: "Line " + i })));
 });
 
+test("Word prefers exact script columns over earlier aliases and production notes", async () => {
+  for (const other of ["Voice actor", "Audio notes", "Line number", "Script"]) {
+    const imported = await docxToRows(asFile(foreignDocx(table("TableGrid", [
+      [other, "Shot", "Audio", "Visual"], ["Pat", "1", "Welcome", "Wide"]
+    ]))));
+    assert.deepEqual(plainRows(imported.rows), [{ v: "Wide", a: "Welcome" }], other);
+  }
+});
+
 test("Word keeps the columns main chose when newly supported aliases also appear", async () => {
   const headings = ["#", "Visuals", "Visual", "Voiceover", "Audio"];
   const imported = await docxToRows(asFile(foreignDocx(table("TableGrid", [
