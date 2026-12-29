@@ -390,6 +390,24 @@ test("titles are added with Enter, edited in place on Enter or leaving, counted,
   assert.equal(s.titleRow("T2").querySelector(".pk-chars")?.classList.contains("is-long"), false);
 });
 
+test("Escape restores the title count, warning and tooltip without saving", (t) => {
+  const s = setup(t, sample({ titles: [{ id: "T1", text: "Hello" }] }));
+  const text = s.q<HTMLTextAreaElement>(".pk-title-text");
+  const chars = s.q(".pk-chars");
+  const tooltip = chars.title;
+  text.focus();
+  typeInto(s, text, "x".repeat(90));
+  assert.equal(chars.textContent, "90");
+  assert.equal(chars.classList.contains("is-long"), true);
+  assert.notEqual(chars.title, tooltip);
+  s.key(text, "Escape");
+  assert.equal(text.value, "Hello");
+  assert.equal(chars.textContent, "5");
+  assert.equal(chars.classList.contains("is-long"), false);
+  assert.equal(chars.title, tooltip);
+  assert.deepEqual(s.f.written, []);
+});
+
 test("a blank title edit is not written and the old text comes back", (t) => {
   const s = setup(t);
   const text = s.titleRow("T1").querySelector<HTMLTextAreaElement>(".pk-title-text");
