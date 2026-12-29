@@ -60,7 +60,10 @@ export function createPostPlaces(ports: Pick<TagSheetPorts, "document" | "produc
     writers: Object.freeze({
       ...writers,
       setStatus: (id: string, status: string | null) => { writers.setStatus(keyOf(id), status); },
-      setStatusOf: (ids: readonly string[], status: string, notShown: number) => { writers.setStatusOf(ids.map(keyOf), status, notShown); },
+      setStatusOf: (ids: readonly string[], status: string, notShown: number) => {
+        entries();
+        writers.setStatusOf(ids.map(id => keys.get(id) ?? id), status, notShown);
+      },
       setOwner: (id: string, person: string) => { writers.setOwner(keyOf(id), person); },
       setNotes: (id: string, text: string, resubmit?: boolean, box?: HTMLTextAreaElement) => { writers.setNotes(keyOf(id), text, resubmit, box); },
       setPath: (id: string, text: string, resubmit?: boolean, box?: HTMLInputElement) => { writers.setPath(keyOf(id), text, resubmit, box); },

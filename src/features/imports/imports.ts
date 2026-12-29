@@ -88,23 +88,24 @@ function updateImportPreview() {
 
 let pendingFileRows: DocumentRow[] | null = null;
 let pendingFileName = "";
+let importIntoNewDocument: ImportIntoNewDocument | null = null;
+let importModalEpoch = 0;
+let importDecodes = 0;
 
 function clearPendingFileRows() {
+  importDecodes++;
   if (!pendingFileRows) return;
   pendingFileRows = null;
   pendingFileName = "";
   updateImportPreview();
 }
 
-let importIntoNewDocument: ImportIntoNewDocument | null = null;
-let importModalEpoch = 0;
-
 function captureImportPreview() {
   const epoch = importModalEpoch;
-  return function () { return epoch === importModalEpoch; };
+  const decode = importDecodes;
+  return function () { return epoch === importModalEpoch && decode === importDecodes; };
 }
 
-let importDecodes = 0;
 let importOperation: ReturnType<ImportDialogPorts["ownership"]["capture"]> | null = null;
 let importReturnFocus: HeldFocus | null = null;
 
@@ -168,7 +169,9 @@ async function handleImportFile(file: LocalFileOpening["file"]) {
     let rows;
     try {
       if (kind === "csv") {
-        rows = running().formats.csv(await running().formats.text(file));
+        const text = await running().formats.text(file);
+        if (!stillAsked(asked)) return;
+        rows = running().formats.csv(text);
       } else {
         rows = (await running().formats.docx(file)).rows;
       }
