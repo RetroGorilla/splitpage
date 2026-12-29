@@ -7,6 +7,7 @@ import type { Marks, Run } from "../../../core/text/runs.ts";
 import { copyNativeCompoundInput } from "./compound-input.ts";
 import { readReplaceAllRanges } from "./replace-all-input.ts";
 import type { NativeReplaceAllRange } from "./replace-all-input.ts";
+import { joinReplacementTails } from "./replacement-tails.ts";
 import { nativeCellView, nativeLeftAt, nativeShownSpan, nativeStoredOffset, nativeTextAllowed, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
 import type { NativeCellView, NativeDeltaItem, NativeLeft, NativePreparedRun } from "./inline.ts";
 import { nativeJoinOf, retainNativeSeparator, writeNativeSeparator } from "./join-separators.ts";
@@ -956,22 +957,22 @@ interface ReplaceCell {
 
 function planReplaceAll(script: NativeEditingScript, ranges: readonly NativeReplaceAllRange[], textToInsert: string) {
   const plans = new Map<Y.Text, ReplacePiece[]>(), segments: ParsedTextSegments = new Map(), separators: NativeSeparatorEdits = new Map();
-  const edges: (() => void)[] = [];
-  const names = new Set<Y.Text>();
+  const edges: (() => void)[] = [], names = new Set<Y.Text>();
+  const tails = joinReplacementTails(script, ranges, textToInsert);
   const cellsOf = { narration: new Map<string, ReplaceCell>(), visual: new Map<string, ReplaceCell>(), name: new Map<string, ReplaceCell>() };
   const views = new Map<readonly NativeDeltaItem[], NativeCellView>(), runEnds = new Map<NativeCellView, ReplacementRunEnd[]>();
   function add(text: Y.Text, piece: ReplacePiece): void {
     const list = plans.get(text);
     if (list) list.push(piece); else plans.set(text, [piece]);
   }
-  for (const { row, cell, start, end, projected, continuation } of ranges) {
-    const replacement = continuation ? "" : textToInsert;
+  for (const range of tails.ranges) {
+    const { row, cell, start, end, projected } = range, moved = tails.inserts.get(range), replacement = range.continuation ? "" : textToInsert;
     if (projected) {
       const source = script.reader.row(row);
       if (!source) return "missing";
       const visual = cell === "visual", pieces = nativeFlowPieces(script, row, false, start, end, visual);
       if (!pieces?.length) return "range";
-      const insertion = replacementInsert(visual ? source.visual : source.narration, start, end, replacement).runs;
+      const insertion = moved ?? replacementInsert(visual ? source.visual : source.narration, start, end, replacement).runs;
       if (!insertion.length) edges.push(...planNativeDeletionEdges(script, row, visual, start, end));
       const prefix = planNativeSeparatorEdit(script, separators, row, visual, start, end, insertion.length > 0);
       if (prefix === null) return "range";
@@ -994,8 +995,7 @@ function planReplaceAll(script: NativeEditingScript, ranges: readonly NativeRepl
         views.set(cell.items, view);
         return view;
       });
-      const cueSource = replacement && cellViews.some(view => view.runs.some(isCueRun))
-        ? cellViews.flatMap(view => view.runs) : null;
+      const cueSource = replacement && cellViews.some(view => view.runs.some(isCueRun)) ? cellViews.flatMap(view => view.runs) : null;
       source = { cells, cueSource };
       cache.set(row, source);
     }
@@ -1005,9 +1005,10 @@ function planReplaceAll(script: NativeEditingScript, ranges: readonly NativeRepl
     if (!first?.view || !last) return "range";
     const view = first.view;
     let runs: readonly NativePreparedRun[] = [];
-    if (replacement) {
+    if (moved || replacement) {
       let insert: readonly Run[];
-      if (cueSource && start < end) {
+      if (moved) insert = moved;
+      else if (cueSource && start < end) {
         insert = replacementInsert(cueSource, start, end, replacement).runs;
       } else {
         const startsHere = first.offset < view.length;
@@ -1026,9 +1027,8 @@ function planReplaceAll(script: NativeEditingScript, ranges: readonly NativeRepl
     if (!runs.length && cell !== "name") edges.push(...memberDeletionEdges(script, { beat: row, cell }, pieces));
     for (const [index, { text, from, until }] of pieces.entries()) {
       if (from === until && index > 0) continue;
-      const piece = { from, until, runs: index === 0 ? runs : [],
-        left: index === 0 && runs.length ? nativeLeftAt(view, from - first.cell.start) : null };
-      add(text, piece);
+      add(text, { from, until, runs: index === 0 ? runs : [],
+        left: index === 0 && runs.length ? nativeLeftAt(view, from - first.cell.start) : null });
     }
   }
   for (const [text, pieces] of plans) {

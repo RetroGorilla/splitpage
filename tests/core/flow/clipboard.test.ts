@@ -5,6 +5,22 @@ import { copyFlowRange, pasteFlowRange } from "../../../src/core/flow/flow.ts";
 import { createFlowLoadRuntime } from "./load.ts";
 
 for (const backward of [false, true]) {
+  test(`copying one character in a long paragraph only parses the selected beat (${backward})`, () => {
+    const { ports } = createFlowLoadRuntime();
+    const rows = Array.from({ length: 4000 }, (_, i) => ({ id: String(i), audioText: i === 2000 ? "<b>XYZ</b>" : "Other" }));
+    const a = beatPos("2000", 1), b = beatPos("2000", 2);
+    let unrelated = 0;
+    const clip = copyFlowRange({ rows, comments: [] }, backward ? { anchor: b, head: a } : { anchor: a, head: b }, {
+      ...ports, cells(html) {
+        if (html === "Other") unrelated++;
+        return ports.cells(html);
+      }
+    });
+    assert.equal(clip.text, "Y");
+    assert.deepEqual(clip.rows.map(row => row.audioText), ["<strong>Y</strong>"]);
+    assert.deepEqual(clip.wholeIds, []);
+    assert.equal(unrelated, 0);
+  });
   test(`clipboard keeps whole beats and clears partial visuals (${backward})`, () => {
     const { ports } = createFlowLoadRuntime();
     const rows = ["Alpha", "Bravo", "Charlie"].map((audioText, i) => ({ id: String(i), audioText, visualText: "Visual", status: "shot" }));

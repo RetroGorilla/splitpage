@@ -102,7 +102,9 @@ test("seeded flow: 240 documents × 13 operations preserve structure, outside te
               if (i < a || i > b) assert.equal(rows.get(old.id)?.audioText, old.audioText, "outside range and id");
             }
             if (rows.has(first.id)) assert.equal(projection(cells(rows.get(first.id)?.audioText)).slice(0, from), projection(cells(first.audioText)).slice(0, from));
-            if (rows.has(last.id) && ![3, 4].includes(operation)) assert.ok(projection(cells(rows.get(last.id)?.audioText)).endsWith(projection(cells(last.audioText)).slice(to)));
+            if (operation === 9) assert.equal(result.rows.slice(a, b + 1).map(row => projection(cells(row.audioText))).join(""),
+              projection(cells(first.audioText)).slice(0, from) + "Q" + projection(cells(last.audioText)).slice(to), "words around the match");
+            else if (rows.has(last.id) && ![3, 4].includes(operation)) assert.ok(projection(cells(rows.get(last.id)?.audioText)).endsWith(projection(cells(last.audioText)).slice(to)));
           }
           if ([0, 12].includes(operation)) {
             const expected = referenceReplacement(doc, range, operation === 0 ? "Q" : "", ports);

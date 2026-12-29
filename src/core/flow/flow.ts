@@ -4,7 +4,7 @@ import { toPlainText } from "../text/projections.ts";
 import { foldGallerySlots, galleryJoinRefusal, migrateGallery, rowSlots, setRowSlots } from "../document/gallery.ts";
 import { cappedText } from "../document/text-policy.ts";
 import { normalizeBeatLength, rowStatusId } from "../document/timing.ts";
-import { normalizeScenes, scenesAfterRemoval as removedSceneAnchors, scenesInOrder, withSceneFirstBeat, newScene } from "../document/scenes.ts";
+import { normalizeScenes, scenesAfterRemoval as removedSceneAnchors, withSceneFirstBeat, newScene } from "../document/scenes.ts";
 import type { DocumentScene } from "../document/scenes.ts";
 import type { DocumentShape } from "../document/validated.ts";
 import { breakLine, clamp, clampRange, deleteRange, headingLine, insertCell, insertText, joinCells, markThroughout, replaceText, setMark, sliceCell, splitCell, wholeTags } from "../text/edits.ts";
@@ -13,8 +13,10 @@ import { toHtml } from "../text/html.ts";
 import { cellLength, commentIds, normalizeCell, OBJ, projection } from "../text/runs.ts";
 import type { MarkName, Marks, Run } from "../text/runs.ts";
 import { describeFlow, flowIdentity } from "./operations.ts";
+import { compareKeys, flowComparator, indexOfRow, orderKey, scenesOf, type FlowLocation } from "./order.ts";
 import type { FlowOperationRequest, FlowOperationTrace } from "./operations.ts";
 import type { SharedOperation } from "./operation-types.ts";
+import { replacementTail } from "./replacement-tail.ts";
 import { plural } from "../../../shared/text.ts";
 
 export const SCENE_NAME_MAX = 200;
@@ -46,9 +48,7 @@ export interface FlowDoc {
   readonly comments: readonly FlowComment[];
 }
 
-export type FlowPos =
-  | { readonly kind: "beat"; readonly rowId: string; readonly offset: number; readonly affinity?: "before" | "after" }
-  | { readonly kind: "heading"; readonly sceneId: string; readonly offset: number; readonly affinity?: "before" | "after" };
+export type FlowPos = FlowLocation & { readonly affinity?: "before" | "after" };
 
 export interface FlowRange {
   readonly anchor: FlowPos;
@@ -105,14 +105,6 @@ export function caretAt(pos: FlowPos): FlowRange {
   return { anchor: pos, head: pos };
 }
 
-function scenesOf(doc: Pick<FlowDoc, "rows" | "sections">): readonly DocumentScene[] {
-  const originals = Array.isArray(doc.sections) ? doc.sections as readonly DocumentScene[] : [];
-  return (scenesInOrder(doc) ?? []).map(scene => {
-    const original = originals.find(item => item?.id === scene.id && item.firstSceneId === scene.firstSceneId);
-    return typeof original?.name === "string" ? { ...scene, name: original.name } : scene;
-  });
-}
-
 function sceneBeforeBeat(doc: Pick<FlowDoc, "rows" | "sections">, rowId: string): DocumentScene | undefined {
   return scenesOf(doc).find(scene => scene.firstSceneId === rowId);
 }
@@ -149,20 +141,6 @@ export function startsParagraph(doc: FlowDoc, index: number): boolean {
   const row = doc.rows[index];
   if (!row) return false;
   return index === 0 || !!row.paragraphStart || !!sceneBeforeBeat({ rows: doc.rows, sections: doc.sections }, row.id);
-}
-
-function indexOfRow(doc: FlowDoc, rowId: string): number {
-  return doc.rows.findIndex(row => row.id === rowId);
-}
-
-function orderKey(doc: FlowDoc, pos: FlowPos): [number, number] {
-  if (pos.kind === "beat") return [indexOfRow(doc, pos.rowId) * 2 + 1, pos.offset];
-  const scene = scenesOf(doc).find(item => item.id === pos.sceneId);
-  return [(scene ? indexOfRow(doc, scene.firstSceneId) : -1) * 2, pos.offset];
-}
-
-function compareKeys(a: [number, number], b: [number, number]): number {
-  return a[0] - b[0] || a[1] - b[1];
 }
 
 export function comparePos(doc: FlowDoc, a: FlowPos, b: FlowPos): number {
@@ -785,41 +763,43 @@ function logicalParagraph(beats: readonly FlowRow[], ports: FlowPorts): { text: 
   return { text, spans, cell };
 }
 
-function logicalPos(spans: readonly LogicalSpan[], at: number, end: boolean): FlowPos | null {
-  for (const span of spans) {
-    if (end ? at <= span.start + span.length && at > span.start : at >= span.start && at < span.start + span.length) {
-      return beatPos(span.rowId, at - span.start);
+function matchPositions(spans: readonly LogicalSpan[]) {
+  // why: matches arrive in order, and a painted gap between beats has no editable position
+  let index = 0;
+  return (offset: number, end: boolean): FlowPos | null => {
+    const character = end ? offset - 1 : offset;
+    while (index < spans.length) {
+      const span = spans[index] as LogicalSpan;
+      if (character < span.start) return null;
+      if (character < span.start + span.length) return beatPos(span.rowId, offset - span.start);
+      index++;
     }
-  }
-  return null;
+    return null;
+  };
 }
 
 export function logicalText(doc: FlowDoc, range: FlowRange, ports: FlowPorts): string {
   const { from, to } = orderedRange(doc, range);
-  const blocks = flowOf(doc);
   const lines: string[] = [];
   const fromKey = orderKey(doc, from), toKey = orderKey(doc, to);
-  function inside(key: [number, number]): boolean {
-    return key[0] > fromKey[0] && key[0] < toKey[0];
-  }
-  blocks.forEach(function (block) {
+  let rowIndex = 0;
+  flowOf(doc).forEach(function (block) {
     if (block.kind === "heading") {
-      const key = orderKey(doc, headingPos(block.scene.id, 0));
+      const order = rowIndex * 2;
       const same = (pos: FlowPos) => pos.kind === "heading" && pos.sceneId === block.scene.id;
       if (same(from) || same(to)) {
         lines.push(block.scene.name.slice(same(from) ? from.offset : 0, same(to) ? to.offset : block.scene.name.length));
-      } else if (inside(key)) {
+      } else if (order > fromKey[0] && order < toKey[0]) {
         lines.push(block.scene.name);
       }
       return;
     }
+    const startOrder = rowIndex * 2 + 1;
+    rowIndex += block.beats.length;
+    if (startOrder > toKey[0] || rowIndex * 2 - 1 < fromKey[0]) return;
     const logical = logicalParagraph(block.beats, ports);
-    const first = logical.spans[0], last = logical.spans[logical.spans.length - 1];
-    if (!first || !last) return;
     const start = from.kind === "beat" ? logical.spans.find(span => span.rowId === from.rowId) : undefined;
     const end = to.kind === "beat" ? logical.spans.find(span => span.rowId === to.rowId) : undefined;
-    const intersects = start || end || block.beats.some(row => inside(orderKey(doc, beatPos(row.id, 0))));
-    if (!intersects) return;
     const line = logical.text.slice(start ? start.start + from.offset : 0, end ? end.start + to.offset : logical.text.length);
     if (line) lines.push(line);
   });
@@ -837,9 +817,10 @@ export function findInFlow(doc: FlowDoc, needle: string, matchCase: boolean, por
       return;
     }
     const logical = logicalParagraph(block.beats, ports);
+    const position = matchPositions(logical.spans);
     findInCell(logical.cell, needle, matchCase).forEach(function (match) {
-      const anchor = logicalPos(logical.spans, match.from, false);
-      const head = logicalPos(logical.spans, match.to, true);
+      const anchor = position(match.from, false);
+      const head = position(match.to, true);
       if (anchor && head) out.push({ range: { anchor, head } });
     });
   });
@@ -852,12 +833,16 @@ export function replaceMatch(doc: FlowDoc, range: FlowRange, text: string, ports
   if (from.kind === "heading" || to.kind === "heading") return replaceRange(doc, range, text ? [{ text, marks: {} }] : [], ports);
   const start = indexOfRow(doc, from.rowId), end = indexOfRow(doc, to.rowId);
   const rows = doc.rows.slice();
+  const anchors = start < end ? sceneAnchors(doc) : null;
+  const touching = anchors && !rows.slice(start + 1, end + 1).some(row => row.paragraphStart || anchors.has(row.id));
+  const tail = touching ? replacementTail(ports.cells(rows[start]?.audioText), from.offset, ports.cells(rows[end]?.audioText), to.offset, text)
+    : { runs: [], end: to.offset };
   for (let index = start; index <= end; index++) {
     const row = rows[index] as FlowRow;
     const cell = ports.cells(row.audioText);
     const a = index === start ? from.offset : 0;
-    const b = index === end ? to.offset : cellLength(cell);
-    const next = index === start ? replaceText(cell, a, b, text) : deleteRange(cell, a, b);
+    const b = index === end ? tail.end : cellLength(cell);
+    const next = index === start ? joinCells(replaceText(cell, a, b, text), tail.runs) : deleteRange(cell, a, b);
     if (ports.trace) {
       const observed = clampRange(cell, a, b);
       ports.trace.replace(row.id, cell, a, b, index === start ? sliceCell(next, observed.from, observed.from + cellLength(next) - cellLength(deleteRange(cell, a, b))) : []);
@@ -1083,17 +1068,19 @@ export interface FlowClipboardSlice {
   readonly headers: readonly { readonly index: number; readonly scene: DocumentScene }[];
 }
 
-export function copyFlowRange(doc: FlowDoc, range: FlowRange, ports: FlowPorts): FlowClipboardSlice {
+export function copyFlowRange(source: FlowDoc, range: FlowRange, ports: FlowPorts): FlowClipboardSlice {
   const rows: FlowRow[] = [], wholeIds: string[] = [], headers: { index: number; scene: DocumentScene }[] = [];
-  const { from, to } = orderedRange(doc, range);
+  const { from, to } = orderedRange(source, range);
+  const doc = from.kind === "beat" && withinOneBeat(range) ? { rows: source.rows.filter(row => row.id === from.rowId), comments: source.comments } : source;
   if (!isCollapsed(range)) {
+    const compare = flowComparator(doc);
     for (const block of flowOf(doc)) {
       if (block.kind === "heading") {
         const start = { kind: "heading", sceneId: block.scene.id, offset: 0 } as const;
         const end = { ...start, offset: block.scene.name.length };
-        if (comparePos(doc, from, start) <= 0 && comparePos(doc, to, end) >= 0) {
+        if (compare(from, start) <= 0 && compare(to, end) >= 0) {
           headers.push({ index: rows.length, scene: block.scene });
-        } else if (comparePos(doc, from, end) < 0 && comparePos(doc, to, start) > 0) {
+        } else if (compare(from, end) < 0 && compare(to, start) > 0) {
           const text = block.scene.name.slice(from.kind === "heading" && from.sceneId === block.scene.id ? from.offset : 0,
             to.kind === "heading" && to.sceneId === block.scene.id ? to.offset : undefined);
           rows.push({ ...blankRow(ports.newId(), false), audioText: toHtml([{ text, marks: {} }]) });
@@ -1103,7 +1090,7 @@ export function copyFlowRange(doc: FlowDoc, range: FlowRange, ports: FlowPorts):
       for (const row of block.beats) {
         const cell = ports.cells(row.audioText), length = cellLength(cell);
         const start = beatPos(row.id, 0), end = beatPos(row.id, length);
-        if (comparePos(doc, from, end) > 0 || comparePos(doc, to, start) < 0) continue;
+        if (compare(from, end) > 0 || compare(to, start) < 0) continue;
         const atStart = from.kind === "beat" && from.rowId === row.id;
         const atEnd = to.kind === "beat" && to.rowId === row.id;
         if (!length && atEnd && !atStart && row.id !== doc.rows.at(-1)?.id) continue;

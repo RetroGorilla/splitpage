@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { searchFlow } from "../../../src/features/writer/flow-find.ts";
+import { firstMatchFrom, pickedFlowText, searchFlow } from "../../../src/features/writer/flow-find.ts";
 import { replaceFlowMatches } from "../../../src/core/flow/find-replace.ts";
-import { beatPos } from "../../../src/core/flow/flow.ts";
+import { beatPos, caretAt, copyFlowRange, headingPos } from "../../../src/core/flow/flow.ts";
 import type { FlowDoc, FlowPorts } from "../../../src/core/flow/flow.ts";
 
 const ports: FlowPorts = {
@@ -27,6 +27,56 @@ test("flow Find adds visuals only when requested and keeps document order", () =
   assert.deepEqual(all.matches.map(hit => hit.kind), ["narration", "visual", "narration", "narration"]);
   assert.deepEqual(all.matches[1], { kind: "visual", rowId: "a", from: 0, to: 3 });
   assert.equal(searchFlow(doc, "RED", true, true, ports).matches.length, 0);
+});
+
+test("mixed Find respects headings, visual ties, reversed selections and wraparound", () => {
+  const matches = searchFlow(doc, "red", false, true, ports).matches;
+  assert.equal(firstMatchFrom(doc, matches, caretAt(headingPos("scene", 1))), 1);
+  assert.equal(firstMatchFrom(doc, matches, caretAt(beatPos("a", 0))), 1);
+  assert.equal(firstMatchFrom(doc, matches, { anchor: beatPos("c", 1), head: beatPos("a", 1) }), 3);
+  assert.equal(firstMatchFrom(doc, matches, caretAt(beatPos("c", 0))), 0);
+});
+
+test("many headings retain their raw text and document order without rescanning every scene", () => {
+  let reads = 0;
+  const rows = Array.from({ length: 400 }, (_, i) => ({ id: "r" + i, audioText: "Body" }));
+  const sections = rows.map((row, i) => ({
+    get id() { reads++; return "s" + i; }, name: "  Title " + i, firstSceneId: row.id
+  })).reverse();
+  const found = searchFlow({ rows, sections, comments: [] }, "Title", false, false, ports);
+  assert.deepEqual(found.matches, rows.map((_, i) => ({
+    kind: "narration", range: { anchor: headingPos("s" + i, 2), head: headingPos("s" + i, 7) }
+  })));
+  assert.ok(reads < rows.length * 12, String(reads));
+});
+
+test("a long paragraph maps adjacent hits past empty beats without matching painted gaps", () => {
+  const rows = Array.from({ length: 500 }, (_, i) => ({ id: "r" + i, audioText: i % 2 ? "" : "aa" }));
+  const script = { rows, comments: [] };
+  const found = searchFlow(script, "a", false, false, ports);
+  assert.deepEqual(found.matches, rows.filter(row => row.audioText).flatMap(row => [0, 1].map(offset => ({
+    kind: "narration", range: { anchor: beatPos(row.id, offset), head: beatPos(row.id, offset + 1) }
+  }))));
+  assert.deepEqual(searchFlow(script, " ", false, false, ports).matches, []);
+});
+
+test("Find, caret lookup and selected text bound row lookups even when every beat matches", () => {
+  let reads = 0;
+  const rows = Array.from({ length: 200 }, (_, i) => ({
+    get id() { reads++; return "r" + i; }, paragraphStart: true, audioText: "red", visualText: "red"
+  }));
+  const script = { rows, comments: [] };
+  const range = { anchor: beatPos("r199", 1), head: beatPos("r199", 0) };
+  for (const visuals of [false, true]) {
+    reads = 0;
+    const matches = searchFlow(script, "red", false, visuals, ports).matches;
+    assert.equal(firstMatchFrom(script, matches, range), visuals ? 398 : 199);
+    assert.ok(reads < rows.length * 20, String(reads));
+  }
+  reads = 0;
+  assert.equal(pickedFlowText(script, range, ports), "r");
+  assert.equal(copyFlowRange(script, range, ports).text, "r");
+  assert.ok(reads < rows.length * 30, String(reads));
 });
 
 test("cross-tick replacement keeps every beat, its metadata and the paragraph boundary", () => {
