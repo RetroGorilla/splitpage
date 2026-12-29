@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { getEventListeners } from "node:events";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import { Readable, Writable } from "node:stream";
@@ -44,6 +45,17 @@ test("a dropped file is copied into a folder beside the script, named after it, 
     assert.deepEqual(seen[seen.length - 1], [4096, 4096]);
     assert.ok(fs.existsSync(s.clip), "the original stays where it was");
   } finally { s.done(); }
+});
+
+test("a batch releases its abort listeners as each file finishes publishing", async t => {
+  const s = scratch(), signal = live();
+  t.after(s.done);
+  fs.mkdirSync(s.folder);
+  const names = Array.from({ length: 12 }, (_, i) => i + ".mp4");
+  for (const name of names) fs.writeFileSync(path.join(s.folder, name), name);
+  const result = await copier.carry(s.script, path.join(s.dir, "New.splitpage"), names, VIDEO_FILE_EXT, () => {}, signal);
+  assert.deepEqual(result, { ok: true, copied: names.length, kept: 0, missing: 0 });
+  assert.deepEqual(getEventListeners(signal, "abort"), []);
 });
 
 test("a different file with a taken name gets a numbered name, and nothing is overwritten", async () => {
@@ -261,6 +273,141 @@ test("cancelling a carry stops it", async () => {
     assert.deepEqual(got, { ok: false, code: "CANCELLED", name: "big.mp4", copied: 0 });
     assert.deepEqual(fs.readdirSync(path.join(s.dir, "New files")), []);
   } finally { s.done(); }
+});
+
+const CLIP_BYTES = 8 * 1024 * 1024;
+const CLIP_TIME = new Date("2026-01-02T03:04:05Z");
+
+async function carryWhile(change, { at = "copying", names = ["clip.mp4"], signal = live() } = {}) {
+  const s = scratch();
+  try {
+    fs.mkdirSync(s.folder);
+    fs.writeFileSync(path.join(s.folder, "first.mp4"), "first");
+    const from = path.join(s.folder, "clip.mp4");
+    fs.writeFileSync(from, Buffer.alloc(CLIP_BYTES, 70));
+    fs.utimesSync(from, CLIP_TIME, CLIP_TIME);
+    const toFolder = path.join(s.dir, "New files");
+    let changed = false;
+    let publishedEarly = false;
+    const once = () => {
+      if (changed) return;
+      changed = true;
+      publishedEarly = fs.existsSync(path.join(toFolder, "clip.mp4"));
+      change(from);
+    };
+    const before = names.includes("first.mp4") ? 5 : 0;
+    const got = await copier.carry(s.script, path.join(s.dir, "New.splitpage"), names, VIDEO_FILE_EXT,
+      (done) => { if (at === "copying" && done > before) once(); }, signal, () => {},
+      { strict: true, ready: async () => { if (at === "planned") once(); return true; } });
+    assert.ok(changed, "the source was changed during the carry");
+    assert.equal(publishedEarly, false, "the change came before the copy was published");
+    const files = fs.readdirSync(toFolder).sort();
+    return { got, files, bytes: files.includes("clip.mp4") ? fs.readFileSync(path.join(toFolder, "clip.mp4")) : null };
+  } finally { s.done(); }
+}
+
+async function dropWhile(change, { signal = live() } = {}) {
+  const s = scratch();
+  try {
+    const from = path.join(s.drops, "clip.mp4");
+    fs.writeFileSync(from, Buffer.alloc(CLIP_BYTES, 70));
+    fs.utimesSync(from, CLIP_TIME, CLIP_TIME);
+    let changed = false;
+    const seen = [];
+    const got = await copier.copyIn(from, s.script, VIDEO_FILE_EXT, (done, total) => {
+      seen.push([done, total]);
+      if (changed) return;
+      changed = true;
+      assert.ok(done < CLIP_BYTES, "the change comes partway through the copy");
+      change(from);
+    }, signal);
+    assert.ok(changed, "the source was changed during the copy");
+    const files = fs.readdirSync(s.folder).sort();
+    return { got, files, seen, bytes: files.includes("clip.mp4") ? fs.readFileSync(path.join(s.folder, "clip.mp4")) : null };
+  } finally { s.done(); }
+}
+
+function setChangeTime(t, ctimeOf) {
+  const lstat = fsp.lstat;
+  t.mock.method(fsp, "lstat", async (...args) => {
+    const st = await lstat(...args);
+    if (args[1] && args[1].bigint && path.basename(String(args[0])) === "clip.mp4") st.ctimeNs = ctimeOf();
+    return st;
+  });
+}
+
+function cancelAtComparison(t) {
+  const ctl = new AbortController();
+  const open = fsp.open;
+  const seen = { signal: ctl.signal, compared: false };
+  t.mock.method(fsp, "open", (...args) => {
+    if (args[1] === "r") { seen.compared = true; ctl.abort(); }
+    return open(...args);
+  });
+  return seen;
+}
+
+const rewrite = (from) => fs.writeFileSync(from, Buffer.alloc(CLIP_BYTES, 71));
+const rewriteKeepingTime = (from) => { rewrite(from); fs.utimesSync(from, CLIP_TIME, CLIP_TIME); };
+
+for (const [label, change, at, sameChangeTime] of [
+  ["truncated while it is copied", (from) => fs.truncateSync(from, 0)],
+  ["extended while it is copied", (from) => fs.appendFileSync(from, "more")],
+  ["rewritten at the same size while it is copied", rewrite],
+  ["rewritten at the same size with both of its times unchanged while it is copied", rewriteKeepingTime, "copying", true],
+  ["rewritten at the same size after the plan and before its copy", rewrite, "planned"],
+  ["deleted after the plan and before its copy", (from) => fs.unlinkSync(from), "planned"]
+]) {
+  test("a carry fails and leaves nothing when its source is " + label, async (t) => {
+    if (sameChangeTime) setChangeTime(t, () => 1n);
+    const { got, files } = await carryWhile(change, { at });
+    assert.deepEqual(got, { ok: false, code: "FAILED", name: "clip.mp4", copied: 0 });
+    assert.deepEqual(files, [], "neither the file nor its temporary is left");
+  });
+  if (at === "planned") continue;
+  test("a dropped file's copy fails and leaves nothing when the file is " + label, async (t) => {
+    if (sameChangeTime) setChangeTime(t, () => 1n);
+    const { got, files } = await dropWhile(change);
+    assert.deepEqual(got, { ok: false, code: "FAILED" });
+    assert.deepEqual(files, [], "neither the file nor its temporary is left");
+  });
+}
+
+test("a source that changes during a carry keeps the files already copied and counts only those", async () => {
+  const { got, files } = await carryWhile((from) => fs.truncateSync(from, 0), { names: ["first.mp4", "clip.mp4"] });
+  assert.deepEqual(got, { ok: false, code: "FAILED", name: "clip.mp4", copied: 1 });
+  assert.deepEqual(files, ["first.mp4"]);
+});
+
+test("a source whose change time alone moved is still copied whole, by a carry and by a drop", async (t) => {
+  let ctime = 1n;
+  setChangeTime(t, () => ctime);
+  const carried = await carryWhile(() => { ctime++; });
+  assert.deepEqual(carried.got, { ok: true, copied: 1, kept: 0, missing: 0 });
+  const dropped = await dropWhile(() => { ctime++; });
+  assert.deepEqual(dropped.got, { ok: true, name: "clip.mp4" });
+  for (const { files, bytes } of [carried, dropped]) {
+    assert.deepEqual(files, ["clip.mp4"]);
+    assert.ok(bytes.equals(Buffer.alloc(CLIP_BYTES, 70)));
+  }
+  assert.ok(dropped.seen.every(([done, total]) => done <= total && total === CLIP_BYTES), "progress counts the copy alone");
+  assert.deepEqual(dropped.seen[dropped.seen.length - 1], [CLIP_BYTES, CLIP_BYTES]);
+});
+
+test("cancelling while a carried copy is compared with its source leaves nothing", async (t) => {
+  const cancel = cancelAtComparison(t);
+  const { got, files } = await carryWhile(() => {}, { signal: cancel.signal });
+  assert.ok(cancel.compared, "the comparison ran");
+  assert.deepEqual(got, { ok: false, code: "CANCELLED", name: "clip.mp4", copied: 0 });
+  assert.deepEqual(files, []);
+});
+
+test("cancelling while a dropped file's copy is compared with its source leaves nothing", async (t) => {
+  const cancel = cancelAtComparison(t);
+  const { got, files } = await dropWhile(() => {}, { signal: cancel.signal });
+  assert.ok(cancel.compared, "the comparison ran");
+  assert.deepEqual(got, { ok: false, code: "CANCELLED" });
+  assert.deepEqual(files, []);
 });
 
 test("a copy is written under a temporary name and appears under its own name only once it is whole", async () => {

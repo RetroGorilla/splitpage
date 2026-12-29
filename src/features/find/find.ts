@@ -415,7 +415,7 @@ function replaceNativeMatches(all: boolean) {
   if (result === null) return;
   const { changed, left, reason } = result;
   refreshFindMatches(!all);
-  if (changed && writerMatch) advanceWriterAfterReplace(writerMatch, replacement);
+  if ((changed || result.alreadyMatched) && writerMatch) advanceWriterAfterReplace(writerMatch, replacement);
   if (changed && splitMatch) advanceSplitAfterReplace(splitMatch, replacement);
   revealFindMatch();
   if (all) showReplacementNotice((ports as FindPorts).notices, changed, changed && writerFind ? 0 : inTags, left, reason);
