@@ -33,6 +33,26 @@ test("empty input produces no rows in every mode", () => {
   for (const mode of ["paragraph", "line", "sentence", "twocolumn"]) assert.deepEqual(parseImportRows(" \r\n ", mode), []);
 });
 
+test("sentence import keeps decimals, URLs, closing quotes and an unfinished last sentence", () => {
+  const lines = ["The price is $3.50 today.", "Visit example.com/a?x=1.", "She said “Go!”", "(Really?!)", "Wait...what", "now"];
+  const text = lines.join("\n");
+  assert.deepEqual(parseImportRows(text, "sentence")?.map(row => row.audioText), [
+    ...lines.slice(0, 4), "Wait...what now"
+  ]);
+});
+
+test("sentence boundaries never skip text around punctuation", () => {
+  const words = ["...", "1.50", "?!", "a.b", "Hello", "“Go!”", "\"Now.\"", "end]", "and", "中文", "🎙️"];
+  let seed = 538;
+  for (let sample = 0; sample < 100; sample++) {
+    const text = Array.from({ length: 20 }, () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return words[seed % words.length];
+    }).join(" ");
+    assert.equal(parseImportRows(text, "sentence")?.map(row => row.audioText).join(" "), text);
+  }
+});
+
 test("tab-separated import skips a leading index column and keeps empty visuals", () => {
   const text = "#\tVisual\tAudio\r\n1\tWide shot\tHello there.\r\n2\t\tGoodbye.";
   assert.equal(detectTwoColumnFormat(text), "tab");
