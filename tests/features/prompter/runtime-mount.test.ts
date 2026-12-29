@@ -2566,3 +2566,274 @@ for (const change of ["Hide filmed beats", "a new reading speed"] as const) {
     } finally { runtime.closePrompter(); runtime.dispose(); }
   });
 }
+
+test("Beats mode Next, Previous and arrow keys reset voice tracking onto the cued beat", async (t) => {
+  const longBeat = Array.from({ length: 80 }, (_, i) => "alpha" + i).join(" ") + ".";
+  const recognition = new FakeRecognition();
+  const { runtime, scroller } = liveBeatHarness(t, [
+    { id: "b1", audioText: longBeat },
+    { id: "b2", audioText: "Second beat starts right here." },
+    { id: "b3", audioText: "Third beat finishes up." }
+  ], true, { available: () => true, hasRelay: () => true, createRelay: () => recognition });
+  const mounted = mountPrompter({ window: win as unknown as Window, ports: runtime });
+  scroller.scrollTo = () => {};
+  const highlighted = () => document.querySelector("#prompter-content .current-word")?.textContent;
+  const readout = () => document.getElementById("pp-scene-readout")?.textContent;
+  const say = (transcript: string) => {
+    recognition.onresult?.({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript } }] });
+  };
+  const press = (key: string) => { win.dispatchEvent(new win.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); };
+  try {
+    runtime.openPrompter();
+    await runtime.startVoiceFollow();
+    runtime.setPrompterControlsHidden(false);
+    say("alpha0 alpha1 alpha2");
+    assert.equal(highlighted(), "alpha2");
+
+    (document.getElementById("pp-scene-next") as HTMLElement).click();
+    assert.equal(readout(), "Beat A.2 of 3");
+    assert.equal(highlighted(), "Second");
+    say("Second beat starts right");
+    assert.equal(highlighted(), "right");
+
+    press("ArrowRight");
+    assert.equal(readout(), "Beat A.3 of 3");
+    assert.equal(highlighted(), "Third");
+    say("Third beat finishes");
+    assert.equal(highlighted(), "finishes");
+
+    (document.getElementById("pp-scene-prev") as HTMLElement).click();
+    assert.equal(readout(), "Beat A.2 of 3");
+    assert.equal(highlighted(), "Second");
+    say("Second beat starts");
+    assert.equal(highlighted(), "starts");
+
+    press("ArrowLeft");
+    assert.equal(readout(), "Beat A.1 of 3");
+    assert.equal(highlighted(), "alpha0");
+    say("alpha0 alpha1 alpha2");
+    assert.equal(highlighted(), "alpha2");
+
+    runtime.stopVoiceFollow();
+    (document.getElementById("pp-scene-next") as HTMLElement).click();
+    assert.equal(document.querySelectorAll("#prompter-content .spoken, #prompter-content .current-word").length, 0);
+  } finally { mounted.dispose(); runtime.dispose(); }
+});
+
+function sendRemoteChange(listener: SessionListener | null, change: Parameters<SessionListener>[0]) {
+  assert.ok(listener);
+  listener(change);
+}
+
+test("Remote scene header keeps header and Beats controls in step and splits joined beats while preserving reading and voice", async (t) => {
+  harness();
+  const make = (sections?: { id: string; name: string; firstSceneId: string }[], rows = [
+    { id: "b1", audioText: "First part" },
+    { id: "b2", audioText: "second third part." },
+    { id: "b3", audioText: "Fourth beat." }
+  ]) => migrateRows({ rows, ...(sections ? { sections } : {}) }, fakeMigration().ports);
+  const h = fakePrompterPorts(make());
+  h.flags.prompterSceneMode = true;
+  const recognition = new FakeRecognition();
+  const words = () => Array.from(document.querySelectorAll<HTMLElement>("#prompter-content .w"));
+  const lines = () => Array.from(document.querySelectorAll<HTMLElement>("#prompter-content .prompter-line"), el => el.textContent);
+  const scroller = document.getElementById("prompter-scroll") as HTMLElement;
+  scroller.scrollTo = () => {};
+  t.mock.getter(win.HTMLElement.prototype, "offsetTop", function (this: HTMLElement) {
+    const lineIndex = Array.from(document.querySelectorAll("#prompter-content .prompter-line")).indexOf(this.closest(".prompter-line") as Element);
+    return 200 + Math.max(0, lineIndex) * 120;
+  });
+  Object.defineProperties(scroller, {
+    clientHeight: { value: 400 },
+    scrollHeight: { get: () => 1200 }
+  });
+  let hear: SessionListener | null = null;
+  const runtime = startPrompter({
+    ...h.ports,
+    voice: { ...h.ports.voice, available: () => true, hasRelay: () => true, createRelay: () => recognition },
+    document: { ...h.ports.document, onChange: (listener) => { hear = listener; return () => { hear = null; }; } }
+  });
+  const frame = t.mock.method(globalThis, "requestAnimationFrame", () => 1);
+  const headerBeat = () => document.getElementById("pp-scene-pos")?.textContent;
+  const readout = () => document.getElementById("pp-scene-readout")?.textContent;
+  const highlighted = () => document.querySelector("#prompter-content .current-word")?.textContent;
+  try {
+    runtime.openPrompter();
+    assert.deepEqual(lines(), ["First part second third part.", "Fourth beat."]);
+    runtime.stepBeat(1);
+    assert.equal(headerBeat(), "A.2");
+    assert.equal(readout(), "Beat A.2 of 3");
+    await runtime.startVoiceFollow();
+    recognition.onresult?.({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: "second third" } }] });
+    assert.equal(highlighted(), "third");
+
+    const beforeFrame = frame.mock.callCount();
+    h.reader.replace(make([{ id: "s2", name: "Act Two", firstSceneId: "b2" }]));
+    sendRemoteChange(hear, { kind: "remote", epoch: 0, generation: 1, changes: { ...NO_CHANGES, docFields: ["sections"] } });
+    assert.equal(frame.mock.callCount(), beforeFrame + 1);
+    const rebuild = frame.mock.calls.at(-1)?.arguments[0];
+    assert.ok(rebuild);
+    rebuild(0);
+
+    assert.deepEqual(lines(), ["First part", "second third part.", "Fourth beat."]);
+    assert.equal(headerBeat(), "B.1");
+    assert.equal(readout(), "Beat B.1 of 3");
+    assert.equal(document.getElementById("pp-section")?.textContent, "B Act Two");
+    assert.equal(scroller.scrollTop, 120);
+    assert.equal(highlighted(), "third");
+    assert.equal(runtime.voiceActive(), true);
+    recognition.onresult?.({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: "second third part" } }] });
+    assert.equal(highlighted(), "part.");
+
+    h.reader.replace(make([{ id: "s2", name: "Act Two", firstSceneId: "b2" }, { id: "s3", name: "Finale", firstSceneId: "b3" }]));
+    sendRemoteChange(hear, { kind: "remote", epoch: 0, generation: 2, changes: { ...NO_CHANGES, docFields: ["sections"] } });
+    runtime.stepBeat(1);
+    assert.equal(headerBeat(), "C.1");
+    assert.equal(readout(), "Beat C.1 of 3");
+    assert.equal(words().length, 7);
+  } finally { runtime.dispose(); }
+});
+
+test("Remote scene header on an already-separated beat updates both header and Beats readout together", () => {
+  harness();
+  const make = (sections?: { id: string; name: string; firstSceneId: string }[]) => migrateRows({
+    rows: [{ id: "b1", audioText: "First." }, { id: "b2", audioText: "Second." }],
+    ...(sections ? { sections } : {})
+  }, fakeMigration().ports);
+  const h = fakePrompterPorts(make());
+  h.flags.prompterSceneMode = true;
+  let hear: SessionListener | null = null;
+  const runtime = startPrompter({
+    ...h.ports,
+    document: { ...h.ports.document, onChange: (listener) => { hear = listener; return () => { hear = null; }; } }
+  });
+  try {
+    runtime.openPrompter();
+    runtime.stepBeat(1);
+    assert.equal(document.getElementById("pp-scene-pos")?.textContent, "A.2");
+    assert.equal(document.getElementById("pp-scene-readout")?.textContent, "Beat A.2 of 2");
+    h.reader.replace(make([{ id: "s2", name: "Next", firstSceneId: "b2" }]));
+    sendRemoteChange(hear, { kind: "remote", epoch: 0, generation: 1, changes: { ...NO_CHANGES, docFields: ["sections"] } });
+    assert.equal(document.getElementById("pp-scene-pos")?.textContent, "B.1");
+    assert.equal(document.getElementById("pp-scene-readout")?.textContent, "Beat B.1 of 2");
+    assert.equal(document.getElementById("pp-section")?.textContent, "B Next");
+  } finally { runtime.dispose(); }
+});
+
+test("Remote paragraphStart splits and rejoins lines while preserving reading position, voice tracking and beat controls", async (t) => {
+  harness();
+  const make = (paragraphStart?: boolean) => migrateRows({
+    paragraphsDecided: true,
+    rows: [
+      { id: "b1", audioText: "First part" },
+      { id: "b2", audioText: "second third part.", ...(paragraphStart ? { paragraphStart: true } : {}) },
+      { id: "b3", audioText: "Fourth." }
+    ]
+  }, fakeMigration().ports);
+  const h = fakePrompterPorts(make(false));
+  h.flags.prompterSceneMode = true;
+  const recognition = new FakeRecognition();
+  const lines = () => Array.from(document.querySelectorAll<HTMLElement>("#prompter-content .prompter-line"), el => el.textContent);
+  const scroller = document.getElementById("prompter-scroll") as HTMLElement;
+  scroller.scrollTo = () => {};
+  t.mock.getter(win.HTMLElement.prototype, "offsetTop", function (this: HTMLElement) {
+    const lineIndex = Array.from(document.querySelectorAll("#prompter-content .prompter-line")).indexOf(this.closest(".prompter-line") as Element);
+    return 200 + Math.max(0, lineIndex) * 120;
+  });
+  Object.defineProperties(scroller, {
+    clientHeight: { value: 400 },
+    scrollHeight: { get: () => 1200 }
+  });
+  let hear: SessionListener | null = null;
+  const runtime = startPrompter({
+    ...h.ports,
+    voice: { ...h.ports.voice, available: () => true, hasRelay: () => true, createRelay: () => recognition },
+    document: { ...h.ports.document, onChange: (listener) => { hear = listener; return () => { hear = null; }; } }
+  });
+  const frame = t.mock.method(globalThis, "requestAnimationFrame", () => 1);
+  const highlighted = () => document.querySelector("#prompter-content .current-word")?.textContent;
+  try {
+    runtime.openPrompter();
+    assert.deepEqual(lines(), ["First part second third part.", "Fourth."]);
+    runtime.stepBeat(1);
+    await runtime.startVoiceFollow();
+    recognition.onresult?.({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: "second third" } }] });
+    assert.equal(highlighted(), "third");
+
+    h.reader.replace(make(true));
+    sendRemoteChange(hear, { kind: "remote", epoch: 0, generation: 1, changes: { ...NO_CHANGES, cells: [{ rowId: "b2", field: "paragraphStart" }] } });
+    const splitFrame = frame.mock.calls.at(-1)?.arguments[0];
+    assert.ok(splitFrame);
+    splitFrame(0);
+    assert.deepEqual(lines(), ["First part", "second third part.", "Fourth."]);
+    assert.equal(scroller.scrollTop, 120);
+    assert.equal(highlighted(), "third");
+    assert.equal(document.getElementById("pp-scene-readout")?.textContent, "Beat A.2 of 3");
+
+    h.reader.replace(make(false));
+    sendRemoteChange(hear, { kind: "remote", epoch: 0, generation: 2, changes: { ...NO_CHANGES, cells: [{ rowId: "b2", field: "paragraphStart" }] } });
+    const joinFrame = frame.mock.calls.at(-1)?.arguments[0];
+    assert.ok(joinFrame);
+    joinFrame(0);
+    assert.deepEqual(lines(), ["First part second third part.", "Fourth."]);
+    assert.equal(scroller.scrollTop, 0);
+    assert.equal(highlighted(), "third");
+    recognition.onresult?.({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: "second third part" } }] });
+    assert.equal(highlighted(), "part.");
+    runtime.stepBeat(1);
+    assert.equal(document.getElementById("pp-scene-readout")?.textContent, "Beat A.3 of 3");
+  } finally { runtime.dispose(); }
+});
+
+test("Live Beats rebuild avoids linear ID scans across 800 beats and keeps cue continuity on large deletions", (t) => {
+  const initial = Array.from({ length: 800 }, (_, i) => ({ id: "b" + i, audioText: "Beat " + i + "." }));
+  const { runtime, change } = liveBeatHarness(t, initial, true);
+  const frame = t.mock.method(globalThis, "requestAnimationFrame", () => 1);
+  const readout = () => document.getElementById("pp-scene-readout")?.textContent;
+  const origIndexOf = Array.prototype.indexOf;
+  try {
+    runtime.openPrompter();
+    assert.equal(readout(), "Beat A.1 of 800");
+    let linearIdSearches = 0;
+    Array.prototype.indexOf = function (this: unknown[], search: unknown, fromIndex?: number) {
+      if (this.length >= 400 && typeof search === "string" && search.startsWith("b")) linearIdSearches++;
+      return origIndexOf.call(this, search, fromIndex);
+    };
+
+    const edited = initial.slice();
+    edited[0] = { id: "b0", audioText: "Beat zero updated." };
+    change(edited, { cells: [{ rowId: "b0", field: "audioText" }] });
+    const rebuild = frame.mock.calls.at(-1)?.arguments[0];
+    assert.ok(rebuild);
+    rebuild(0);
+    assert.equal(linearIdSearches, 0);
+    assert.equal(readout(), "Beat A.1 of 800");
+    assert.match(document.getElementById("prompter-content")?.textContent ?? "", /Beat zero updated\./);
+
+    const removed = edited.slice(0, 400).map(row => row.id);
+    change(edited.slice(400), { rowsRemoved: removed });
+    assert.equal(linearIdSearches, 0);
+    assert.equal(readout(), "Beat A.1 of 400");
+    assert.equal(document.querySelector("#prompter-content .prompter-line")?.textContent, "Beat 400.");
+  } finally { Array.prototype.indexOf = origIndexOf; runtime.dispose(); }
+});
+
+test("Beats mode keeps cue continuity when removing the cued beat before an empty beat or at the end", (t) => {
+  const initial = [
+    { id: "b1", audioText: "First." },
+    { id: "b2", audioText: "Second." },
+    { id: "b3", audioText: "" },
+    { id: "b4", audioText: "Fourth." }
+  ];
+  const { runtime, change } = liveBeatHarness(t, initial, true);
+  const readout = () => document.getElementById("pp-scene-readout")?.textContent;
+  try {
+    runtime.openPrompter();
+    runtime.stepBeat(1);
+    assert.equal(readout(), "Beat A.2 of 4");
+    change(initial.filter(row => row.id !== "b2"), { rowsRemoved: ["b2"] });
+    assert.equal(readout(), "Beat A.3 of 3");
+    change(initial.filter(row => row.id === "b1" || row.id === "b3"), { rowsRemoved: ["b4"] });
+    assert.equal(readout(), "Beat A.1 of 2");
+  } finally { runtime.dispose(); }
+});
