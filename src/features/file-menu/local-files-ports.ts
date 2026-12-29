@@ -64,7 +64,7 @@ export interface LocalFileMenuControls {
   readonly pendingHandle: () => ResumeHandle | null;
   readonly showFileConflictView: (conflict: FileConflict | null) => void;
   readonly exportAs: (kind: string, more?: Readonly<Record<string, unknown>>) => Promise<void>;
-  readonly runExport: (action: string | null) => Promise<boolean>;
+  readonly runExport: (action: string | null, leftOutSaid?: boolean, choices?: Readonly<Record<string, unknown>>) => Promise<boolean>;
   readonly onFileMenuChoice: (listener: (action: string | null) => void) => () => void;
   readonly noteFileMenuChoice: (action: string | null) => void;
   readonly runExportAction: (action: string | null, leftOutSaid?: boolean) => boolean;
