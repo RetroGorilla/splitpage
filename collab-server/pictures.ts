@@ -46,17 +46,18 @@ export function pictureApi(
   const pictures = join(directory, "pictures");
   mkdirSync(pictures, { recursive: true, mode: 0o700 });
   const find = db.prepare("SELECT bytes, mime FROM script_pictures WHERE script = ? AND sha = ?");
-  const total = db.prepare("SELECT coalesce(sum(bytes), 0) AS bytes FROM script_pictures WHERE script = ?");
-  const sizes = db.prepare("SELECT sha, bytes FROM script_pictures WHERE script = ?");
+  const total = db.prepare("SELECT coalesce(sum(bytes), 0) AS bytes FROM script_pictures WHERE script = ? AND sha <> ?");
+  const sizes = db.prepare("SELECT sha, bytes FROM script_pictures WHERE script = ? AND sha <> ?");
   const usedPictures = scriptPictures(db, openDocument);
   const referenced = db.prepare("SELECT 1 FROM script_pictures WHERE sha = ? LIMIT 1");
-  const record = db.prepare("INSERT INTO script_pictures VALUES (?, ?, ?, ?)");
+  const record = db.prepare(`INSERT INTO script_pictures VALUES (?, ?, ?, ?)
+    ON CONFLICT(script, sha) DO UPDATE SET bytes = excluded.bytes, mime = excluded.mime`);
   sweepOrphanPictures(directory, pictures, sha => referenced.get(sha) !== undefined);
   const slots = Array.from({ length: maxUploads }, (_, index) => {
     const path = join(pictures, "upload-" + index);
     return { path, active: false, needsCleanup: statSync(path, { throwIfNoEntry: false }) !== undefined };
   });
-  const uploads = new Map<IncomingMessage, Promise<void>>();
+  const transfers = new Map<IncomingMessage, Promise<void>>();
   let closed = false;
 
   function cleanSlot(slot: (typeof slots)[number]): boolean {
@@ -69,15 +70,25 @@ export function pictureApi(
     return !slot.needsCleanup;
   }
 
-  function overLimit(script: string, bytes: number): "in-use" | "stored" | null {
-    const stored = Number(total.get(script)?.bytes) + bytes;
+  function overLimit(script: string, sha: string, bytes: number): "in-use" | "stored" | null {
+    const stored = Number(total.get(script, sha)?.bytes) + bytes;
     // why: pictures in use never exceed what is stored, so most uploads need no look at the script
     if (stored <= SCRIPT_BYTES) return null;
     const used = stored > STORED_SCRIPT_BYTES ? null : usedPictures(script);
     if (!used) return "stored";
     let inUse = bytes;
-    for (const row of sizes.iterate(script)) if (used.has(String(row.sha))) inUse += Number(row.bytes);
+    for (const row of sizes.iterate(script, sha)) if (used.has(String(row.sha))) inUse += Number(row.bytes);
     return inUse > SCRIPT_BYTES ? "in-use" : null;
+  }
+
+  function syncPicturesDirectory(): void {
+    if (process.platform === "win32") return;
+    const folder = openSync(pictures, "r");
+    try {
+      fsyncSync(folder);
+    } finally {
+      closeSync(folder);
+    }
   }
 
   async function upload(request: IncomingMessage, response: ServerResponse, script: string, sha: string, invitation: string) {
@@ -114,28 +125,23 @@ export function pictureApi(
       }
       const data = await readFile(temporary);
       if (response.destroyed) return;
+      if (data.length !== bytes || createHash("sha256").update(data).digest("hex") !== sha) {
+        throw new Error("Staged picture failed verification.");
+      }
       const mime = sniffImageMime(data);
       if (!mime || mime !== request.headers["content-type"] || !imageDims(data)) return respond(response, 415);
       if (access.refusal(invitation, "pictures:upload", script)) return respond(response, 403);
       const existing = find.get(script, sha);
-      const over = existing ? null : overLimit(script, bytes);
+      const over = existing && Number(existing.bytes) >= bytes ? null : overLimit(script, sha, bytes);
       if (over) return respond(response, 413, over === "in-use" ? PICTURES_IN_USE_FULL : undefined);
       const destination = join(pictures, sha);
       const alreadyReferenced = existing || referenced.get(sha);
-      const needsFile = !statSync(destination, { throwIfNoEntry: false });
-      if (needsFile) renameSync(temporary, destination);
+      renameSync(temporary, destination);
       try {
-        if (process.platform !== "win32") {
-          const folder = openSync(pictures, "r");
-          try {
-            fsyncSync(folder);
-          } finally {
-            closeSync(folder);
-          }
-        }
-        if (!existing) record.run(script, sha, bytes, mime);
+        syncPicturesDirectory();
+        if (existing?.bytes !== bytes || existing.mime !== mime) record.run(script, sha, bytes, mime);
       } catch (error) {
-        if (needsFile && !alreadyReferenced) rmSync(destination, { force: true });
+        if (!alreadyReferenced) rmSync(destination, { force: true });
         throw error;
       }
       respond(response, existing ? 204 : 201);
@@ -144,6 +150,41 @@ export function pictureApi(
       cleanSlot(slot);
       slot.active = false;
     }
+  }
+
+  async function verify(response: ServerResponse, script: string, sha: string, invitation: string) {
+    const picture = find.get(script, sha);
+    if (!picture) return respond(response, 404);
+    if (transfers.size >= maxUploads) {
+      response.setHeader("Retry-After", RETRY_AFTER_SECONDS);
+      return respond(response, 503);
+    }
+    const length = Number(picture.bytes);
+    if (!Number.isSafeInteger(length) || length <= 0 || length > PICTURE_BYTES) return respond(response, 409);
+    const hash = createHash("sha256");
+    let bytes = 0;
+    try {
+      // why: end is inclusive, so an appended byte also invalidates the stored picture.
+      for await (const chunk of createReadStream(join(pictures, sha), { end: length })) {
+        if (response.destroyed || closed) return;
+        const data = chunk as Buffer;
+        if (bytes === 0 && sniffImageMime(data) !== picture.mime) return respond(response, 409);
+        hash.update(data);
+        bytes += data.length;
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return respond(response, 404);
+      throw error;
+    }
+    if (access.refusal(invitation, "pictures:upload", script)) return respond(response, 403);
+    if (bytes !== length || hash.digest("hex") !== sha) return respond(response, 409);
+    // why: a repair can leave the right bytes visible after its directory sync failed.
+    syncPicturesDirectory();
+    response.setHeader("Access-Control-Expose-Headers", "X-Splitpage-Verified-Sha256");
+    response.setHeader("X-Splitpage-Verified-Sha256", sha);
+    response.setHeader("Content-Type", String(picture.mime));
+    response.setHeader("Content-Length", length);
+    respond(response, 200);
   }
 
   async function handle(request: IncomingMessage, response: ServerResponse): Promise<boolean> {
@@ -161,8 +202,8 @@ export function pictureApi(
     if (origin && origins.has(origin)) response.setHeader("Access-Control-Allow-Origin", origin);
     if (request.method === "OPTIONS") {
       const method = request.headers["access-control-request-method"];
-      if (origin && origins.has(origin) && (method === "GET" || method === "PUT")) {
-        response.setHeader("Access-Control-Allow-Methods", "GET, PUT");
+      if (origin && origins.has(origin) && (method === "GET" || method === "PUT" || method === "HEAD")) {
+        response.setHeader("Access-Control-Allow-Methods", "GET, PUT, HEAD");
         response.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
         respond(response, 204);
       } else respond(response, 403);
@@ -177,12 +218,12 @@ export function pictureApi(
       respond(response, 403);
       return true;
     }
-    if (request.method !== "GET" && request.method !== "PUT") {
-      response.setHeader("Allow", "GET, PUT");
+    if (request.method !== "GET" && request.method !== "PUT" && request.method !== "HEAD") {
+      response.setHeader("Allow", "GET, PUT, HEAD");
       respond(response, 405);
       return true;
     }
-    const action = request.method === "PUT" ? "pictures:upload" : "pictures:read";
+    const action = request.method === "GET" ? "pictures:read" : "pictures:upload";
     let script: string;
     let invitation: string;
     try {
@@ -193,13 +234,14 @@ export function pictureApi(
       return true;
     }
     try {
-      if (request.method === "PUT") {
-        const pending = upload(request, response, script, sha, invitation);
-        uploads.set(request, pending);
+      if (request.method !== "GET") {
+        const pending = request.method === "HEAD" ? verify(response, script, sha, invitation)
+          : upload(request, response, script, sha, invitation);
+        transfers.set(request, pending);
         try {
           await pending;
         } finally {
-          uploads.delete(request);
+          transfers.delete(request);
         }
       } else {
         const picture = find.get(script, sha);
@@ -242,8 +284,8 @@ export function pictureApi(
     },
     async close() {
       closed = true;
-      for (const request of uploads.keys()) request.destroy();
-      await Promise.allSettled(uploads.values());
+      for (const request of transfers.keys()) request.destroy();
+      await Promise.allSettled(transfers.values());
     }
   };
 }
