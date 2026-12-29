@@ -54,14 +54,15 @@ function pathKey(absPath: unknown, platform: string = process.platform) {
   return platform === "win32" ? resolved.toLowerCase() : resolved;
 }
 
-type DiskPath = { real: string; isNew: boolean };
+type DiskPath = { real: string; isNew: boolean; answered: boolean };
 
 async function diskPathOf(given: string): Promise<DiskPath> {
   let isNew = false;
-  try { return { real: await fsp.realpath(given), isNew }; }
+  try { return { real: await fsp.realpath(given), isNew, answered: true }; }
   catch (error) { isNew = (error as NodeJS.ErrnoException | null)?.code === "ENOENT"; }
-  try { return { real: path.join(await fsp.realpath(path.dirname(given)), path.basename(given)), isNew }; }
-  catch { return { real: given, isNew }; }
+  // why: an offline drive can also say that a file is not there, and only a folder that answers makes that true
+  try { return { real: path.join(await fsp.realpath(path.dirname(given)), path.basename(given)), isNew, answered: isNew }; }
+  catch { return { real: given, isNew, answered: false }; }
 }
 
 async function diskPathInTime(given: string): Promise<DiskPath | null> {
@@ -107,10 +108,14 @@ function createFileKeys(platform: string = process.platform) {
     } catch { return null; }
   }
 
-  async function read(absPath: string): Promise<string[]> {
+  async function readAnswered(absPath: string): Promise<{ keys: string[]; answered: boolean }> {
     const given = path.resolve(absPath);
     const found = await diskPathInTime(given);
-    return found ? keysOf(given, found) : known(given);
+    return found ? { keys: keysOf(given, found), answered: found.answered } : { keys: known(given), answered: false };
+  }
+
+  async function read(absPath: string): Promise<string[]> {
+    return (await readAnswered(absPath)).keys;
   }
 
   async function readWithoutLimit(absPath: string): Promise<string[]> {
@@ -131,7 +136,7 @@ function createFileKeys(platform: string = process.platform) {
     return first.some((key) => second.includes(key));
   }
 
-  return { known, reached, resolveFile, read, readWithoutLimit, same };
+  return { known, reached, resolveFile, read, readAnswered, readWithoutLimit, same };
 }
 
 type FileKeys = ReturnType<typeof createFileKeys>;

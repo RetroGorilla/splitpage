@@ -22,7 +22,7 @@ function scriptKey(record: SharedFileRecord): string {
 }
 
 function createSharedFileCopies(store: Store, files: Registry, occupied: (absPath: string) => Promise<boolean>,
-  fileKeys: Pick<FileKeys, "known" | "read" | "readWithoutLimit"> = createFileKeys()) {
+  fileKeys: Pick<FileKeys, "known" | "read" | "readAnswered" | "readWithoutLimit"> = createFileKeys()) {
   const busyKeys = new Map<string, readonly string[]>();
   const busyScripts = new Map<string, Promise<void>>();
   const conflicts = new Map<string, string | null>();
@@ -47,16 +47,27 @@ function createSharedFileCopies(store: Store, files: Registry, occupied: (absPat
     return forPath(alias)?.docId === record.docId;
   }
 
-  async function readIdentities(): Promise<void> {
-    await Promise.all(records().map(record => fileKeys.read(record.absPath)));
+  async function readIdentities(): Promise<SharedFileRecord[]> {
+    const read = await Promise.all(records().map(async record => ({ record, ...await fileKeys.readAnswered(record.absPath) })));
+    return read.filter(({ answered }) => !answered).map(({ record }) => record);
   }
 
-  async function fingerprint(absPath: string): Promise<string | null> {
-    try { return fileFingerprint(await fsp.readFile(absPath)); }
+  function mayBe(record: SharedFileRecord, keys: readonly string[], held: Buffer): boolean {
+    const name = path.basename(record.absPath).toLowerCase();
+    return held.includes(record.docId) || keys.some(key => path.basename(key).toLowerCase() === name);
+  }
+
+  async function contentOf(absPath: string): Promise<Buffer | null> {
+    try { return await fsp.readFile(absPath); }
     catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
       throw error;
     }
+  }
+
+  async function fingerprint(absPath: string): Promise<string | null> {
+    const held = await contentOf(absPath);
+    return held && fileFingerprint(held);
   }
 
   async function matches(record: SharedFileRecord): Promise<boolean> {
@@ -119,12 +130,15 @@ function createSharedFileCopies(store: Store, files: Registry, occupied: (absPat
       // why: another name can lead to the original, which a new copy or an export must never replace
       const keys = await (newFile ? fileKeys.readWithoutLimit(absPath) : fileKeys.read(absPath));
       // why: a drive this path has just woken now gives the original's real name in time too
-      if (newFile) await readIdentities();
+      const unanswered = newFile ? await readIdentities() : [];
       if (newFile && keysReserved(keys)) return unavailable;
       busyKeys.set(name, keys);
       const taken = await occupied(absPath);
       if (newFile && taken) return unavailable;
-      const observed = await fingerprint(absPath);
+      const held = await contentOf(absPath);
+      // why: with an original's drive silent, only the chosen file's own name and text can show that it may be that original
+      if (held && unanswered.some(original => mayBe(original, keys, held))) return unavailable;
+      const observed = held && fileFingerprint(held);
       const allowed = newFile || observed === (pendingFingerprints.get(name) ?? record.fingerprint) ||
         (mode === "overwrite" && conflicts.has(name) && observed === conflicts.get(name));
       if (!allowed) {

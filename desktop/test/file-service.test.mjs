@@ -96,6 +96,15 @@ test("a path whose real path cannot be read, or not in time, falls back to the p
   assert.deepEqual(limits, [1000, 1000, 1000]);
 });
 
+test("a missing file counts as answered only when its folder answers", async () => {
+  const keys = createFileKeys();
+  const answered = async (...parts) => (await keys.readAnswered(path.join(root, ...parts))).answered;
+  fs.writeFileSync(path.join(root, "Answered.md"), "x");
+  assert.equal(await answered("Answered.md"), true);
+  assert.equal(await answered("Not there.md"), true);
+  assert.equal(await answered("no such folder", "Doc.md"), false);
+});
+
 test("each registration mints a fresh opaque id for its path", () => {
   const ids = createFileRegistry();
   const a = ids.register("/docs/a.md");
