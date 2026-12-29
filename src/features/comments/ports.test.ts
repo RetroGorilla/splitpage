@@ -82,6 +82,51 @@ function fixture() {
   return { ports, calls };
 }
 
+for (const size of [100, 200, 400]) test("one repaint shares assignee choices across " + size + " threads", t => {
+  const { ports } = fixture();
+  let authors = 0, replies = 0;
+  const comments = Array.from({ length: size }, (_, i) => ({
+    id: "C" + i, rowId: "r1", field: "audioText", body: "First",
+    get author() { authors++; return "Ann"; },
+    replies: [{ id: "R" + i, body: "Reply", get author() { replies++; return "Bob"; } }]
+  }));
+  const doc = { ...migrateRows({}, fakeMigration().ports), comments };
+  const panel = document.getElementById("comments-panel") as HTMLElement;
+  panel.hidden = false;
+  panel.innerHTML = '<select id="comments-assignee-filter"></select><div id="comments-list"></div>';
+  const owner = startComments({ ...ports, document: { ...ports.document, current: () => doc, read: select => select(doc) } });
+  t.after(() => owner.dispose());
+  renderComments();
+  const menus = panel.querySelectorAll<HTMLSelectElement>(".comment-assignee-select");
+  assert.equal(menus.length, size);
+  assert.ok(authors <= size * 3, authors + " thread author reads");
+  assert.ok(replies <= size * 3, replies + " reply author reads");
+  assert.deepEqual(Array.from(menus.item(0).options, option => option.value), ["", "Ann", "Bob"]);
+});
+
+test("assignee counts use the current mode while choices include assignments in other modes", t => {
+  const { ports } = fixture();
+  const thread = { rowId: "r1", field: "audioText", author: "Ada", body: "Note", replies: [] };
+  const doc = { ...migrateRows({}, fakeMigration().ports), comments: [
+    { ...thread, id: "C1", assignee: "ADA" },
+    { ...thread, id: "C2", assignee: "Ada" },
+    { ...thread, id: "C3", assignee: "A & B", resolved: true },
+    { ...thread, id: "C4" }
+  ] };
+  const panel = document.getElementById("comments-panel") as HTMLElement;
+  panel.hidden = false;
+  panel.innerHTML = '<select id="comments-assignee-filter"></select><div id="comments-list"></div>';
+  const owner = startComments({ ...ports, document: { ...ports.document, current: () => doc, read: select => select(doc) } });
+  t.after(() => owner.dispose());
+  renderComments();
+  const filter = panel.querySelector<HTMLSelectElement>("#comments-assignee-filter");
+  assert.ok(filter);
+  assert.deepEqual(Array.from(filter.options, option => option.text), [
+    "Everyone (3)", "Assigned to me (2)", "Unassigned (1)", "A & B (0)", "Ada (2)"
+  ]);
+  assert.equal(panel.querySelector<HTMLSelectElement>(".comment-assignee-select")?.value, "Ada");
+});
+
 test("posting requests an immediate save", () => {
   const fake = fixture();
   const owner = startComments(fake.ports);

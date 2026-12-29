@@ -79,7 +79,7 @@
 
     {"file":"src/features/collaboration/shared-popover.ts","function":"mountSharedPopover","lines":425},
 
-    {"file":"src/features/comments/comments.ts","lines":1359},
+    {"file":"src/features/comments/comments.ts","lines":1308},
 
     {"file":"src/features/common/mark-editor.ts","function":"createMarkEditor","lines":510},
 
