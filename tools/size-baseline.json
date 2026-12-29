@@ -44,7 +44,7 @@
 
     {"file":"src/adapters/formats/docx.ts","lines":1385},
 
-    {"file":"src/adapters/storage/history-backends.ts","function":"createHistoryBackends","lines":405},
+    {"file":"src/adapters/storage/history-backends.ts","function":"createHistoryBackends","lines":395},
 
     {"file":"src/application/editing/undo/history.ts","lines":1008},
     {"file":"src/application/editing/undo/history.ts","function":"createUndoHistory","lines":352},
@@ -53,8 +53,8 @@
 
     {"file":"src/application/recovery/drafts.ts","function":"startDrafts","lines":600},
 
-    {"file":"src/application/recovery/history.ts","lines":847},
-    {"file":"src/application/recovery/history.ts","function":"startHistory","lines":786},
+    {"file":"src/application/recovery/history.ts","function":"startHistory","lines":721},
+    {"file":"src/application/recovery/history.ts","function":"startHistory","lines":721},
 
     {"file":"src/bootstrap/wiring/editor.ts","lines":928},
 
