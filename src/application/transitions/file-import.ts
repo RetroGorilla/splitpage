@@ -68,6 +68,7 @@ async function loadFileIntoEditor(file: LocalFileData | null | undefined, handle
     if (!current()) return false;
     let msg = "Could not read that file.";
     if (err && (err as Error).message === "no-decompression-stream") msg = "This browser can't unzip .docx files — try Chrome or Edge.";
+    else if (err && (err as Error).message === "damaged-zip-entry") msg = "This Word file appears damaged. Try another copy.";
     else if (err && ((err as Error).message === "not-a-zip" || (err as Error).message === "no-document-xml")) msg = "That doesn't look like a Word document.";
     showToast(msg, "error");
     return false;

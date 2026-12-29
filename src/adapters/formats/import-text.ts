@@ -16,7 +16,14 @@ function splitImportText(text: string, mode: string) {
     chunks = norm.split(/\n/);
   } else if (mode === "sentence") {
     const flattened = norm.replace(/\n+/g, " ");
-    chunks = flattened.match(/[^.!?]+[.!?]+(\s+|$)|[^.!?]+$/g) || [flattened];
+    chunks = [];
+    let start = 0;
+    for (const boundary of flattened.matchAll(/[.!?]["'’”)\]]*\s+/g)) {
+      const end = boundary.index + boundary[0].length;
+      chunks.push(flattened.slice(start, end));
+      start = end;
+    }
+    chunks.push(flattened.slice(start));
   } else {
     chunks = norm.split(/\n\s*\n+/);
   }

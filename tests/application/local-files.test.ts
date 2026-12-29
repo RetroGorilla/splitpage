@@ -358,6 +358,19 @@ for (const [outcome, said] of Object.entries(OPEN_OUTCOMES)) {
   });
 }
 
+test("opening a damaged Word file reports the damage without replacing the script", async t => {
+  const h = harness();
+  t.after(h.owner.startLocalFiles({ ...h.ports,
+    transitions: { open: () => assert.fail("the damaged document must not be adopted") },
+    imports: { ...h.ports.imports, parseProjectFileState: async () => null,
+      docxToRows: async () => { throw new Error("damaged-zip-entry"); } }
+  }));
+  await h.owner.projectFileSource().open({ kind: "file", file: { ...h.file, name: "Notes.docx" } });
+  assert.deepEqual(h.notices.shown.map(({ message, kind }) => [message, kind]), [
+    ["This Word file appears damaged. Try another copy.", "error"]
+  ]);
+});
+
 for (const name of ["Notes.txt", "Notes.md", "Notes.docx", "Notes.csv"]) test(name + " opened as a new document is timed at the reading speed set for new scripts", async () => {
   const h = harness(), opened: unknown[] = [];
   const row = { id: "r", visualText: "", audioText: "Words", imageRef: null };
