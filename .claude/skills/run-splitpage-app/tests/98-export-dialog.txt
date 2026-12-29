@@ -102,9 +102,11 @@ wait !document.getElementById('export-modal').hidden
 wait __settled()
 jsclick .export-card[data-format="pdf"] input
 wait /^2 beats · \d+:\d\d running time · 0 of 2 filmed · /.test(document.querySelector('#export-preview .pv-meta').textContent)
-expect document.querySelectorAll('#export-preview .pv-rundown .pv-rd').length === 2
+expect !document.querySelector('#export-preview .pv-rundown') && document.querySelectorAll('#export-preview .pv-meta')[1].textContent === 'Filmed 0 · Ready 0 · To do 2 · Grey rows: filmed beats'
 expect Array.prototype.map.call(document.querySelectorAll('#export-preview .pv-sc .pv-gut b'), function(b){return b.textContent;}).join(',') === 'A.1,A.2'
-expect document.querySelector('#export-preview .pv-sc .pv-tc').textContent === '00:00' && !!document.querySelector('#export-preview .pv-sc .pv-lamp-todo')
+expect document.querySelector('#export-preview .pv-sc .pv-tc').textContent === '00:00' && document.querySelector('#export-preview .pv-sc .pv-st').textContent === 'To do'
+# the columns as the printed page has them: Visual and Audio the same width
+expect (function(){ var h = document.querySelectorAll('#export-preview .pv-sh > span'); return Math.abs(h[1].getBoundingClientRect().width - h[2].getBoundingClientRect().width) < 1; })()
 expect Array.prototype.map.call(document.querySelectorAll('#export-preview .pv-mk'), function(m){return m.textContent;}).join(',') === '1'
 # a tag in its category's colour (the typed ones sit past the sketch's cut)
 eval (function(){ var r = window.__splitpageFormats.state().rows[1]; window.__v1 = r.visualText; return window.__writerFlowTest.outsideVisual(r.id, 'On the <span class="tag-anchor" data-tag-cat="prop" data-tag-name="gaffer tape" contenteditable="false">gaffer tape</span>').kind; })()

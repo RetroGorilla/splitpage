@@ -229,19 +229,26 @@ function pvRundown(beats: ReturnType<FileMenuExportPorts["preview"]["beats"]>, l
     }).join("") + '</div>' : '<div class="pv-legend"></div>');
 }
 
-function pvScript(title: string, opts: { app?: boolean; rundown?: boolean; word?: boolean }, doc: ExportDocument) {
+function pvSceneHead(scene: ReturnType<FileMenuExportPorts["preview"]["scenes"]>[number] | undefined) {
+  return scene ? '<div class="pv-section"><span>' + escapeHtml(scene.name) + '</span><span>' + scene.total + '</span></div>' : "";
+}
+
+function pvScript(title: string, opts: { app?: boolean; rundown?: boolean; word?: boolean; pdf?: boolean }, doc: ExportDocument) {
   const beats = beatFacts(doc);
   const nums = doc.commentNumbers;
+  const scenes = opts.pdf ? (ports as FileMenuExportPorts).preview.scenes(doc) : [];
   let html = (opts.app ? "" : pvTitleBlock(title, doc)) + (opts.rundown ? pvRundown(beats, !opts.app, doc) : "");
   if (!(currentDocument() as DocumentView).rows.length) return html + '<p class="pv-para pv-faint">(no beats yet)</p>';
-  html += '<div class="pv-script' + (opts.word ? ' pv-script-word' : '') + '">' +
+  if (opts.pdf) html += '<div class="pv-meta">' + escapeHtml((ports as FileMenuExportPorts).preview.statusLine(doc)) + '</div>';
+  html += '<div class="pv-script' + (opts.word ? ' pv-script-word' : '') + (opts.pdf ? ' pv-script-pdf' : '') + '">' +
     '<div class="pv-sh"><span>Beat</span><span><i class="pv-dot pv-dot-v"></i>Visual</span>' +
     '<span><i class="pv-dot pv-dot-a"></i>Audio</span><span class="pv-read">Read</span></div>' +
     (currentDocument() as DocumentView).rows.slice(0, 6).map(function (r, i) {
       const f = beats[i] as typeof beats[number];
-      return '<div class="pv-sc">' +
+      return pvSceneHead(scenes.find(scene => scene.start === i)) +
+      '<div class="pv-sc' + (opts.pdf && f.status.id === "shot" ? ' pv-shot' : '') + '">' +
         '<div class="pv-gut"><b>' + f.number + '</b> <span class="pv-tc">' + f.start + '</span>' +
-          '<span class="pv-st">' + pvLamp(f.status.id) + escapeHtml(f.status.label) + '</span></div>' +
+          '<span class="pv-st">' + (opts.pdf ? "" : pvLamp(f.status.id)) + escapeHtml(f.status.label) + '</span></div>' +
         '<div>' + (rowImage(r) ? '<span class="pv-img"></span>' : '') + pvRuns(r.visualText, 90, nums) + '</div>' +
         '<div class="pv-aud">' + pvRuns(r.audioText, 150, nums) + '</div>' +
         '<div class="pv-read"><span' + (f.readSet ? ' class="pv-set"' : '') + '>' + f.read + '</span></div>' +
@@ -324,7 +331,7 @@ function previewHtml(action: string | null | undefined) {
     const shotGrid = pvGrid(["Beat", "Shot", "Status", "Flagged", "Location", "Beat start"], shots.slice(0, 14), [11, 33, 15, 13, 16, 12]);
     return action === "export-broll-xlsx" ? pvWorkbook(shotGrid, ["B-roll"]) : shotGrid;
   }
-  if (action === "export-pdf") return pvScript(title, { rundown: true }, doc) + pvFooter(title);
+  if (action === "export-pdf") return pvScript(title, { pdf: true }, doc) + pvFooter(title);
   if (action === "export-docx") return pvScript(title, { word: true }, doc) + pvFooter(title);
   if (action === "export-splitpage") return pvScript(title, { rundown: true }, doc);
   if (action === "export-md") return pvTextLines((ports as FileMenuExportPorts).preview.markdown(doc), 40);

@@ -5,7 +5,8 @@ import { notices as portNotices, menuItems as portMenuItems } from "./ports/effe
 import { exports as portExports } from "./ports/files.ts";
 import { screen as portScreen } from "./ports/screen.ts";
 import { brollSummaryText, exportBrollBeats, exportComments, exportFacts, exportRuns } from "../../adapters/formats/export-kit.ts";
-import { breakdownRows, beatFacts } from "../../adapters/formats/export-projections.ts";
+import { breakdownRows, beatFacts, scriptSceneFacts } from "../../adapters/formats/export-projections.ts";
+import { scriptStatusLine } from "../../adapters/formats/script-print.ts";
 import { exportMetaLine, toMarkdownDoc, toMarkdownTableDoc } from "../../adapters/formats/export-text.ts";
 import { narrationRows } from "../../adapters/formats/docx.ts";
 import { assetPorts, exportAssetsRequest } from "../../adapters/formats/export-assets.ts";
@@ -37,6 +38,8 @@ export function mountFileMenuExportFeature(capture: FileMenuExportPorts["capture
         runs: exportRuns,
         narration: narrationRows,
         meta: (doc) => exportMetaLine(exportFacts(doc)),
+        statusLine: (doc) => scriptStatusLine(exportFacts(doc)),
+        scenes: (doc) => scriptSceneFacts(doc, beatFacts(doc)),
         shotSummary: (doc) => brollSummaryText(exportBrollBeats(doc)),
         commentCount: (doc) => exportComments(doc).length,
         markdown: (doc) => toMarkdownDoc(doc, { beats: 3 }),
