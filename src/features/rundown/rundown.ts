@@ -16,6 +16,9 @@ import type { RundownPorts } from "./ports.ts";
 import { animateRundownClick } from "./click-scroll.ts";
 import { holdDistantRows } from "./resize-rows.ts";
 import { rundownTicks, tenth } from "./ticks.ts";
+import { blockLabel, blockTitle, paintRundownSegments, patchRundownBlock, placeRundownPlayhead, stepRundownKeyFocus, updateRundownFocusInPlace } from "./focus-update.ts";
+import type { RundownBlockEntry } from "./focus-update.ts";
+import { brollTicksHtml, keptBlocks, patchRundownVisual, sameView } from "./focus-update.ts";
 import { prefersReducedMotion } from "../common/glide.ts";
 import { restartAnimation } from "../common/motion.ts";
 
@@ -32,18 +35,7 @@ type RundownBlock = {
   showNumber: boolean;
   showLength: boolean;
 };
-type BlockView = {
-  readonly id: string;
-  readonly status: string;
-  readonly statusLabel: string;
-  readonly number: string;
-  readonly short: string;
-  readonly length: string;
-  readonly snippet: string;
-  readonly brolls: number;
-  readonly current: boolean;
-  readonly tabStop: boolean;
-};
+type BlockView = RundownBlockEntry;
 type TimeMap = (seconds: number) => number;
 type RestLayout = {
   pxPerSecond: number;
@@ -72,6 +64,7 @@ type StripBase = {
   keep: string[];
   shot: boolean[];
   current: number;
+  tabStop: number;
 };
 type LengthAt = { left: number | null; width: number; fit: number; pinned?: boolean };
 type LensState = {
@@ -325,8 +318,11 @@ function gapX(knots: readonly number[], g: number): number {
 interface RundownState {
   extraSeconds: number;
   currentRowId: string | null;
+  rowIndex: Map<string, number>;
   lastSegmentsHtml: string;
-  blockViews: readonly BlockView[];
+  segmentEls: HTMLElement[];
+  segmentCurrent: number;
+  blockViews: BlockView[];
   lastRulerHtml: string;
   lastRulerShape: string;
   lastScenesHtml: string;
@@ -348,7 +344,10 @@ function freshState(): RundownState {
   return {
     extraSeconds: 0,
     currentRowId: null,
+    rowIndex: new Map(),
     lastSegmentsHtml: "",
+    segmentEls: [],
+    segmentCurrent: -1,
     blockViews: [],
     lastRulerHtml: "",
     lastRulerShape: "",
@@ -358,7 +357,7 @@ function freshState(): RundownState {
     lastLayout: { pxPerSecond: 0, spanSeconds: 0, totalSeconds: 0, width: 0, x: function () { return 0; } },
     lastKnotsKey: "",
     minimized: false,
-    base: { blocks: [], X: null, n: 0, W: 0, els: [], lefts: [], widths: [], keep: [], shot: [], current: -1 },
+    base: { blocks: [], X: null, n: 0, W: 0, els: [], lefts: [], widths: [], keep: [], shot: [], current: -1, tabStop: -1 },
     snippetOf: null,
     lengthAt: { left: null, width: 0, fit: -1 },
     lens: {
@@ -392,7 +391,6 @@ export function setRundownExtraSeconds(seconds: number | null | undefined): void
   const next = Math.max(0, Number(seconds) || 0);
   if (next === state.extraSeconds) return;
   state.extraSeconds = next;
-  renderRundown();
 }
 
 function rundownX(seconds: number): number {
@@ -434,14 +432,6 @@ function beatSnippet(row: BeatRow): string {
   return state.snippetOf(row.audioText || "") || state.snippetOf(row.visualText || "");
 }
 
-function brollTicksHtml(n: number): string {
-  let out = "";
-  for (let i = 0; i < n; i++) {
-    out += '<span class="rd-broll" style="left:calc(' + tenth((i + 1) / (n + 1) * 100) + '% - 1px)"></span>';
-  }
-  return out;
-}
-
 function blockView(row: BeatRow, b: RundownBlock, current: boolean, tabStop: boolean): BlockView {
   const st = rowStatus(row.status) || ROW_STATUSES[0] as StatusLook;
   const number = ports.document.numbering().beats[row.id];
@@ -449,14 +439,6 @@ function blockView(row: BeatRow, b: RundownBlock, current: boolean, tabStop: boo
     id: row.id, status: st.id, statusLabel: st.label, number: number?.full ?? "", short: number?.short ?? "",
     length: formatDuration(b.seconds), snippet: beatSnippet(row), brolls: brollCountIn(row, ports.text.productionReaders), current, tabStop
   };
-}
-
-function blockLabel(v: BlockView): string {
-  return "Beat " + v.number + ", " + v.length + ", " + v.statusLabel.toLowerCase() + (v.current ? " — current beat" : "");
-}
-
-function blockTitle(v: BlockView): string {
-  return "Beat " + v.number + " · " + v.length + " · " + v.statusLabel;
 }
 
 function blockHtml(v: BlockView, b: RundownBlock): string {
@@ -474,43 +456,17 @@ function blockHtml(v: BlockView, b: RundownBlock): string {
     '</button>';
 }
 
-function sameContent(a: BlockView, b: BlockView): boolean {
-  return a.status === b.status && a.statusLabel === b.statusLabel && a.snippet === b.snippet && a.brolls === b.brolls;
-}
-
-function sameView(a: BlockView, b: BlockView): boolean {
-  return sameContent(a, b) && a.id === b.id && a.number === b.number && a.short === b.short && a.length === b.length &&
-    a.current === b.current && a.tabStop === b.tabStop;
-}
-
-function keptBlocks(was: readonly BlockView[], views: readonly BlockView[]): number[] | null {
-  const at = new Map(was.map((v, i) => [v.id, i]));
-  let last = -1, survivors = 0, reused = 0;
-  const kept: number[] = [];
-  for (const v of views) {
-    const i = at.get(v.id) ?? -1;
-    if (i !== -1) {
-      if (i <= last) return null;
-      last = i;
-      survivors++;
-    }
-    const keep = i !== -1 && sameContent(was[i] as BlockView, v);
-    if (keep) reused++;
-    kept.push(keep ? i : -1);
+export function refreshRundownVisuals(ids: ReadonlySet<string>): void {
+  if (!ports || state.minimized) return;
+  const rows = ports.document.current()?.rows;
+  if (!rows) return;
+  for (const id of ids) {
+    const index = state.rowIndex.get(id);
+    if (index === undefined) continue;
+    const row = rows[index], was = state.blockViews[index], el = state.base.els[index];
+    if (row?.id !== id || was?.id !== id || !el) continue;
+    state.blockViews[index] = patchRundownVisual(el, was, beatSnippet(row), brollCountIn(row, ports.text.productionReaders));
   }
-  return reused * 2 < views.length || survivors * 2 < was.length ? null : kept;
-}
-
-function patchBlock(el: HTMLElement, was: BlockView, v: BlockView): void {
-  if (was.short !== v.short) (el.querySelector(".rd-num") as Element).textContent = v.short;
-  if (was.length !== v.length) (el.querySelector(".rd-len") as Element).textContent = v.length;
-  if (was.current !== v.current) {
-    el.classList.toggle("is-current", v.current);
-    if (v.current) el.setAttribute("aria-current", "true");
-    else el.removeAttribute("aria-current");
-  }
-  if (was.number !== v.number || was.length !== v.length) el.title = blockTitle(v);
-  if (was.number !== v.number || was.length !== v.length || was.current !== v.current) el.setAttribute("aria-label", blockLabel(v));
 }
 
 function placeBlock(i: number, b: RundownBlock): void {
@@ -585,7 +541,7 @@ function updateBlocks(blocksEl: HTMLElement, blocks: readonly RundownBlock[], vi
     const el = state.base.els[i] as HTMLElement, v = views[i] as BlockView, from = kept[i] as number;
     if (from === -1) blocksEl.insertBefore(el, before);
     else {
-      patchBlock(el, state.blockViews[from] as BlockView, v);
+      patchRundownBlock(el, state.blockViews[from] as BlockView, v);
       if (from !== i) el.setAttribute("data-i", String(i));
       const stop = v.tabStop ? "0" : "-1";
       if (el.getAttribute("tabindex") !== stop) el.setAttribute("tabindex", stop);
@@ -610,8 +566,10 @@ function paintBlocks(blocksEl: HTMLElement, lay: RestLayout, views: readonly Blo
       blocksEl.innerHTML = views.map((v, i) => blockHtml(v, blocks[i] as RundownBlock)).join("");
       holdBlocks(Array.from(blocksEl.children) as HTMLElement[], blocks);
     }
-    state.blockViews = views;
+    state.blockViews = views.slice();
     state.lastSegmentsHtml = "";
+    state.segmentEls = [];
+    state.segmentCurrent = -1;
     paintScope();
     if (hadFocus && !blocksEl.contains(document.activeElement)) {
       blocksEl.querySelector<HTMLElement>('.rd-block[data-row="' + cssAttr(hadFocus) + '"]')?.focus({ preventScroll: true });
@@ -620,14 +578,12 @@ function paintBlocks(blocksEl: HTMLElement, lay: RestLayout, views: readonly Blo
   if (moved && (changed || !stretchBlocks(lay))) blocks.forEach(function (b, i) { placeBlock(i, b); });
 }
 
-function paintSegments(blocksEl: HTMLElement, rows: readonly BeatRow[], blocks: readonly RundownBlock[], current: string | null): void {
-  const html = blocks.map((b, i) => segmentHtml(rows[i] as BeatRow, b, (rows[i] as BeatRow).id === current)).join("");
-  if (html === state.lastSegmentsHtml) return;
-  blocksEl.innerHTML = html;
-  state.lastSegmentsHtml = html;
-  paintScope();
-  state.blockViews = [];
-  holdBlocks([], blocks);
+function paintSegments(blocksEl: HTMLElement, rows: readonly BeatRow[], blocks: readonly RundownBlock[], currentAt: number): void {
+  paintRundownSegments(blocksEl, rows, blocks, currentAt, state, () => {
+    paintScope();
+    state.blockViews = [];
+    holdBlocks([], blocks);
+  });
 }
 
 function placeLength(strip: HTMLElement, total: number, trackWidth: number): number {
@@ -663,12 +619,6 @@ function overLength(x: number): boolean {
   return state.lengthAt.left !== null && x >= state.lengthAt.left - 2 && x <= state.lengthAt.left + state.lengthAt.width + 2;
 }
 
-function segmentHtml(row: BeatRow, b: RundownBlock, isCurrent: boolean): string {
-  const st = rowStatus(row.status) || ROW_STATUSES[0] as StatusLook;
-  return '<span class="rd-seg is-' + escapeHtml(st.id) + (isCurrent ? ' is-current' : '') +
-    '" style="left:' + b.left + 'px;width:' + b.width + 'px"></span>';
-}
-
 export function renderRundown(): void {
   const strip = document.getElementById("rundown");
   if (!strip || !ports) return;
@@ -678,7 +628,6 @@ export function renderRundown(): void {
   const track = strip.querySelector<HTMLElement>(".rundown-track");
   const blocksEl = strip.querySelector<HTMLElement>(".rundown-blocks");
   const rulerEl = strip.querySelector(".rundown-ruler");
-  const playhead = strip.querySelector<HTMLElement>(".rundown-playhead");
   if (!track || !blocksEl || !rulerEl) return;
   const trackWidth = track.clientWidth;
   if (!trackWidth) return;
@@ -729,10 +678,16 @@ export function renderRundown(): void {
     }
   }
 
-  const current = state.currentRowId && rows.some(function (r) { return r.id === state.currentRowId; }) ? state.currentRowId : null;
+  const rowIndex = new Map<string, number>();
+  for (let j = 0; j < rows.length; j++) rowIndex.set((rows[j] as BeatRow).id, j);
+  state.rowIndex = rowIndex;
+  const at = state.currentRowId ? (rowIndex.get(state.currentRowId) ?? -1) : -1;
+  const current = at !== -1 ? state.currentRowId : null;
   const keyed = blocksEl.contains(document.activeElement) ? blocksEl.querySelector('.rd-block[tabindex="0"]')?.getAttribute("data-row") : null;
-  const tabRow = (keyed && rows.some(function (r) { return r.id === keyed; }) ? keyed : null) || current || (rows[0] as BeatRow).id;
-  if (state.minimized) paintSegments(blocksEl, rows, blocks, current);
+  const keyedAt = keyed ? (rowIndex.get(keyed) ?? -1) : -1;
+  const tabAt = keyedAt !== -1 ? keyedAt : (at !== -1 ? at : 0);
+  const tabRow = (rows[tabAt] as BeatRow).id;
+  if (state.minimized) paintSegments(blocksEl, rows, blocks, at);
   else paintBlocks(blocksEl, lay, rows.map((row, i) => blockView(row, blocks[i] as RundownBlock, row.id === current, row.id === tabRow)));
 
   if (!state.minimized) {
@@ -758,9 +713,6 @@ export function renderRundown(): void {
     }
   }
 
-  let at = -1;
-  for (let j = 0; j < rows.length; j++) if ((rows[j] as BeatRow).id === current) at = j;
-
   const countChanged = rows.length !== state.base.n;
   const widthChanged = width !== state.base.W;
   state.base.blocks = blocks;
@@ -768,12 +720,10 @@ export function renderRundown(): void {
   state.base.W = width;
   state.base.X = lay.knots;
   state.base.current = at;
+  state.base.tabStop = state.minimized ? -1 : tabAt;
   state.base.shot = rows.map(function (r) { const st = rowStatus(r.status); return !!st && st.id === "shot"; });
 
-  if (playhead) {
-    playhead.hidden = at === -1;
-    if (at !== -1) playhead.style.left = tenth((blocks[at] as RundownBlock).left - 1) + "px";
-  }
+  placeRundownPlayhead(strip, state, at);
 
   if (state.minimized) lensReset();
   else if (state.lens.Z) lensRepainted(countChanged, widthChanged);
@@ -1264,7 +1214,14 @@ function noteCurrentRow(el: Element | null): void {
   const id = rowEl ? rowEl.getAttribute("data-id") : null;
   if (!id || id === state.currentRowId) return;
   state.currentRowId = id;
-  renderRundown();
+  const strip = stripEl();
+  if (!strip || !ports) return;
+  const rows = ports.document.current()?.rows ?? [];
+  if (!rows.length) {
+    if (!strip.hidden) renderRundown();
+    return;
+  }
+  if (!updateRundownFocusInPlace(strip, rows, state)) renderRundown();
 }
 
 function ensureToggle(strip: HTMLElement): HTMLButtonElement {
@@ -1347,11 +1304,7 @@ export function startRundown(given: RundownPorts): RundownOwner {
     else if (e.key === "End") { const all = (b.parentNode as ParentNode).querySelectorAll<HTMLElement>(".rd-block"); next = all[all.length - 1]; }
     else return;
     e.preventDefault();
-    if (next && next.classList.contains("rd-block")) {
-      b.tabIndex = -1;
-      next.tabIndex = 0;
-      next.focus();
-    }
+    if (next && next.classList.contains("rd-block")) stepRundownKeyFocus(b, next, state);
   });
 
   const track = strip.querySelector(".rundown-track");
