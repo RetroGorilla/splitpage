@@ -1,9 +1,9 @@
 import type { DocumentView } from "../../application/session/document-session.ts";
 import type { BeatNumber } from "../../core/document/numbering.ts";
-import { ensureCaretSpots } from "../common/dom.ts";
+import { cssAttr, ensureCaretSpots } from "../common/dom.ts";
 import { replaceKeepingLinkBox } from "../common/link-popover.ts";
 import { holdPartFocus, keepMenuOpen } from "./part-focus.ts";
-import { beatGutterNumber, planBeatLabels, rowGutterHtml, type GutterParts } from "./row-gutter.ts";
+import { beatGutterNumber, planBeatLabels, replaceRowMeta, rowGutterHtml, type GutterParts } from "./row-gutter.ts";
 
 declare const SPLITPAGE_TEST_HOOKS: boolean | undefined;
 
@@ -112,6 +112,11 @@ export function createRowPatcher(input: RowPatchParts) {
     patch.parts.forEach(function (part) {
       const returnFocus = holdPartFocus(part.el);
       if (patch.peer) keepMenuOpen(part.el, part.fresh);
+      if (part.key === "gutter") {
+        const start = childWithClass(childWithClass(part.el, "row-head"), "row-start")?.textContent;
+        const freshStart = childWithClass(childWithClass(part.fresh, "row-head"), "row-start");
+        if (start && freshStart) freshStart.textContent = start;
+      }
       replaceKeepingLinkBox(part.el, part.fresh);
       if (part.key === "visualText" || part.key === "audioText") {
         input.cellPainted();
@@ -148,4 +153,23 @@ export function createRowPatcher(input: RowPatchParts) {
   }
 
   return { planRowPatch, commitRowPatch, planUnchangedBeat };
+}
+
+export function patchRowStamps(
+  rowsEl: Element | null,
+  doc: DocumentView | null,
+  ids: readonly (string | null)[],
+  gutterOf: (row: Row) => GutterParts
+): void {
+  if (!doc || !rowsEl) return;
+  ids.forEach(function (id) {
+    const row = doc.rows.find(held => held.id === id);
+    const rowEl: SignedRow | null = rowsEl.querySelector(':scope > .row[data-id="' + cssAttr(id) + '"]');
+    const sig = rowEl?.[ROW_SIG];
+    if (!row || !rowEl || !sig) return;
+    const { meta, colour, stampExpires } = gutterOf(row);
+    if (sig.gutter.meta === meta) return;
+    replaceRowMeta(childWithClass(rowEl, "gutter"), meta);
+    rowEl[ROW_SIG] = { ...sig, gutter: { ...sig.gutter, meta, colour, stampExpires } };
+  });
 }
