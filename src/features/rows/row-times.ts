@@ -1,4 +1,5 @@
 import type { DocumentView } from "../../application/session/document-session.ts";
+import type { ChangeSet } from "../../application/session/change-set.ts";
 import type { ProductionReaders } from "../../core/production/ports.ts";
 import { hasSetLength, type LengthHolder } from "../../core/document/timing.ts";
 import { sceneGroups } from "../../core/document/scenes.ts";
@@ -36,6 +37,30 @@ export function paintTimes(rowsEl: Element, doc: DocumentView, readers: Producti
       if (total !== undefined) setTextIfChanged(el, total);
     });
   }
+}
+
+export function cellsAffectTiming(cells: ChangeSet["cells"]): boolean {
+  return cells.some(function (cell) { return cell.field === "lengthSeconds" || cell.field === "audioText"; });
+}
+
+export function createRowTimes(read: () => { readonly doc: DocumentView | null; readonly readers: ProductionReaders; readonly hidden: boolean }) {
+  let stale = false;
+  function paintNow(): void {
+    const rowsEl = document.getElementById("rows");
+    const { doc, readers } = read();
+    if (!rowsEl || !doc) return;
+    stale = false;
+    paintTimes(rowsEl, doc, readers, document);
+  }
+  return {
+    paintNow,
+    paintIfVisible(): void {
+      if (read().hidden) { stale = true; return; }
+      paintNow();
+    },
+    isStale: () => stale,
+    reset: () => { stale = false; }
+  };
 }
 
 function paintReadTime(btn: HTMLElement | null, row: Row, secs: number, doc: DocumentView, readers: ProductionReaders): void {
