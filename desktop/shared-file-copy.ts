@@ -22,7 +22,7 @@ function scriptKey(record: SharedFileRecord): string {
 }
 
 function createSharedFileCopies(store: Store, files: Registry, occupied: (absPath: string) => Promise<boolean>,
-  fileKeys: Pick<FileKeys, "known" | "read"> = createFileKeys()) {
+  fileKeys: Pick<FileKeys, "known" | "read" | "readWithoutLimit"> = createFileKeys()) {
   const busyKeys = new Map<string, readonly string[]>();
   const busyScripts = new Map<string, Promise<void>>();
   const conflicts = new Map<string, string | null>();
@@ -69,7 +69,7 @@ function createSharedFileCopies(store: Store, files: Registry, occupied: (absPat
   }
 
   async function sameIdentity(absPath: string, keys: readonly string[]): Promise<boolean> {
-    const latest = await fileKeys.read(absPath);
+    const latest = await fileKeys.readWithoutLimit(absPath);
     return latest.length === keys.length && latest.every(key => keys.includes(key));
   }
 
@@ -115,7 +115,9 @@ function createSharedFileCopies(store: Store, files: Registry, occupied: (absPat
       const absPath = newFile ? await pick() : record.absPath;
       if (!absPath || !path.isAbsolute(absPath)) return unavailable;
       // why: another name can lead to the original, which a new copy or an export must never replace
-      const [keys] = await Promise.all([fileKeys.read(absPath), newFile && readIdentities()]);
+      const keys = await (newFile ? fileKeys.readWithoutLimit(absPath) : fileKeys.read(absPath));
+      // why: a drive this path has just woken now gives the original's real name in time too
+      if (newFile) await readIdentities();
       if (newFile && keysReserved(keys)) return unavailable;
       busyKeys.set(name, keys);
       const taken = await occupied(absPath);

@@ -11,6 +11,7 @@ const require = createRequire(import.meta.url);
 const { createSharedFileCopies } = require("../shared-file-copy.ts");
 const { createDesktopStateStore } = require("../desktop-state.ts");
 const { createFileKeys, createFileRegistry, fileFingerprint, pathKey } = require("../file-service.ts");
+const { createTabRegistry } = require("../tab-registry.ts");
 const identity = { deployment: "test-deployment", script: "test-script" };
 const key = identity.deployment + "/" + identity.script;
 const docId = "d" + "a".repeat(32);
@@ -247,6 +248,139 @@ test("two scripts cannot write one new file at once through two folder names", a
   assert.deepEqual(await readFile(target), body);
   assert.equal(service.reserved(through), false);
 });
+
+function slowDrive(t, folder) {
+  const realpath = fsp.realpath;
+  const drive = { asleep: false, staysAsleep: false, lateAnswers: 0 };
+  const turn = () => new Promise(resolve => setImmediate(resolve));
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.after(() => { fsp.realpath = realpath; });
+  fsp.realpath = async given => {
+    if (!drive.asleep || !pathKey(given).startsWith(pathKey(folder))) return realpath(given);
+    await turn();
+    t.mock.timers.tick(1000);
+    await turn();
+    drive.lateAnswers++;
+    drive.asleep = drive.staysAsleep;
+    return realpath(given);
+  };
+  return drive;
+}
+
+const unavailable = { kind: "file-copy-problem", problem: "unavailable" };
+
+for (const mode of ["new", "export"]) for (const staysAsleep of [false, true]) {
+  const slow = staysAsleep ? "always gives the real name late" : "gives the real name late the first time";
+
+  test(`${mode} writes a good file on a drive that ${slow}`, async t => {
+    const h = await setup(t);
+    const share = join(h.root, "share"), mapped = join(h.root, "mapped");
+    await mkdir(share);
+    symlinkSync(share, mapped, "junction");
+    const drive = Object.assign(slowDrive(t, mapped), { asleep: true, staysAsleep });
+    const body = h.body("Current script", anotherId), picked = join(mapped, "Copy.splitpage");
+    assert.equal((await h.reopen().write(key, body, 0, mode, anotherId, async () => picked)).kind, "file-copy-written");
+    assert.ok(drive.lateAnswers > 0);
+    assert.deepEqual(await readFile(join(share, "Copy.splitpage")), body);
+  });
+
+  for (const sameBytes of [false, true]) {
+    test(`${mode} refuses the original${sameBytes ? " with the same bytes" : ""} on a drive that ${slow}`, async t => {
+      const h = await setup(t);
+      const mapped = join(h.root, "mapped");
+      symlinkSync(h.root, mapped, "junction");
+      const copy = h.body("Current script", anotherId), external = sameBytes ? copy : h.body("External edit");
+      await writeFile(h.absPath, external);
+      const drive = Object.assign(slowDrive(t, mapped), { asleep: true, staysAsleep });
+      assert.deepEqual(await h.reopen().write(key, copy, 0, mode, anotherId, async () => join(mapped, "Pilot.splitpage")), unavailable);
+      assert.ok(drive.lateAnswers > 0);
+      assert.deepEqual(await readFile(h.absPath), external);
+      assert.deepEqual(h.store.read().sharedFileCopies, [h.record]);
+    });
+  }
+
+  test(`${mode} refuses a file open in a tab on a drive that ${slow}`, async t => {
+    const h = await setup(t);
+    const mapped = join(h.root, "mapped"), open = join(h.root, "Open.splitpage"), theirs = h.body("Open in a tab");
+    symlinkSync(h.root, mapped, "junction");
+    await writeFile(open, theirs);
+    const fileKeys = createFileKeys();
+    const registry = createTabRegistry({ pathKey, fileKeys, sharedScriptKey: () => "" });
+    const tab = { id: registry.mintUniqueTabId(), source: { kind: "file", absPath: open } };
+    registry.tabs.set(tab.id, tab);
+    registry.indexTabSource(tab);
+    const drive = Object.assign(slowDrive(t, mapped), { asleep: true, staysAsleep });
+    const service = createSharedFileCopies(h.store, h.files, async chosen => !!registry.tabOnFile(chosen), fileKeys);
+    const picked = join(mapped, "Open.splitpage");
+    assert.deepEqual(await service.write(key, h.body("Current script", anotherId), 0, mode, anotherId, async () => picked), unavailable);
+    assert.ok(drive.lateAnswers > 0);
+    assert.deepEqual(await readFile(open), theirs);
+  });
+
+  test(`${mode} refuses a file another script is writing on a drive that ${slow}`, async t => {
+    const h = await setup(t);
+    const mapped = join(h.root, "mapped"), target = join(h.root, "New copy.splitpage");
+    symlinkSync(h.root, mapped, "junction");
+    const second = { ...h.record, script: "second-script", absPath: join(h.root, "Second.splitpage"), docId: "d" + "c".repeat(32) };
+    assert.ok(await h.store.write(state => { state.sharedFileCopies = [h.record, second]; }));
+    const drive = Object.assign(slowDrive(t, mapped), { asleep: true, staysAsleep });
+    const asked = Promise.withResolvers(), proceed = Promise.withResolvers();
+    let checks = 0;
+    const service = createSharedFileCopies(h.store, h.files, async () => {
+      if (checks++ === 0) { asked.resolve(); await proceed.promise; }
+      return false;
+    });
+    const body = h.body("First", anotherId);
+    const first = service.write(key, body, 0, "export", anotherId, async () => target);
+    await asked.promise;
+    const other = await service.write(identity.deployment + "/second-script", h.body("Second", anotherId), 0, mode, anotherId,
+      async () => join(mapped, "New copy.splitpage"));
+    proceed.resolve();
+    assert.equal((await first).kind, "file-copy-written");
+    assert.deepEqual(other, unavailable);
+    assert.ok(drive.lateAnswers > 0);
+    assert.deepEqual(await readFile(target), body);
+  });
+}
+
+for (const mode of ["new", "export"]) for (const lateRead of ["first", "last", "every"]) for (const sameBytes of [false, true]) {
+  test(`${mode} stops when a folder link is pointed at the original${sameBytes ? " with the same bytes" : ""} and ${lateRead === "every" ? "every read" : `the ${lateRead} read`} of its real name is late`, async t => {
+    const h = await setup(t);
+    const elsewhere = join(h.root, "elsewhere"), linked = join(h.root, "linked");
+    await mkdir(elsewhere);
+    symlinkSync(elsewhere, linked, "junction");
+    const copy = h.body("Current script", anotherId), external = sameBytes ? copy : h.body("External edit");
+    await writeFile(h.absPath, external);
+    const drive = Object.assign(slowDrive(t, linked), { asleep: lateRead !== "last", staysAsleep: lateRead === "every" });
+    const service = createSharedFileCopies(h.store, h.files, async () => {
+      unlinkSync(linked);
+      symlinkSync(h.root, linked, "junction");
+      if (lateRead === "last") drive.asleep = true;
+      return false;
+    });
+    assert.deepEqual(await service.write(key, copy, 0, mode, anotherId, async () => join(linked, "Pilot.splitpage")), unavailable);
+    assert.ok(drive.lateAnswers > 0);
+    assert.deepEqual(await readFile(h.absPath), external);
+    assert.deepEqual(h.store.read().sharedFileCopies, [h.record]);
+    assert.deepEqual(await readdir(elsewhere), []);
+    assert.deepEqual((await readdir(h.root)).filter(name => name.includes(".tmp-")), []);
+  });
+}
+
+for (const mode of ["new", "export"]) {
+  test(`${mode} refuses the original when the original's own real name was late`, async t => {
+    const h = await setup(t);
+    const mapped = join(h.root, "mapped"), external = h.body("External edit");
+    symlinkSync(h.root, mapped, "junction");
+    await writeFile(h.absPath, external);
+    const record = { ...h.record, absPath: join(mapped, "Pilot.splitpage") };
+    assert.ok(await h.store.write(state => { state.sharedFileCopies = [record]; }));
+    const drive = Object.assign(slowDrive(t, h.root), { asleep: true });
+    assert.deepEqual(await h.reopen().write(key, h.body("Current script", anotherId), 0, mode, anotherId, async () => h.absPath), unavailable);
+    assert.ok(drive.lateAnswers > 0);
+    assert.deepEqual(await readFile(h.absPath), external);
+  });
+}
 
 test("an erased replica cannot keep its source reserved after a desktop state write fails", async t => {
   const h = await setup(t);
