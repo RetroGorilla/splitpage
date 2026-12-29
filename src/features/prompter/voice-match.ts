@@ -23,7 +23,7 @@ function wordsNeeded(distance: number, inFlow: boolean): number {
   return inFlow ? VOICE_FAR_MATCH_IN_FLOW : VOICE_FAR_MATCH;
 }
 
-function matchedWords(recent: readonly string[], script: readonly string[], end: number): number {
+export function matchedWords(recent: readonly string[], script: readonly string[], end: number): number {
   const n = recent.length;
   let score = 0;
   for (let k = 1; k <= n && end - k + 1 >= 0; k++) {
