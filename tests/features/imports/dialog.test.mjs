@@ -9,7 +9,7 @@ import { parseImportRows, detectTwoColumnFormat } from "../../../src/adapters/fo
 import { createEditorSelection } from "../../../src/application/editing/selection.ts";
 import { heldTimers } from "../view-harness.ts";
 
-function harness(storageDisabled = false) {
+function harness(storageDisabled = false, docx) {
   const realm = new JSDOM(readFileSync(new URL("../../../src/page.html", import.meta.url), "utf8"), { url: "https://splitpage.test/" }).window;
   if (storageDisabled) Object.defineProperty(realm, "localStorage", { get() { throw new Error("storage disabled"); } });
   const calls = [];
@@ -51,6 +51,7 @@ function harness(storageDisabled = false) {
     mode: { touched: () => false, reset: () => {} },
     selection: createEditorSelection({ epoch: () => 0, order: () => [], keys: () => [] })
   };
+  if (docx) ports.formats.docx = docx;
   const controls = mountImportDialog(ports, realm);
   const el = (id) => realm.document.getElementById(id);
   const listeners = () => mountImports({
@@ -196,6 +197,18 @@ test("every way out of the Google Docs dialog gives the keyboard back to what op
       assert.equal(h.realm.document.activeElement, opener);
     }
   } finally { events.dispose(); h.controls.dispose(); h.realm.close(); }
+});
+
+test("a damaged Word file leaves the user's pasted text available", async () => {
+  const h = harness(false, async () => { throw new Error("damaged-zip-entry"); });
+  try {
+    h.controls.openImportModal();
+    h.el("import-textarea").value = "Keep this draft";
+    await h.controls.importDocumentSource().open({ file: { name: "damaged.docx" } });
+    assert.deepEqual(h.calls, ["This Word file appears damaged. Try another copy."]);
+    assert.equal(h.el("import-textarea").value, "Keep this draft");
+    assert.equal(h.el("import-modal").hidden, false);
+  } finally { h.controls.dispose(); h.realm.close(); }
 });
 
 test("unavailable scan-preference storage does not prevent mounting or importing", () => {

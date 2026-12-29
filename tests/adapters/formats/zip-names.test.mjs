@@ -1,9 +1,35 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { TextDecoder, TextEncoder } from "node:util";
+import { crc32, deflateRawSync } from "node:zlib";
 import { zipRead, zipWrite } from "../../../src/adapters/formats/zip.ts";
 
 const UTF8_NAME_FLAG = 0x0800;
+
+for (const method of [0, 8]) {
+  test("zipRead checks the expanded length and checksum for method " + method, async () => {
+    const data = new TextEncoder().encode("A long story. ".repeat(12));
+    const zip = zipWrite([{ name: "story", data: method === 8 ? deflateRawSync(data) : data }]);
+    const view = new DataView(zip.buffer);
+    const central = view.getUint32(zip.length - 6, true);
+    for (const offset of [8, central + 10]) {
+      view.setUint16(offset, method, true);
+      view.setUint32(offset + 6, crc32(data), true);
+      view.setUint32(offset + 14, data.length, true);
+    }
+    const read = async () => (await zipRead(zip.buffer)).get("story");
+    assert.deepEqual(await read(), data);
+    for (const field of [central + 16, central + 24]) {
+      zip[field] ^= 1;
+      await assert.rejects(read(), /damaged-zip-entry/);
+      zip[field] ^= 1;
+    }
+    if (method === 8) {
+      zip[30 + "story".length] |= 6;
+      await assert.rejects(read(), /damaged-zip-entry/);
+    }
+  });
+}
 
 function headers(zip) {
   const dv = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);

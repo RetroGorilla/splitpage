@@ -17,6 +17,7 @@ import { normalizeDocId } from "../../../shared/doc-id-policy.ts";
 import { HISTORY_OLDER_KEY, historyOlderExpired, sanitizeHistoryMeta } from "../../../shared/history-policy.ts";
 import { createHistoryStore, createMemoryHistoryBackend, projectHistoryBucket, type SharedHistoryIndex } from "../../../shared/history-store.ts";
 import { createIdbHistoryBackend, hashText as historyHashText } from "./03c-history-idb.ts";
+import { historyDesktopExportSource, historyStoreExportSource } from "./history-export-source.ts";
 
 export interface HistoryBackendProbe {
   readonly capacity: () => number | null;
@@ -146,9 +147,7 @@ function historyStoreAdapter(store: HistoryStore): HistoryBackendAdapter & { sto
       });
     },
     evict: function (cap) { return store.evict(cap); },
-    rawDocIds: function () {
-      return store.listDocs().then(function (docs) { return docs.map(function (d) { return d.docId; }); });
-    },
+    exportSource: function () { return historyStoreExportSource(store, historyNow); },
     rawDoc: function (bucket) {
       return store.rawIndex().then(function (index) { return historyRecordOf(index, bucket); });
     },
@@ -355,17 +354,9 @@ const desktopHistoryBackend: HistoryBackendAdapter = {
 
   evict: function () { return Promise.resolve({ evicted: 0, overCap: false, totalBefore: 0, totalAfter: 0 }); },
 
-  rawDocIds: function () {
-    return historyDesktopCall(function () {
-      return desktopPort().historyListDocs();
-    }, null, null, true).then(function (r) {
-      if (!Array.isArray(r)) return null;
-      const ids: string[] = [];
-      r.forEach(function (d) {
-        const id = normalizeDocId(d && d.docId);
-        if (id) ids.push(id);
-      });
-      return ids;
+  exportSource: function () {
+    return historyDesktopExportSource(desktopHistoryBackend, function () {
+      return historyDesktopCall(function () { return desktopPort().historyListDocs(); }, null, null, true);
     });
   },
 
