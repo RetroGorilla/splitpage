@@ -74,6 +74,14 @@ test("Find shares literal matching, stops at tags and atoms, and never matches a
   assert.deepEqual(words(out).slice(0, 2), ["New", " word"]);
 });
 
+test("replacing across a paragraph or scene break leaves the text after it in its own beat", () => {
+  const range = { anchor: beatPos("a", 4), head: beatPos("b", 3) };
+  const paragraph = doc([row("a", "The red"), row("b", "foxes", { paragraphStart: true })]);
+  const scene = doc([row("a", "The red"), row("b", "foxes")], [{ id: "s", name: "Scene", firstSceneId: "b" }]);
+  for (const original of [paragraph, scene]) assert.deepEqual(words(edit(replaceMatch(original, range, "box", ports()))), ["The box", "es"]);
+  assert.deepEqual(words(edit(replaceMatch(doc([row("a", "The red"), row("b", "foxes")]), range, "box", ports()))), ["The boxes", ""]);
+});
+
 test("formatting makes one decision across beats, keeping the direction and comments", () => {
   const original = doc([row("a", "<strong>Alpha</strong>"), row("b", '<span class="cmt-anchor" data-cmt="c">Bravo</span>')]);
   const range = { anchor: beatPos("b", 5), head: beatPos("a", 0) };

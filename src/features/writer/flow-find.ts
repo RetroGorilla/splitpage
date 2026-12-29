@@ -1,4 +1,5 @@
-import { beatPos, comparePos, findInFlow, isCollapsed, logicalText, orderedRange } from "../../core/flow/flow.ts";
+import { beatPos, findInFlow, isCollapsed, logicalText, orderedRange } from "../../core/flow/flow.ts";
+import { flowComparator } from "../../core/flow/order.ts";
 import type { FlowDoc, FlowPorts, FlowPos, FlowRange } from "../../core/flow/flow.ts";
 import { countInTags, findInCell } from "../../core/text/search.ts";
 import { sliceCell } from "../../core/text/edits.ts";
@@ -9,9 +10,10 @@ function flowMatchStart(match: WriterSearchMatch): FlowPos {
 }
 
 export function firstMatchFrom(doc: FlowDoc, matches: readonly WriterSearchMatch[], range: FlowRange | null): number {
-  if (!range) return 0;
+  if (!range || matches.length < 2) return 0;
   const from = orderedRange(doc, range).from;
-  const index = matches.findIndex(match => comparePos(doc, flowMatchStart(match), from) >= 0);
+  const compare = flowComparator(doc);
+  const index = matches.findIndex(match => compare(flowMatchStart(match), from) >= 0);
   return index < 0 ? 0 : index;
 }
 
@@ -36,7 +38,10 @@ export function searchFlow(doc: FlowDoc, needle: string, matchCase: boolean, vis
     inTags += countInTags(cell, needle, matchCase);
     for (const hit of findInCell(cell, needle, matchCase)) matches.push({ kind: "visual", rowId: row.id, ...hit });
   }
-  matches.sort((a, b) => comparePos(doc, flowMatchStart(a), flowMatchStart(b)) ||
-    (a.kind === "visual" && b.kind === "visual" ? a.from - b.from : a.kind === "visual" ? -1 : b.kind === "visual" ? 1 : 0));
+  if (visuals) {
+    const compare = flowComparator(doc);
+    matches.sort((a, b) => compare(flowMatchStart(a), flowMatchStart(b)) ||
+      (a.kind === "visual" && b.kind === "visual" ? a.from - b.from : a.kind === "visual" ? -1 : b.kind === "visual" ? 1 : 0));
+  }
   return { matches, inTags };
 }
