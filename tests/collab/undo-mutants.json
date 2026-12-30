@@ -118,37 +118,19 @@
       ]
     },
     {
-      "label": "undoing a comment drops a co-writer's reply",
-      "file": "src/adapters/collab/native/shot-undo.ts",
-      "find": "return written || namedByAnother(roots.replies, [\"commentId\"], id, byAnother);",
-      "replace": "return written;",
-      "tests": [
-        "tests/adapters/collab/native/edited-record-undo.test.ts"
-      ]
-    },
-    {
       "label": "undoing a title or thumbnail breaks a co-writer's pair",
       "file": "src/adapters/collab/native/shot-undo.ts",
-      "find": "return written || namedByAnother(roots.packaging, [\"thumb\", \"title\"], id?.slice(id.indexOf(\":\") + 1) ?? null, byAnother);",
-      "replace": "return written;",
+      "find": "(written || namedByAnother(roots.packaging, kind, name, byAnother))",
+      "replace": "written",
       "tests": [
         "tests/adapters/collab/native/edited-record-undo.test.ts"
       ]
     },
     {
-      "label": "a comment that stays loses its mark on the words",
+      "label": "a pair marked ready outlives the title in it",
       "file": "src/adapters/collab/native/shot-undo.ts",
-      "find": "if (item.content instanceof Y.ContentFormat) return item.content.key.startsWith(\"c:\") ? comments._map.get(item.content.key.slice(2)) ?? null : null;",
-      "replace": "",
-      "tests": [
-        "tests/adapters/collab/native/edited-record-undo.test.ts"
-      ]
-    },
-    {
-      "label": "undoing a picture drops a co-writer's name for it",
-      "file": "src/adapters/collab/native/shot-undo.ts",
-      "find": "if (item.parent === fields) return fields?._map.get(pictureOf(item.parentSub) + \"/owner\") ?? null;",
-      "replace": "",
+      "find": "/^(thumb|title):(.*)$/s",
+      "replace": "/^(thumb|title|pair):(.*)$/s",
       "tests": [
         "tests/adapters/collab/native/edited-record-undo.test.ts"
       ]

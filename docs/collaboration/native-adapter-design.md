@@ -1477,10 +1477,10 @@ the tracked origin (section 2).
   unjoin takes effect (E14).
 - After two different writes at once to one field, the winner's undo leaves it empty: rank, status, join (E15) and beat extra fields.
 - Undoing a creation removes everything written into it, seen or unseen (E11, E14); see section 10 for a row cut
-  and restored meanwhile. A person, a packaging title, thumbnail or pair, a comment and a picture stay instead when the
-  undoer has received a change someone else made to them (Owner, 2026-12-30). So does a comment someone else replied to,
-  with its mark on the words, and a title or thumbnail someone else put in a pair. A scene heading and a beat still go,
-  and Redo brings them back with the other person's name or status. [Tests](../../tests/adapters/collab/native/edited-record-undo.test.ts).
+  and restored meanwhile. A person, a packaging title and a packaging thumbnail stay instead when the undoer has
+  received a change someone else made to them, or a pair someone else put the title or thumbnail in (Owner, 2026-12-30).
+  A pair, a comment, a picture, a scene heading and a beat still go: a pair or comment that stayed would outlive the
+  title, thumbnail or beat that the next Undo takes away. [Tests](../../tests/adapters/collab/native/edited-record-undo.test.ts).
   B-roll shots follow the same rule (Owner, 2026-12-29): when the undoer has received a detail
   someone else put on the shot, the shot stays with all its details, and Redo links the line to it again. A detail
   the undoer changed and brought back with Undo still counts as the other person's; one its writer took back does

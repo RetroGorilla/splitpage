@@ -3,10 +3,8 @@ import { after, test } from "node:test";
 import { dom } from "../../../../src/test/_dom.mjs";
 import { documentToFormat4 } from "../../../../src/adapters/collab/format4/convert.ts";
 import type { NativePackagingChange } from "../../../../src/adapters/collab/native/packaging.ts";
-import { rowSlots } from "../../../../src/core/document/gallery.ts";
 import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
 import { cells } from "./helpers.ts";
-import { AT, commentInput, replyInput } from "./record-harness.ts";
 import { anchor, open, receive } from "./restore-harness.ts";
 import type { RestoreTestSession as Session } from "./restore-harness.ts";
 
@@ -23,8 +21,6 @@ type Act = (s: Session) => { readonly kind: string };
 const pack = (s: Session, change: NativePackagingChange) => s.commands.changePackaging(change);
 const packaging = (s: Session) => s.document().packaging ?? { thumbnails: [], titles: [], pairs: [] };
 const lastId = (list: readonly { readonly id: string }[]) => list.at(-1)?.id ?? "";
-const gallery = (letter: string, imageName: string): Act => s => s.commands.setField({ kind: "gallery", id: "A" }, { imageRef: picture(letter), imageName });
-const commentId = (s: Session) => lastId(s.document().comments);
 
 interface Kind { readonly create: Act; readonly read: (s: Session) => unknown; readonly edits: Readonly<Record<string, Act>> }
 const KINDS: Readonly<Record<string, Kind>> = {
@@ -48,25 +44,6 @@ const KINDS: Readonly<Record<string, Kind>> = {
       noted: s => pack(s, { kind: "thumbnailNote", id: lastId(packaging(s).thumbnails), note: "mine" }),
       paired: s => pack(s, { kind: "addPair", thumb: lastId(packaging(s).thumbnails), title: "t1" })
     }
-  },
-  pair: {
-    create: s => pack(s, { kind: "addPair", thumb: "k1", title: "t1" }),
-    read: packaging,
-    edits: { "marked ready": s => pack(s, { kind: "pairReady", id: lastId(packaging(s).pairs), on: true }) }
-  },
-  comment: {
-    create: s => s.commands.createComment({ ...commentInput("c1"), quotedText: "lph", range: anchor(s, 1, 4) }),
-    read: s => [s.document().comments, s.readRow("A")?.narration],
-    edits: {
-      "replied to": s => s.commands.createReply(commentId(s), { ...replyInput("r1", "keep me"), author: "Ann" }),
-      resolved: s => s.commands.resolveComment({ comment: commentId(s) }, { by: "Ann", at: AT }),
-      assigned: s => s.commands.setCommentAssignee(commentId(s), "Ann")
-    }
-  },
-  picture: {
-    create: gallery("c", "cup"),
-    read: s => s.document().rows[0],
-    edits: { renamed: gallery("c", "mug") }
   }
 };
 
@@ -167,17 +144,23 @@ test("the rest of a step is still undone when a co-writer renamed the owner it c
   }
 });
 
-test("undoing a new picture in place of an older one brings the older one back beside the one a co-writer renamed", () => {
-  for (const ids of ORDERS) {
-    const { ann, ben, meet, close } = pair(ids);
-    act(ben, gallery("c", "cup"));
-    act(ben, gallery("d", "dish"));
-    meet();
-    act(ann, gallery("d", "bowl"));
-    meet();
-    assert.equal(ben.commands.undo().kind, "written");
-    meet();
-    assert.deepEqual(rowSlots(ann.document().rows[0] ?? {}).map(slot => slot.name).sort(), ["bowl", "cup"]);
-    close();
-  }
-});
+for (const part of ["title", "thumbnail"] as const) {
+  test(`a new pair a co-writer marked ready goes on the first Undo, and the new ${part} in it on the second`, () => {
+    for (const ids of ORDERS) {
+      const { ann, ben, meet, close } = pair(ids), start = copy(packaging(ben));
+      act(ben, s => pack(s, part === "title" ? { kind: "addTitle", text: "Second" } : { kind: "addThumbnail", imageRef: picture("b"), name: "two" }));
+      const made = copy(packaging(ben)), { thumbnails, titles } = packaging(ben);
+      act(ben, s => pack(s, { kind: "addPair", thumb: lastId(thumbnails), title: lastId(titles) }));
+      meet();
+      act(ann, s => pack(s, { kind: "pairReady", id: lastId(packaging(s).pairs), on: true }));
+      meet();
+      const paired = copy(packaging(ann));
+      for (const [direction, expected] of [["undo", made], ["undo", start], ["redo", made], ["redo", paired]] as const) {
+        assert.equal(ben.commands[direction]().kind, "written");
+        meet();
+        assert.deepEqual(copy(packaging(ann)), expected);
+      }
+      close();
+    }
+  });
+}
