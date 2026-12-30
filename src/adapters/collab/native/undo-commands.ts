@@ -1,7 +1,7 @@
 import type * as Y from "yjs";
 import type { UndoHold } from "../../../application/editing/undo-control.ts";
 import { keepRemovedLineWords } from "./removed-lines.ts";
-import { nativeStepKeptRecord, trackNativeChanges } from "./shot-undo.ts";
+import { nativeStepKeptOthers, trackNativeChanges } from "./shot-undo.ts";
 import { observeNativePress, withNativeCommand } from "./script.ts";
 import type { NativeScript, NativeEditingScript } from "./script.ts";
 import { nativeAvailability, resolveNativeUndoSelection, snapshotNativeUndoAnchor } from "./text-commands.ts";
@@ -68,7 +68,7 @@ export function openNativeUndo(script: NativeScript) {
       const step = steps.pop() as NativeUndoItem;
       const item = takeStep(script.doc, manager, direction, step) as NativeUndoItem | null;
       // why: a step left empty because a co-writer's details stay ends the press, so no older edit is undone instead
-      if (item || nativeStepKeptRecord(step)) return item;
+      if (item || nativeStepKeptOthers(step)) return item;
     }
     return null;
   });

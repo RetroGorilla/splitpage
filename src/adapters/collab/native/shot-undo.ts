@@ -1,5 +1,6 @@
 import * as Y from "yjs";
 import { NATIVE_BROLL_LINE_REMOVED, nativeBrollClaims, nativeBrollMembers, nativeBrollUndoFilter } from "./broll-claims.ts";
+import { keepOthersValues } from "./others-values.ts";
 import type { NativeRoots } from "./roots.ts";
 import { nativeTagEntryUndoFilter } from "./tag-entry-undo.ts";
 import { storedNativeTagAlternatives } from "./tag-fields.ts";
@@ -8,14 +9,14 @@ import { decodeNativeValue, nativeFieldKey, sameNativeValue } from "./values.ts"
 type Records = Pick<NativeRoots, "shots" | "people" | "tags">;
 
 const OWNER = nativeFieldKey("owner");
-const keptShots = new WeakSet<object>(), stepsKeepingRecords = new WeakSet<object>();
+const keptShots = new WeakSet<object>(), stepsKeepingOthers = new WeakSet<object>();
 
 export function nativeShotKeptByUndo(record: Y.Map<unknown>): boolean {
   return keptShots.has(record);
 }
 
-export function nativeStepKeptRecord(step: object): boolean {
-  return stepsKeepingRecords.has(step);
+export function nativeStepKeptOthers(step: object): boolean {
+  return stepsKeepingOthers.has(step);
 }
 
 function recordItemOf(roots: Records, item: Y.Item): Y.Item | null {
@@ -92,12 +93,15 @@ export function trackNativeChanges(doc: Y.Doc, roots: Records, scope: Constructo
   const answers = new Map<Y.Item, boolean>();
   let steps: Y.UndoManager["undoStack"] = [], restored: ReadonlyMap<string, Y.ID> | null = null;
   const manager = new Y.UndoManager(scope, {
-    trackedOrigins: new Set([origin]), captureTimeout: Infinity,
+    trackedOrigins: new Set([origin]), captureTimeout: Infinity, ignoreRemoteMapChanges: true,
     deleteFilter: item => allowsBrollUndo(item) && allowsTagUndo(item) && !keepsRecord(item)
   });
+  const leaveOthersValues = keepOthersValues(doc, manager);
   doc.on("beforeTransaction", transaction => {
     steps = transaction.origin === manager && manager.undoing ? [...manager.undoStack] : [];
     if (steps.length) answers.clear();
+    const step = transaction.origin === manager ? (manager.undoing ? manager.undoStack : manager.redoStack).at(-1) : null;
+    if (step && leaveOthersValues(transaction, step)) stepsKeepingOthers.add(step);
     restored = null;
   });
 
@@ -108,7 +112,7 @@ export function trackNativeChanges(doc: Y.Doc, roots: Records, scope: Constructo
     // why: Yjs asks about each field before the record itself, and deleting some fields must not change the answer
     const keeps = answers.get(created) ?? keeping(created, created.content.type as Y.Map<unknown>);
     answers.set(created, keeps);
-    if (keeps) stepsKeepingRecords.add(step);
+    if (keeps) stepsKeepingOthers.add(step);
     return keeps;
   }
 
