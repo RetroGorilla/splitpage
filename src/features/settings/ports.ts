@@ -55,6 +55,7 @@ export interface SettingsPorts {
   readonly prompter: {
     readonly mirror: (on: boolean) => void;
     readonly flip: (on: boolean) => void;
+    readonly underlines: (on: boolean) => void;
     readonly beatMode: (on: boolean) => void;
   };
   readonly desktop: {

@@ -153,6 +153,7 @@ function bodyHtml() {
       switchHtml("settings-prompter-mirror", "Mirror", "Flip the teleprompter left to right, for a beam-splitter glass.", (ports as SettingsPorts).preferences.prompterFlag("prompterMirror")) +
       switchHtml("settings-prompter-flip", "Flip", "Turn it upside down, for a monitor mounted that way.", (ports as SettingsPorts).preferences.prompterFlag("prompterFlip")) +
       switchHtml("settings-prompter-scene", "One beat at a time", "Pause at the end of each beat.", (ports as SettingsPorts).preferences.prompterFlag("prompterSceneMode")) +
+      switchHtml("settings-prompter-underlines", "Underlines", "Underline commented and tagged words.", (ports as SettingsPorts).preferences.prompterFlag("prompterUnderlines")) +
       microphoneHtml()) +
     section("You",
       '<div class="settings-field settings-inline">' +
@@ -302,6 +303,7 @@ function applyChange(target: HTMLInputElement) {
   if (id === "settings-prompter-mirror") { (ports as SettingsPorts).prompter.mirror(target.checked); return; }
   if (id === "settings-prompter-flip") { (ports as SettingsPorts).prompter.flip(target.checked); return; }
   if (id === "settings-prompter-scene") { (ports as SettingsPorts).prompter.beatMode(target.checked); return; }
+  if (id === "settings-prompter-underlines") { (ports as SettingsPorts).prompter.underlines(target.checked); return; }
   if (id === "settings-microphone") { (ports as SettingsPorts).preferences.setMicrophone(target.value); return; }
   if (id === "settings-default-wpm") {
     const n = Math.round(Number(target.value));
