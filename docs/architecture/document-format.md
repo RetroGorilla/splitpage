@@ -156,12 +156,6 @@ included; when both changed it, or with no base, a set person stays.
 not archived. A restore writes `false` instead of deleting the key, because Yjs cannot undo past a deleted key that was
 set again.
 
-**A scene whose last shown beat was moved out in Format 4** has `h:<id>/removed` set to `true`. When archived beats of
-the scene are left, `h:<id>/kept` lists their ids. Restoring a listed beat writes the number `0` instead of `false`,
-and archiving it again writes `1`. The heading shows again while any listed beat holds a number. The restore is one
-written key so that Undo treats it as it treats any other restore. Older versions read the numbers as not archived and
-archived, ignore `kept`, and show the beat without the scene's name.
-
 **A beat's length** (#179) is `rowSeconds(row)` (`src/core/production/timing.ts`):
 `rows[].lengthSeconds` when it is set, which replaces the estimate outright,
 otherwise the Audio words at `wordsPerMinute`. Every consumer — the gutter's

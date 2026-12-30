@@ -9,7 +9,7 @@ import { RECORD_UNCHANGED, RECORD_WRITTEN, refuseRecord } from "../native/record
 import { encodeNativeValue, NATIVE_GALLERY_FIELDS, nativeGalleryOf, recordBag, sameNativeValue } from "../native/values.ts";
 import { writeGallery, writeGalleryLink } from "./gallery.ts";
 import { beatKey } from "./order.ts";
-import { returningHeadings, visible } from "./reader.ts";
+import { visible } from "./reader.ts";
 import type { Format4Session } from "./session.ts";
 import { structure } from "./undo-guard.ts";
 
@@ -74,10 +74,9 @@ export function changeField(s: Format4Session, target: NativeFieldTarget, value:
   // why: Yjs cannot undo past a deleted key that was set again, so a restored beat keeps its key as false
   const next = name === "archived" ? !clear && value : clear ? undefined : value;
   if (name === "archived" ? !!stored === next : clear ? !s.roots.fields.has(path) : stored === next) return RECORD_UNCHANGED;
-  const named = name === "archived" && (next ? stored === 0 : returningHeadings(s).has(key));
   structure(s, () => {
     if (next === undefined) s.roots.fields.delete(path);
-    else s.roots.fields.set(path, named ? Number(next) : next);
+    else s.roots.fields.set(path, next);
     if (stamp && (name === "status" || name === "duration")) {
       s.roots.edited.set(id, encodeNativeValue({ updatedAt: stamp.at, updatedBy: stamp.by }));
     }

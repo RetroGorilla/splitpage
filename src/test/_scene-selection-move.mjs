@@ -68,7 +68,7 @@ export function sceneMoveDriver({ currentDocument, cellEditing, breakUndoGroup }
   return driver;
 }
 
-export function sceneSelectionMoveTests(engine, { open, reopen, removeBeat, deleteSelectedBeats, removeHeader, archiveBeat, restoredRows, movedOutKeepsName, currentDocument, cellEditing, breakUndoGroup }) {
+export function sceneSelectionMoveTests(engine, { open, reopen, removeBeat, deleteSelectedBeats, removeHeader, archiveBeat, restoredRows, currentDocument, cellEditing, breakUndoGroup }) {
   const d = sceneMoveDriver({ currentDocument, cellEditing, breakUndoGroup });
 
   test(engine + ": Alt+Up on the selected only beat of a scene waits for a second press, then removes the header; one Undo restores it", async () => {
@@ -154,18 +154,6 @@ export function sceneSelectionMoveTests(engine, { open, reopen, removeBeat, dele
     assert.equal(d.state(), before);
   });
 
-  if (movedOutKeepsName) test(engine + ": a beat restored from the archive is in its scene after the scene's last shown beat was moved out", async () => {
-    await open(fixture(5, WIDE));
-    archiveBeat("r3");
-    d.moveRow("r4", "r5", true);
-    assert.deepEqual(d.view(), { rows: ["r1", "r2", "r5", "r4"], scenes: ["Alpha:r1", "Charlie:r5"] });
-    const moved = d.state();
-    archiveBeat("r3", true);
-    assert.deepEqual(d.view(), { rows: ["r1", "r2", "r3", "r5", "r4"], scenes: ["Alpha:r1", "Bravo:r3", "Charlie:r5"] });
-    d.undo();
-    assert.equal(d.state(), moved);
-  });
-
   test(engine + ": a scene emptied by deleting its beat stays gone when a beat is dropped above the next scene or at the end", async () => {
     await open(fixture(4, THREE));
     removeBeat("r3");
@@ -233,7 +221,7 @@ export function sceneSelectionMoveTests(engine, { open, reopen, removeBeat, dele
   });
 }
 
-export async function appSceneSelectionMoveTests(engine, filePrefix, restoredRows, movedOutKeepsName) {
+export async function appSceneSelectionMoveTests(engine, filePrefix, restoredRows) {
   const { migrateRows } = await import("../bootstrap/document-ports.ts");
   const { exportDocumentOf } = await import("../bootstrap/wiring/export-capture.ts");
   const { buildSplitpageFile } = await import("../adapters/formats/project-file.ts");
@@ -267,7 +255,7 @@ export async function appSceneSelectionMoveTests(engine, filePrefix, restoredRow
   }
 
   sceneSelectionMoveTests(engine, {
-    open, reopen: () => open(JSON.parse(JSON.stringify(currentDocument()))), removeBeat, deleteSelectedBeats, removeHeader, archiveBeat, restoredRows, movedOutKeepsName,
+    open, reopen: () => open(JSON.parse(JSON.stringify(currentDocument()))), removeBeat, deleteSelectedBeats, removeHeader, archiveBeat, restoredRows,
     currentDocument, cellEditing, breakUndoGroup
   });
 }

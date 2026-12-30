@@ -17,7 +17,7 @@ import { writeNativeRuns } from "../native/inline.ts";
 import { readNativeOnce } from "../native/reader.ts";
 import { encodeNativeValue, NATIVE_GALLERY_FIELDS, sameNativeValue } from "../native/values.ts";
 import { beatKey, headingKey } from "./order.ts";
-import { get, headingRecord, readBlocks, returningHeadings } from "./reader.ts";
+import { get, readBlocks } from "./reader.ts";
 import { identity, readRecords, writeRecords } from "./records.ts";
 import { separateRepeatedIds } from "../../../core/repeated-ids.ts";
 import { declareFormat4Roots, FORMAT4_VERSION } from "./roots.ts";
@@ -153,17 +153,14 @@ export function format4ToDocument(s: Format4Session): DocumentShape {
   const records = readRecords(s.roots);
   const anchors = new Map<string, { rowId: string; field: string }>();
   const rows: DocumentRow[] = [], sections: Section[] = [];
-  let heading: { id: string; name: string } | undefined, hiddenHeading: string | undefined;
-  const archived = new Set<string>(), returning = returningHeadings(s);
+  let heading: { id: string; name: string } | undefined;
+  const archived = new Set<string>();
   for (const block of readBlocks(s, true)) {
     const { id } = block;
     if (block.kind === "heading") {
-      heading = headingRecord(s, headingKey(id));
+      heading = { ...format4Extras(get(s, headingKey(id), "extra")), id, name: block.name };
       continue;
     }
-    const kept = returning.get(beatKey(id));
-    if (kept && kept !== hiddenHeading) heading = headingRecord(s, kept);
-    hiddenHeading = kept;
     if (heading) sections.push({ ...heading, firstSceneId: id });
     heading = undefined;
     const row = projectBeat(s, block);

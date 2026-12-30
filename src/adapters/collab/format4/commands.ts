@@ -55,10 +55,6 @@ function insertion(s: Format4Session, rows: string[], end: number, moving = new 
   }
   return { index, preceding };
 }
-export function hideHeading(s: Format4Session, key: string, kept: string[] = []) {
-  set(s, key, "removed", true);
-  if (kept.length || get(s, key, "kept")) set(s, key, "kept", kept.length ? kept : false);
-}
 export function beforeBlock(s: Format4Session, before: string | null) {
   if (before === null) return { index: s.roots.order.length, preceding: [] };
   const rows = [...s.order.ids()].filter(key => visible(s, key));
@@ -358,17 +354,11 @@ export function moveBlocks(s: Format4Session, blocks: readonly Block[], target: 
   const moved = ids.map(id => orderEntry(id, (winner.get(id)?.count ?? 0) + 1, crypto.randomUUID()));
   const kept = rows.filter(id => !moving.has(id)), at = rows.slice(0, end).filter(id => !moving.has(id)).length;
   const still = headingsWithBeats([...kept.slice(0, at), ...ids, ...kept.slice(at)]);
-  const emptied = new Map([...filled].filter(key => !still.has(key)).map(key => [key, [] as string[]]));
-  let scene: string[] | undefined;
-  for (const key of emptied.size ? s.order.ids() : []) {
-    if (key.startsWith("h:") && visible(s, key)) scene = emptied.get(key);
-    else if (key.startsWith("b:") && get(s, key, "archived") === true && visible(s, key, true)) scene?.push(key.slice(2));
-  }
   return structure(s, () => {
     s.roots.order.insert(index, [...preceding, ...moved]);
     if (openingId !== undefined) set(s, headingKey(openingId), "removed", false);
     for (const key of ids) if (key.startsWith("b:") && !get(s, key, "archived")) rescue(s, key.slice(2));
-    for (const [key, archived] of emptied) hideHeading(s, key, archived);
+    for (const key of filled) if (!still.has(key)) set(s, key, "removed", true);
   });
 }
 
@@ -410,7 +400,7 @@ export function removeHeading(s: Format4Session, id: string, firstBeat?: string)
   return structure(s, () => {
     if (firstBeat) set(s, beatKey(firstBeat), "paraStart", true);
     lower();
-    hideHeading(s, headingKey(id));
+    set(s, headingKey(id), "removed", true);
   });
 }
 // why: a scene whose beats are deleted or archived keeps its hidden heading for their return, and would take the

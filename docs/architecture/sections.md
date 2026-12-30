@@ -17,25 +17,19 @@ back, returns into its group. In Format 4 the hidden header stays in the
 script's order with its hidden beats. Removing the header below it moves them
 under the beats that joined the scene above, so the returning scene stands
 there and takes no beat that is not its own. In the old engine it stands above
-them and takes them. Undo of the removal puts the order back.
-
-Moving a scene's last shown beat out removes its header. In Format 4 the header
-stays hidden while archived beats of the scene are left, and restoring one of
-them shows it again. If the header below was removed meanwhile, the restored
-beat stands above that header's beats without the scene's name, so that they do
-not take it. Undo of an archive, instead of a restore, also brings the beat back
-without the name. A scene name that came back this way is not kept a second time
-for a beat that is archived again. In the old engine the name is lost with the
-move. "Put this beat back" uses the place beside an old neighbour only while that
-neighbour is in the beat's scene. When the scene's header is gone, the beat joins
-the scene above, never a place above the first scene.
-
-One overlap with such a move is accepted: a beat that a co-writer adds to the
-scene at the same moment joins the scene above, without the name. One overlap
+them and takes them. Undo of the removal puts the order back. One overlap
 drops a shared scene's name from view: one person empties the scene and
 removes the header below it while another, who has not received that, adds a
 beat to it. The beat stays where it stood and joins the scene above, until the
 removal is undone.
+
+One limit is accepted: when a scene's last shown beat is moved out while archived
+beats of it remain, the scene's name is not kept, and a restored beat joins the
+scene above.
+
+"Put this beat back" in Format 4 uses the place beside an old neighbour only
+while that neighbour is still in the beat's scene. When the scene's header is
+gone, the beat joins the scene above, or the first scene when none is above.
 
 Three overlaps with removing the header below a deleted scene are accepted.
 Take Intro, Kitchen, Garden and Shed, with Kitchen's deletion on both copies:

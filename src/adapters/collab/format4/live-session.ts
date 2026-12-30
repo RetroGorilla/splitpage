@@ -122,19 +122,20 @@ const edits: SessionEdits<LiveScript> = {
     if (denied) return denied;
     if (!saved) return refused("missing");
     const order = script.reader.outline(), { left, right, scene } = saved.placement;
-    const stands = order.some(entry => entry.kind === "heading" && entry.id === scene);
+    const start = scene === null ? 0 : sceneStart(script, scene);
+    const known = scene === null ? order[0]?.kind === "row" : script.engine.order.winner.has(headingKey(scene));
+    const sceneAt = (at: number) => order.slice(0, at).findLast(entry => entry.kind === "heading")?.id;
     // why: a neighbour that has since moved to another scene would take the beat out of its own
     const beside = (id: string | null) => {
       const at = order.findIndex(entry => entry.kind === "row" && entry.id === id);
-      return stands && order.slice(0, at + 1).findLast(entry => entry.kind === "heading")?.id !== scene ? -1 : at;
+      return known && sceneAt(at) !== sceneAt(start) ? -1 : at;
     };
     const after = beside(left), before = beside(right);
-    const heading = scene === null ? 0 : sceneStart(script, scene);
     const writes: (() => void)[] = [];
     let beat;
     try { beat = planNativeSavedRecords(script, saved, writes); } catch { return refused("stored"); }
     const { narration, visual, fields } = beat;
-    return add(script, after >= 0 ? after + 1 : before >= 0 ? before : heading, { narration, visual, fields }, undefined, undefined, writes);
+    return add(script, after >= 0 ? after + 1 : before >= 0 ? before : start, { narration, visual, fields }, undefined, undefined, writes);
   },
   splitNativeVisual(script, id, expected, shownFrom, shownTo, stamp) {
     const denied = available(script);
