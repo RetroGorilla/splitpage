@@ -308,7 +308,7 @@ for (const [storage, state] of Object.entries(STORAGE)) {
     }
   });
 
-  test(`${storage}: undoing another record's creation is unchanged`, t => {
+  test(`${storage}: undoing a new person a co-writer has renamed leaves them too`, t => {
     const { ann, ben } = people(t, state());
     written(ben.commands.changeRegistry({ kind: "create", collection: "people", fields: { name: "Cy" } }));
     meet(ann, ben);
@@ -316,9 +316,9 @@ for (const [storage, state] of Object.entries(STORAGE)) {
     assert.ok(id);
     written(ann.commands.changeRegistry({ kind: "set", collection: "people", ids: [id], fields: { name: "Cyd" } }));
     meet(ann, ben);
-    written(ben.commands.undo());
+    assert.deepEqual(ben.commands.undo(), { kind: "unchanged", spent: true });
     meet(ann, ben);
-    assert.deepEqual(ben.document().people.map(person => person.name), ["Jo", "Al"]);
+    assert.deepEqual(ben.document().people.map(person => person.name), ["Jo", "Al", "Cyd"]);
   });
 
   test(`${storage}: a co-writer's detail the undoer changed and brought back with Undo still keeps the shot`, t => {

@@ -6,7 +6,7 @@ import { nativeTagEntryUndoFilter } from "./tag-entry-undo.ts";
 import { storedNativeTagAlternatives } from "./tag-fields.ts";
 import { decodeNativeValue, nativeFieldKey, sameNativeValue } from "./values.ts";
 
-type Records = Pick<NativeRoots, "shots" | "people" | "tags">;
+type Records = Pick<NativeRoots, "shots" | "people" | "tags" | "packaging">;
 
 const OWNER = nativeFieldKey("owner");
 const keptShots = new WeakSet<object>(), stepsKeepingOthers = new WeakSet<object>();
@@ -19,9 +19,9 @@ export function nativeStepKeptOthers(step: object): boolean {
   return stepsKeepingOthers.has(step);
 }
 
-function recordItemOf(roots: Records, item: Y.Item): Y.Item | null {
+function recordItemOf({ shots, people, packaging }: Records, item: Y.Item): Y.Item | null {
   let at: Y.Item | null = item;
-  while (at && at.parent !== roots.shots && at.parent !== roots.people) at = at.parent instanceof Y.AbstractType ? at.parent._item : null;
+  while (at && at.parent !== shots && at.parent !== people && at.parent !== packaging) at = at.parent instanceof Y.AbstractType ? at.parent._item : null;
   return at;
 }
 
@@ -77,15 +77,17 @@ function hasOtherShot({ shots }: Records, id: string | null): boolean {
   return !!members?.some(other => other !== id);
 }
 
+function namedByAnother(root: Y.Map<Y.Map<unknown>>, field: string, id: string | null, byAnother: Authorship): boolean {
+  return [...root.values()].some(record => {
+    const item = record instanceof Y.Map && record.get("removed") !== true ? record._map.get(field) : null;
+    return !!item && decodeNativeValue(record.get(field))?.value === id && byAnother(item.lastId);
+  });
+}
+
 // why: later owners of one's own are undone already, but for one stored with a new item, which no Undo step holds
 function ownsSomething({ tags, shots }: Records, person: string | null, byAnother: Authorship): boolean {
-  for (const root of [tags, shots]) for (const record of root.values()) {
-    if (!(record instanceof Y.Map) || record.get("removed") === true) continue;
-    const owner = record._map.get(OWNER);
-    if (owner && decodeNativeValue(record.get(OWNER))?.value === person && byAnother(owner.lastId)) return true;
-    if (root === tags && storedNativeTagAlternatives(record).some(({ field, value }) => field === "owner" && value === person)) return true;
-  }
-  return false;
+  return [tags, shots].some(root => namedByAnother(root, OWNER, person, byAnother)) || [...tags.values()].some(record =>
+    record instanceof Y.Map && record.get("removed") !== true && storedNativeTagAlternatives(record).some(({ field, value }) => field === "owner" && value === person));
 }
 
 export function trackNativeChanges(doc: Y.Doc, roots: Records, scope: ConstructorParameters<typeof Y.UndoManager>[0], origin: unknown): Y.UndoManager {
@@ -120,8 +122,13 @@ export function trackNativeChanges(doc: Y.Doc, roots: Records, scope: Constructo
     // why: Yjs brings a step's values back before it asks, so one reading serves the whole press
     restored ??= restoredValues(doc);
     const byAnother = nativeAuthorship(doc, new Set([client, doc.clientID]), restored);
-    if (parent === roots.people) return ownsSomething(roots, id, byAnother);
-    const keeps = writtenByAnother(record, byAnother) && !hasOtherShot(roots, id);
+    const written = writtenByAnother(record, byAnother);
+    if (parent === roots.people) return written || ownsSomething(roots, id, byAnother);
+    if (parent === roots.packaging) {
+      const [, kind, name] = /^(thumb|title):(.*)$/s.exec(id ?? "") ?? [];
+      return !!kind && !!name && (written || namedByAnother(roots.packaging, kind, name, byAnother));
+    }
+    const keeps = written && !hasOtherShot(roots, id);
     if (keeps) keptShots.add(record);
     return keeps;
   }
