@@ -75,7 +75,7 @@ What changed for a person using Splitpage, newest first. The format follows
 
 **Shared scripts**
 - Stay connected when **File ▸ Open…** or **Open recent** is cancelled, fails, or opens in another tab; late-loading files no longer end a newly joined session (#2999).
-- Desktop: a file opened from Windows while a tab is joining a shared script no longer ends that session (#3001).
+- Desktop: a file opened from Windows while a tab is joining a shared script opens in its own tab instead of ending that session (#3001, #3002).
 - Cancel in-flight picture uploads and markup saves when a shared version is restored, with a notice (#2819, #2842, #2843).
 - Show co-writer thumbnails as soon as downloaded (#2694); markup waits for the image to load instead of closing and keeps notes read-only until ready (#2766, #2818).
 - Co-writers with identical display names no longer overwrite each other's thumbnail markup (#2824).
