@@ -411,6 +411,11 @@ async function addMarkerRow(cdp, marker) {
   return ok;
 }
 
+async function turnOffAutosave(...pages) {
+  await evalPage(pages[0], "window.__desktopTest.runMenuCommand('autosave'); true");
+  for (const cdp of pages) await poll(cdp, "document.getElementById('menu-autosave').getAttribute('aria-checked') === 'false'", 5000);
+}
+
 async function flushDraft(cdp) {
   return evalPage(cdp, "window.__desktopTest.drafts.flushNow()");
 }
@@ -6021,6 +6026,7 @@ async function caseQuitWithoutSavingDeletesDrafts(target, fixturesDir) {
     const tabBId = listing0.windows.flatMap((w) => w.tabs.map((t) => t.tabId)).find((id) => id !== tabAId);
     cdpB = await connectTab(app, tabBId);
     await waitForRows(cdpB, 20000);
+    await turnOffAutosave(app.cdp, cdpB);
 
     await addMarkerRow(app.cdp, markerA);
     const writeA = await flushDraft(app.cdp);
@@ -6078,6 +6084,7 @@ async function caseLeaveWithoutSavingDeletesOnlyThatDraft(target, fixturesDir) {
     const tabBId = listing0.windows.flatMap((w) => w.tabs.map((t) => t.tabId)).find((id) => id !== tabAId);
     cdpB = await connectTab(app, tabBId);
     await waitForRows(cdpB, 20000);
+    await turnOffAutosave(app.cdp, cdpB);
 
     await addMarkerRow(app.cdp, markerA);
     await flushDraft(app.cdp);
