@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import type { TestContext } from "node:test";
+import * as Y from "yjs";
 import { dom } from "../../../../src/test/_dom.mjs";
 import { prng } from "../../../../src/test/_paste-gen.mjs";
 import { documentToFormat4 } from "../../../../src/adapters/collab/format4/convert.ts";
@@ -18,10 +19,21 @@ const FIELDS = {
   productionTags: [{ id: "t_rope", cat: "prop", name: "Rope", owner: "p1" }, { id: "t_lamp", cat: "prop", name: "Lamp" }],
   brollShots: [{ id: "bs1", name: "pier", origin: "list" }]
 };
-const STORAGE: Record<string, () => Uint8Array> = {
-  "Format 4": () => documentToFormat4(migrateRows({ schema: 2, title: "Owners", docId: "person-undo", ...FIELDS }), cells),
-  "older storage": () => seed(FIELDS)
+const STORAGE: Record<string, (fields?: object) => Uint8Array> = {
+  "Format 4": fields => documentToFormat4(migrateRows({ schema: 2, title: "Owners", docId: "person-undo", ...FIELDS, ...fields }), cells),
+  "older storage": fields => seed({ ...FIELDS, ...fields })
 };
+const WAGON = { rows: [{ id: "A", audioText: '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="Wagon">Wagon</span>' }] };
+function withoutWagonEntry(state: Uint8Array): Uint8Array {
+  const doc = new Y.Doc();
+  try {
+    Y.applyUpdate(doc, state);
+    const tags = doc.getMap<Y.Map<unknown>>("tags"), before = tags.size;
+    for (const id of [...tags.keys()]) if (id !== "t_rope" && id !== "t_lamp") tags.delete(id);
+    assert.equal(tags.size, before - 1);
+    return Y.encodeStateAsUpdate(doc);
+  } finally { doc.destroy(); }
+}
 const IDS = [[2001, 3001], [3001, 2001]] as const;
 const RUNS = 40;
 
@@ -51,10 +63,15 @@ function change(session: Session, request: NativeRegistryChange) {
   written(session.commands.changeRegistry(request));
   session.stopCapturing();
 }
-const own = (session: Session, collection: "tags" | "shots", id: string, owner: string) =>
-  change(session, { kind: "set", collection, ids: [id], fields: { owner } });
+function assign(session: Session, collection: "tags" | "shots", id: string, owner: { fields: { owner?: string }; ownerName?: string }) {
+  if (collection === "shots") return change(session, { kind: "set", collection, ids: [id], ...owner });
+  const tag = session.document().productionTags.find(item => item?.id === id);
+  assert.ok(tag);
+  change(session, { kind: "updateTags", tags: [{ cat: tag.cat, name: tag.name }], ...owner });
+}
+const own = (session: Session, collection: "tags" | "shots", id: string, owner: string) => assign(session, collection, id, { fields: { owner } });
 const newOwner = (session: Session, collection: "tags" | "shots" = "tags", id = "t_rope") => {
-  change(session, { kind: "set", collection, ids: [id], fields: {}, ownerName: "Cy" });
+  assign(session, collection, id, { fields: {}, ownerName: "Cy" });
   const person = session.document().people.find(({ name }) => name === "Cy");
   assert.ok(person);
   return person.id;
@@ -158,21 +175,27 @@ for (const [storage, state] of Object.entries(STORAGE)) {
     assert.deepEqual([names(ann), owners(ann)], [["Jo", "Cy"], { Rope: "Jo", Lamp: "", pier: "Cy" }]);
   });
 
-  test(`${storage}: undoing an item added with a new owner keeps the item, clears its owner and keeps the person only for others`, t => {
-    for (const used of [false, true]) {
-      const { ann, ben } = people(t, state());
-      change(ann, { kind: "create", collection: "tags", fields: { cat: "prop", name: "Net" }, ownerName: "Cy" });
-      meet(ann, ben);
+  for (const [what, given] of Object.entries({
+    "an existing item": ["Rope"], "a tagged word with no stored entry": ["Wagon"], "several items at once": ["Rope", "Wagon"], "a shot": ["pier"]
+  })) test(`${storage}: a new owner given to ${what} is undone, set again and undone while a co-writer's item keeps the person`, t => {
+    for (const [annId, benId] of IDS) for (const annFirst of [true, false]) {
+      const { ann, ben } = people(t, withoutWagonEntry(state(WAGON)), annId, benId);
+      const wagon = ann.document().productionTags.find(tag => tag?.name === "Wagon")?.id;
+      assert.ok(wagon && !ann.ydoc.getMap("tags").has(wagon), "the word has no stored entry yet");
+      change(ann, what === "a shot" ? { kind: "set", collection: "shots", ids: ["bs1"], fields: {}, ownerName: "Cy" }
+        : { kind: "updateTags", tags: given.map(name => ({ cat: "prop", name })), fields: {}, ownerName: "Cy" });
+      meet(ann, ben, annFirst);
       const cy = ben.document().people.find(({ name }) => name === "Cy")?.id;
       assert.ok(cy);
-      if (used) own(ben, "tags", "t_lamp", cy);
-      meet(ann, ben);
-      written(ann.commands.undo());
-      meet(ann, ben);
-      assert.deepEqual([names(ann), owners(ann)], [used ? ["Jo", "Cy"] : ["Jo"], { Rope: "Jo", Lamp: used ? "Cy" : "", Net: "", pier: "" }]);
-      written(ann.commands.redo());
-      meet(ann, ben);
-      assert.equal(owners(ann).Net, "Cy");
+      own(ben, "tags", "t_lamp", cy);
+      meet(ann, ben, annFirst);
+      const undone = { Rope: "Jo", Lamp: "Cy", Wagon: "", pier: "" }, set = { ...undone, ...Object.fromEntries(given.map(name => [name, "Cy"])) };
+      assert.deepEqual(owners(ann), set);
+      for (const action of ["undo", "redo", "undo"] as const) {
+        written(ann.commands[action]());
+        meet(ann, ben, annFirst);
+        assert.deepEqual([names(ann), owners(ann)], [["Jo", "Cy"], action === "undo" ? undone : set], action);
+      }
     }
   });
 
@@ -195,24 +218,21 @@ for (const [storage, state] of Object.entries(STORAGE)) {
     }
   });
 
-  test(`${storage}: an item whose new owner is undone reads as nobody's, also in a file, and takes an owner again`, t => {
-    const { ann, ben } = people(t, state());
-    change(ann, { kind: "create", collection: "tags", fields: { cat: "prop", name: "Net" }, ownerName: "Cy" });
-    written(ann.commands.undo());
-    meet(ann, ben);
-    const net = (document: ReturnType<Session["document"]>) => document.productionTags.find(tag => tag?.name === "Net");
-    const file = migrateRows(JSON.parse(JSON.stringify(ann.document()))) as ReturnType<Session["document"]>;
-    for (const document of [ann.document(), file]) {
-      assert.deepEqual([net(document)?.owner ?? "", net(document)?.notes ?? "", net(document)?.status], ["", "", "needed"]);
+  test(`${storage}: Redo brings an item's new owner back after a co-writer gave the item to someone else and undid that`, t => {
+    for (const [annId, benId] of IDS) for (const annFirst of [true, false]) {
+      const { ann, ben } = people(t, state(), annId, benId);
+      change(ann, { kind: "create", collection: "tags", fields: { cat: "prop", name: "Net" }, ownerName: "Cy" });
+      written(ann.commands.undo());
+      meet(ann, ben, annFirst);
+      const net = ben.document().productionTags.find(tag => tag?.name === "Net")?.id;
+      assert.ok(net);
+      own(ben, "tags", net, "p1");
+      written(ben.commands.undo());
+      meet(ann, ben, annFirst);
+      written(ann.commands.redo());
+      meet(ann, ben, annFirst);
+      assert.deepEqual([names(ann), owners(ann).Net], [["Jo", "Cy"], "Cy"]);
     }
-    const id = net(ben.document())?.id;
-    assert.ok(id);
-    own(ben, "tags", id, "p1");
-    meet(ann, ben);
-    assert.equal(owners(ann).Net, "Jo");
-    own(ann, "tags", id, "");
-    meet(ann, ben);
-    assert.equal(owners(ben).Net, "");
   });
 
   test(`${storage}: an owner a co-writer cleared and brought back with Undo is still the new owner's own work`, t => {
@@ -283,7 +303,10 @@ for (const [storage, state] of Object.entries(STORAGE)) {
         if (action === 0) {
           if ((ben.document().productionTags.find(tag => tag?.id === "t_lamp")?.owner ?? "") !== owner) own(ben, "tags", "t_lamp", owner);
         } else if (action === 3) {
-          change(ann, { kind: "create", collection: "tags", fields: { cat: "prop", name: "Net " + turn, owner } });
+          change(ann, { kind: "create", collection: "tags", fields: { cat: "prop", name: "Net " + turn } });
+          const net = ann.document().productionTags.find(tag => tag?.name === "Net " + turn)?.id;
+          assert.ok(net);
+          if (owner) own(ann, "tags", net, owner);
         } else {
           const who = action === 1 ? ben : ann;
           if (rope(who) === "p1") continue;

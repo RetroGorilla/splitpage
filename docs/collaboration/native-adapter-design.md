@@ -1456,9 +1456,7 @@ the tracked origin (section 2).
   nothing (`shot-undo.ts`).
 - Undoing a new owner clears the owner it set. The person it created stays while someone else has an item or shot in
   the script assigned to them, and goes otherwise (2026-12-29). An owner the undoer stored together with a new item
-  does not count, because no Undo step holds it; the item stays and has no owner, as before. An item added together
-  with a new owner is stored with no owner field, which reads as nobody, and the owner is written after it, so Undo
-  takes back only that owner and leaves one a co-writer set since. A deleted item or shot
+  does not count, because no Undo step holds it; the item stays and has no owner, as before. A deleted item or shot
   does not count, nor does a comment, which stores its assignee as a name. An owner someone else cleared and brought
   back with Undo is still the undoer's, and setting the same owner on that item again by hand looks the same. An
   assignment still on its way when the person goes reads as nobody until Redo brings the person back. The same

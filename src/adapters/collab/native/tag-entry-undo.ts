@@ -1,5 +1,4 @@
 import type * as Y from "yjs";
-import { isTagPlaceName } from "../../../core/document/tags.ts";
 import type { NativeEditingScript } from "./script.ts";
 import { nativeClock } from "./values.ts";
 
@@ -14,13 +13,7 @@ export function nativeTagEntryUndoFilter(doc: Y.Doc): (item: Y.Item) => boolean 
   return ({ id }) => !atomicTagEntries.get(doc)?.get(id.client)?.has(id.clock);
 }
 
-// why: one place's own item has no use without its words, so Undo takes both; any other new entry stays for peers
-export function writeNativeTagRecord(script: NativeEditingScript, name: string, write: () => void): void {
-  if (isTagPlaceName(name)) write();
-  else writeAtomicNativeTagEntry(script, write);
-}
-
-function writeAtomicNativeTagEntry(script: NativeEditingScript, write: () => void): void {
+export function writeAtomicNativeTagEntry(script: NativeEditingScript, write: () => void): void {
   const doc = script.doc, client = doc.clientID, start = nativeClock(doc);
   write();
   const end = nativeClock(doc);

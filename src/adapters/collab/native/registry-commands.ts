@@ -1,7 +1,7 @@
 import * as Y from "yjs";
 import { BROLL_MARKER_RE, BROLL_NAME_MAX, BROLL_PROPS_MAX, BROLL_PROP_NAME_MAX, BROLL_TEXT_MAX, brollStatusId, newBrollShot, normalizeBrollProps } from "../../../core/document/broll.ts";
 import type { BrollProp } from "../../../core/document/broll.ts";
-import { isRuledTagCategory, isTagId, nextTagStatus, normalizeTagName, registryKey, TAG_STATUS_IDS, tagCategoryId, tagPlaceName, tagStatusId } from "../../../core/document/tags.ts";
+import { isRuledTagCategory, isTagId, isTagPlaceName, nextTagStatus, normalizeTagName, registryKey, TAG_STATUS_IDS, tagCategoryId, tagPlaceName, tagStatusId } from "../../../core/document/tags.ts";
 import { isPlaceCategory } from "../../../core/production/places.ts";
 import { PATH_MAX, cappedLongText, cappedName, cappedText, typedText } from "../../../core/document/text-policy.ts";
 import type { DocumentShape, DocumentShot, DocumentTag } from "../../../core/document/validated.ts";
@@ -15,7 +15,7 @@ import { NATIVE_BROLL_GAP, nativeCellView, nativeItemLength, nativeStoredOffset,
 import type { NativeCellView, NativeDeltaItem } from "./inline.ts";
 import { NATIVE_BROLL_SOURCE, nativeBrollMarkerAt, nativeBrollMembers, nativeBrollShotId, nativeBrollSource, writeNativeBrollMarker } from "./broll-claims.ts";
 import { compareNativeRankedIds, isValidNativeRank, nativeRankBetween } from "./rank.ts";
-import { writeNativeTagEntries, writeNativeTagRecord } from "./tag-entry-undo.ts";
+import { writeAtomicNativeTagEntry, writeNativeTagEntries } from "./tag-entry-undo.ts";
 import { followShownTag, recordlessTag } from "./tag-identity.ts";
 import { copyArgument, copyRecordValue, nativeRecordId, RECORD_UNCHANGED, RECORD_WRITTEN, refuseRecord } from "./record-values.ts";
 import type { NativeRecordOutcome } from "./record-values.ts";
@@ -138,6 +138,12 @@ function planWrites(writes: readonly Write[], created?: string): RegistryPlan {
 
 function runWrites(writes: readonly Write[]): void {
   for (const write of writes) write();
+}
+
+// why: one place's own item has no use without its words, so Undo takes both; any other new entry stays for peers
+export function writeNativeTagRecord(script: NativeEditingScript, name: string, write: () => void): void {
+  if (isTagPlaceName(name)) write();
+  else writeAtomicNativeTagEntry(script, write);
 }
 
 export function planFields(writes: Write[], map: RecordMap, fields: Fields): boolean {
@@ -525,13 +531,8 @@ function create(script: NativeEditingScript, collection: Collection, request: Fi
   const writes: Write[] = [], fields = { ...defaults(collection), ...request };
   const owned = ownerName === undefined ? fields : ownerFields(script, writes, request, ownerName, document);
   if ("kind" in owned) return owned as Refused;
-  // why: Undo keeps the new item's entry, so a new person's assignment is written apart for Undo to clear, over no
-  // stored owner, which Undo would write back over an owner a co-writer set since
-  const apart = collection === "tags" && writes.length > 0, entry = { ...fields, ...owned };
-  if (apart) delete entry.owner;
-  const id = planNew(script, collection === "tags" ? entries : writes, collection, entry);
+  const id = planNew(script, collection === "tags" ? entries : writes, collection, { ...fields, ...owned });
   if (typeof id !== "string") return id;
-  if (apart) planCreatedTagFields(writes, script.roots.tags, id, { owner: owned.owner });
   if (collection === "shots" && !shotFieldsSurvive(script, { ...document, brollShots: [...document.brollShots, newBrollShot(id, { ...fields, ...owned })] }, new Set([id]))) {
     return refuseRecord("value");
   }
