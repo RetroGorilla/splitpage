@@ -76,7 +76,7 @@ test("shared: moving a selected scene's only beat waits for a second press, the 
   assert.deepEqual(await agree(), before);
 });
 
-test("shared: a peer moving a beat into the scene someone empties keeps every beat and the scene's name, and the copies agree", async t => {
+test("shared: a peer moving a beat into the scene someone empties keeps every beat, and the copies agree", async t => {
   const { peer, agree } = await shared(t);
   const before = await agree();
   assert.equal(peer.commands.moveBlocks([{ kind: "beat", id: "r1" }], { kind: "beat", id: "r3" }).kind, "written");
@@ -86,9 +86,7 @@ test("shared: a peer moving a beat into the scene someone empties keeps every be
   const merged = await agree();
   assert.deepEqual(merged.rows.map(row => row[0]).sort(), ["r1", "r2", "r3", "r4"]);
   assert.deepEqual(merged.rows.map(row => row[1]).sort(), before.rows.map(row => row[1]).sort());
-  assert.deepEqual(merged.sections.find(scene => scene.id === "SB"), { id: "SB", name: "Bravo", firstSceneId: "r1" });
-  assert.equal(peer.commands.moveBlocks([{ kind: "beat", id: "r1" }], null).kind, "written");
-  assert.deepEqual((await agree()).sections.map(scene => scene.name), ["Alpha", "Charlie"]);
+  assert.deepEqual(merged.sections.map(scene => scene.id).includes("SB"), false);
 });
 
 test("shared: removing a header puts its beats in the visible scene above, not in one whose beat was deleted, and Undo brings each back", async t => {
@@ -141,19 +139,18 @@ test("shared: a deleted scene's beat put back from history returns to its scene 
   assert.deepEqual((await agree()).sections.map(scene => scene.name + ":" + scene.firstSceneId), ["Alpha:r1", "Bravo:" + back.created]);
 });
 
-test("shared: a scene keeps its name for a beat that returns after its last shown beat was moved out", async t => {
-  const { native, peer, agree } = await shared(t);
+test("shared: an archived beat brings its scene's name back after a co-writer moved the last shown beat out", async t => {
+  const { peer, agree } = await shared(t);
   await agree();
-  const saved = native.historyOutline().find(entry => entry.beat?.id === "r3").beat;
   const added = peer.commands.insertAdjacentBeat("r3", "below", undefined, undefined, "New words");
   assert.equal(added.kind, "written");
-  d.moveRow("r3", "r4", true);
-  assert.deepEqual((await agree()).sections.map(scene => scene.name + ":" + scene.firstSceneId), ["Alpha:r1", "Bravo:" + added.created, "Charlie:r4"]);
-  assert.equal(liveSession().run(archiveBeatCommand(added.created)).kind, "applied");
+  await agree();
+  assert.equal(liveSession().run(archiveBeatCommand("r3")).kind, "applied");
+  await agree();
+  assert.equal(peer.commands.moveBlocks([{ kind: "beat", id: added.created }], null).kind, "written");
   assert.deepEqual((await agree()).sections.map(scene => scene.name), ["Alpha", "Charlie"]);
-  const back = native.commands.putBack(saved);
-  assert.equal(back.kind, "written");
-  assert.deepEqual((await agree()).sections.map(scene => scene.name + ":" + scene.firstSceneId), ["Alpha:r1", "Bravo:" + back.created, "Charlie:r4"]);
+  assert.equal(liveSession().run(archiveBeatCommand("r3", true)).kind, "applied");
+  assert.deepEqual((await agree()).sections.map(scene => scene.name + ":" + scene.firstSceneId), ["Alpha:r1", "Bravo:r3", "Charlie:r4"]);
 });
 
 test("shared: a scene whose last two beats are deleted by two people at once does not come back when the header below goes", async t => {

@@ -17,7 +17,7 @@ import { deepFrozen, nativeFieldKey, sameNativeValue } from "../native/values.ts
 import { joinedPlace } from "./comment-copies.ts";
 import { projectBeat } from "./convert.ts";
 import { beatKey, headingKey } from "./order.ts";
-import { get, readBeat, runs, visible } from "./reader.ts";
+import { get, headingRecord, readBeat, returningHeadings, runs, visible } from "./reader.ts";
 import { readCommentRecords, readPackagingRecord, readRegistryRecords } from "./records.ts";
 import type { Format4Session } from "./session.ts";
 import { delta, locate, size } from "./strand-spans.ts";
@@ -43,15 +43,19 @@ function readLayout(s: Format4Session) {
   const outlineEntries: NativeOutlineEntry[] = [], storedEntries: NativeOutlineEntry[] = [], rows: { id: string }[] = [];
   const sections: { id: string; name: string; firstSceneId: string }[] = [];
   const archived = new Set<string>(), beatArchived = new Map<string, boolean>();
-  let heading: { id: string; name: string } | undefined;
+  let heading: { id: string; name: string } | undefined, hiddenHeading: string | undefined;
+  const returning = returningHeadings(s);
   for (const key of s.order.ids()) {
     if (!visible(s, key, true)) continue;
+    const kept = returning.get(key);
+    if (kept && kept !== hiddenHeading) heading = headingRecord(s, kept);
+    hiddenHeading = kept;
     const id = key.slice(2);
     if (key.startsWith("h:")) {
-      const name = String(s.roots.headings.get(id));
+      heading = headingRecord(s, key);
+      const { name } = heading;
       outlineEntries.push({ kind: "heading", id, name });
       storedEntries.push({ kind: "heading", id, name });
-      heading = { ...format4Extras(get(s, key, "extra")), id, name };
       continue;
     }
     if (heading) sections.push({ ...heading, firstSceneId: id });
@@ -147,7 +151,7 @@ export function liveReader(s: Format4Session, isClosed: () => boolean, source?: 
       if (key.startsWith("b:") && end > 2) {
         dirty(key.slice(2, end));
         const prop = key.slice(end + 1);
-        if (prop === "removed" || prop === "archived") reshape();
+        if (prop === "removed" || prop === "archived" || prop === "kept") reshape();
       } else if (key.startsWith("gallery/")) {
         if (end <= 8) return resetBeats();
         const owner = roots.fields.get(key.slice(0, end) + "/owner");

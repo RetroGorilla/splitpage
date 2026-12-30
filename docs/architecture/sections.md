@@ -14,44 +14,38 @@ remaining beat in that group. An empty group shows no header, and does not
 come back when a header below it is removed: those beats join the shown scene
 above. A deleted or archived beat that returns, by Undo, a restore or a put
 back, returns into its group. In Format 4 the hidden header stays in the
-script's order with its hidden beats, whether the last shown beat was deleted,
-archived or moved out. A beat dropped above the next header lands above the
-hidden one, so it does not bring that scene back. The old engine keeps no
-hidden header: a beat restored after the last shown beat was moved out comes
-back without the scene. Removing the header below it moves them
+script's order with its hidden beats. Removing the header below it moves them
 under the beats that joined the scene above, so the returning scene stands
-there and takes no beat that is not its own. The former places of beats that
-were moved out of it go along, so Undo of such a move brings the beat back under
-its scene's name. A beat put back from version history returns beside its old
-neighbour only while that neighbour is still in the scene. In the old engine the
-returning scene stands above them and takes them. Undo of the removal puts the order back. One overlap
+there and takes no beat that is not its own. In the old engine it stands above
+them and takes them. Undo of the removal puts the order back.
+
+Moving a scene's last shown beat out removes its header. In Format 4 the header
+stays hidden while archived beats of the scene are left, and restoring one of
+them shows it again. If the header below was removed meanwhile, the restored
+beat stands above that header's beats without the scene's name, so that they do
+not take it. Undo of an archive, instead of a restore, also brings the beat back
+without the name. A scene name that came back this way is not kept a second time
+for a beat that is archived again. In the old engine the name is lost with the
+move. "Put this beat back" uses the place beside an old neighbour only while that
+neighbour is in the beat's scene. When the scene's header is gone, the beat joins
+the scene above, never a place above the first scene.
+
+One overlap with such a move is accepted: a beat that a co-writer adds to the
+scene at the same moment joins the scene above, without the name. One overlap
 drops a shared scene's name from view: one person empties the scene and
 removes the header below it while another, who has not received that, adds a
 beat to it. The beat stays where it stood and joins the scene above, until the
 removal is undone.
 
-A header the person selects and deletes in Write is removed, not hidden. A beat
-of that scene put back from version history then stands where the header was, in
-the scene above. With no shown beat above that place, it stands at the start of
-the first shown scene, never above it.
+Three overlaps with removing the header below a deleted scene are accepted.
+Take Intro, Kitchen, Garden and Shed, with Kitchen's deletion on both copies:
 
-Four overlaps with removing the header below an emptied scene are accepted.
-Take Intro, Kitchen, Garden and Shed. In the first, Kitchen empties at the same
-moment; in the others, its deletion is on both copies:
-
-- One person deletes Kitchen's last beat or moves it out while another removes
-  Garden: Kitchen shows over Garden's beats.
 - One person removes Garden while another removes Shed: Kitchen shows again,
   over Shed's beats.
 - One person removes Garden while another adds or moves a beat to the end of
   Garden: in one of the two client-id orders, Kitchen shows over that beat.
 - One person undoes Kitchen's deletion and splits its beat while another
   removes Garden: the two halves are apart until that removal is undone.
-
-One result without an overlap is accepted too. Ann moves a beat into Kitchen and
-deletes all of Kitchen, then Ben removes Garden. After Ann undoes both, the beat
-is still in Kitchen, because removing Garden gave it a newer place there. It is
-back in its first scene once that removal is undone.
 
 No words are lost, the copies agree, and undoing the removal brings Garden
 back.

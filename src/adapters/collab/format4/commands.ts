@@ -55,6 +55,10 @@ function insertion(s: Format4Session, rows: string[], end: number, moving = new 
   }
   return { index, preceding };
 }
+export function hideHeading(s: Format4Session, key: string, kept: string[] = []) {
+  set(s, key, "removed", true);
+  if (kept.length || get(s, key, "kept")) set(s, key, "kept", kept.length ? kept : false);
+}
 export function beforeBlock(s: Format4Session, before: string | null) {
   if (before === null) return { index: s.roots.order.length, preceding: [] };
   const rows = [...s.order.ids()].filter(key => visible(s, key));
@@ -352,10 +356,19 @@ export function moveBlocks(s: Format4Session, blocks: readonly Block[], target: 
   const { index, preceding } = insertion(s, rows, end, moving);
   if (openingId !== undefined && !allocateHeading(s, openingId, OPENING_SCENE_NAME, index)) return false;
   const moved = ids.map(id => orderEntry(id, (winner.get(id)?.count ?? 0) + 1, crypto.randomUUID()));
+  const kept = rows.filter(id => !moving.has(id)), at = rows.slice(0, end).filter(id => !moving.has(id)).length;
+  const still = headingsWithBeats([...kept.slice(0, at), ...ids, ...kept.slice(at)]);
+  const emptied = new Map([...filled].filter(key => !still.has(key)).map(key => [key, [] as string[]]));
+  let scene: string[] | undefined;
+  for (const key of emptied.size ? s.order.ids() : []) {
+    if (key.startsWith("h:") && visible(s, key)) scene = emptied.get(key);
+    else if (key.startsWith("b:") && get(s, key, "archived") === true && visible(s, key, true)) scene?.push(key.slice(2));
+  }
   return structure(s, () => {
     s.roots.order.insert(index, [...preceding, ...moved]);
     if (openingId !== undefined) set(s, headingKey(openingId), "removed", false);
     for (const key of ids) if (key.startsWith("b:") && !get(s, key, "archived")) rescue(s, key.slice(2));
+    for (const [key, archived] of emptied) hideHeading(s, key, archived);
   });
 }
 
@@ -397,7 +410,7 @@ export function removeHeading(s: Format4Session, id: string, firstBeat?: string)
   return structure(s, () => {
     if (firstBeat) set(s, beatKey(firstBeat), "paraStart", true);
     lower();
-    set(s, headingKey(id), "removed", true);
+    hideHeading(s, headingKey(id));
   });
 }
 // why: a scene whose beats are deleted or archived keeps its hidden heading for their return, and would take the
@@ -426,29 +439,13 @@ export function lowerHiddenScenes(s: Format4Session, removed: ReadonlySet<string
     } else if (run.length) run.push(key);
   }
   if (waiting) moves.push({ keys: waiting, before: null });
-  const former = formerPlaces(s, new Set(moves.flatMap(move => move.keys)));
   return () => {
     // why: s.order still has the positions from before this edit, so the lowest scene moves before those above it
     for (const { keys, before } of moves.toReversed()) {
       const moving = new Set(keys), rows = [...s.order.ids()];
       const { index, preceding } = insertion(s, rows, before === null ? rows.length : rows.indexOf(before), moving);
-      const moved = keys.flatMap(key =>
-        [orderEntry(key, (s.order.winner.get(key)?.count ?? 0) + 1, crypto.randomUUID()), ...former.get(key) ?? []]);
+      const moved = keys.map(key => orderEntry(key, (s.order.winner.get(key)?.count ?? 0) + 1, crypto.randomUUID()));
       s.roots.order.insert(index, [...preceding, ...moved]);
     }
   };
-}
-// why: Undo of a move returns the beat to its former place, so a lowered scene takes the places its beats left along;
-// a count below the next one leaves the beat where it is until then
-function formerPlaces(s: Format4Session, lowered: ReadonlySet<string>) {
-  const former = new Map<string, string[]>();
-  let above: string | null = null;
-  for (const { id, count, wins, next } of lowered.size ? s.order.places() : []) {
-    if (wins && lowered.has(id)) above = id;
-    else if (wins && id.startsWith("h:") && visible(s, id)) above = null;
-    else if (above && next < Infinity && id.startsWith("b:") && !lowered.has(id)) {
-      former.set(above, [...former.get(above) ?? [], orderEntry(id, (count + next) / 2, crypto.randomUUID())]);
-    }
-  }
-  return former;
 }
