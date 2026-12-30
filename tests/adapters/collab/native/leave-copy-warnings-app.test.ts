@@ -9,7 +9,6 @@ import { desktopTestCipher, replicasAt } from "./desktop-local-store-fixture.ts"
 import { makeFakeDesktopBackend } from "../../../../src/adapters/desktop/fake-desktop.ts";
 import { OLDER_FORMATS, olderState, seedSession, STORE_OPTIONS, type OpenReplica } from "./local-store-fixture.ts";
 import { sharedHook } from "./shared-hook.ts";
-import { structureScript } from "./structure-harness.ts";
 import { createBrowserNativeLocalStore } from "../../../../src/adapters/collab/native/browser-local-store.ts";
 
 Object.assign(globalThis, { SPLITPAGE_COLLAB_UI: true });
@@ -39,7 +38,7 @@ for (const format of OLDER_FORMATS) for (const role of ["owner", "guest"] as con
     const entry = { deployment: "older-leave", script: `${format}-${role}` };
     const copy = await createBrowserNativeLocalStore().open(entry.deployment + "/" + entry.script, STORE_OPTIONS);
     assert.equal(copy.kind, "opened");
-    assert.equal(copy.seed(olderState(format, structureScript({ A: "Narration" }))), true);
+    assert.equal(copy.seed(olderState(format, "Narration")), true);
     await copy.membership?.join({ role, token: randomBytes(32).toString("base64url") });
     copy.session.close();
     assert.equal((await copy.closed).kind, "stored");

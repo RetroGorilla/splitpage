@@ -63,11 +63,16 @@ async function script(): Promise<ValidatedDocument> {
   });
 }
 
+async function olderScript(format: OlderFormat): Promise<Uint8Array> {
+  await script();
+  return olderState(format, "full script");
+}
+
 async function keepCopy(format: OlderFormat, role: "owner" | "guest" | "viewer" = "owner") {
   const entry = { deployment: "older-format", script: randomUUID() }, name = entry.deployment + "/" + entry.script;
   const copy = await createBrowserNativeLocalStore().open(name, { ...STORE_OPTIONS, noticeJournal: true });
   assert.equal(copy.kind, "opened");
-  assert.equal(copy.seed(olderState(format, await script())), true);
+  assert.equal(copy.seed(await olderScript(format)), true);
   assert.equal(copy.session.ydoc.getMap("meta").get("format"), format);
   await copy.membership?.join({ role, token: randomBytes(32).toString("base64url") });
   typeAt(copy.session, 0, "Unsent words. ");
@@ -272,7 +277,7 @@ for (const format of OLDER_FORMATS) {
     const kit = serverHarness(t);
     const run = kit.launch();
     const relayUrl = "ws://127.0.0.1:" + await run.port();
-    const { scriptId, guest } = await run.createScriptWithCredentials(randomUUID(), olderState(format, await script()));
+    const { scriptId, guest } = await run.createScriptWithCredentials(randomUUID(), await olderScript(format));
     assert.ok(guest);
     const before = JSON.stringify(currentDocument());
     assert.deepEqual(await hook().enterRetained({ deployment: "older-join", script: scriptId, relayUrl, invitation: { token: guest.token } }),
@@ -285,7 +290,7 @@ for (const format of OLDER_FORMATS) {
   test(`a new share cannot start in Format ${format}`, async () => {
     const entry = { deployment: "older-share", script: randomUUID() };
     assert.deepEqual(await hook().enterRetained({ ...entry, relayUrl: OFFLINE_RELAY, created: {
-      state: olderState(format, await script()), membership: { role: "owner", token: randomBytes(32).toString("base64url") },
+      state: await olderScript(format), membership: { role: "owner", token: randomBytes(32).toString("base64url") },
       complete: () => Promise.resolve(true)
     } }), { ok: false, reason: "enter-failed" });
     assert.equal(sharedSession(), false);

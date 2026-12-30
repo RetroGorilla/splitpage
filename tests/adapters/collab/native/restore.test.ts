@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as Y from "yjs";
-import { createNativeShareSnapshot } from "../../../../src/adapters/collab/native/convert.ts";
+import { documentToFormat4 } from "../../../../src/adapters/collab/format4/convert.ts";
 import { prepareNativeHistoryRestore } from "../../../../src/adapters/collab/native/restore.ts";
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
 import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
@@ -352,7 +352,7 @@ test("new native writers redraw an initial ID inside the reserved range", () => 
     }
   });
   try {
-    const snapshot = createNativeShareSnapshot(document, conversion);
+    const snapshot = documentToFormat4(document, cells);
     const sessions = [
       openNativeSession({ kind: "empty" }, { actor: "Editor", sanitize: String }),
       openNativeSession({ kind: "document", document, conversion }, { actor: "Editor", sanitize: String }),

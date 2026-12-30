@@ -31,7 +31,6 @@ import { screen } from "../../../../src/bootstrap/wiring/ports/screen.ts";
 import { cycleRowStatus } from "../../../../src/bootstrap/wiring/beat-status.ts";
 import { setCellSelection } from "../../../../src/features/common/cell-selection.ts";
 import { NAME, ORIGIN, serverHarness } from "./server-harness.ts";
-import { structureScript } from "./structure-harness.ts";
 import { RelayBridge, RelaySignals } from "./relay-harness.ts";
 import { sharedHistoryHttp } from "../../../../src/adapters/collab/native/version-http.ts";
 import { prepareNativeHistoryRestore } from "../../../../src/adapters/collab/native/restore.ts";
@@ -539,7 +538,7 @@ test("a picture held only in memory cannot complete a retained join", { timeout:
 
 test("a stalled Format 3 reopen preload times out and opens the retained copy", { timeout: 10_000 }, async t => {
   const entry = identity("preload-timeout"), opened = capture();
-  const credential = olderInvitation(), state = olderState(3, structureScript({ A: "Retained narration" }));
+  const credential = olderInvitation(), state = olderState(3, "Retained narration");
   assert.deepEqual(await hook().enterRetained({ ...entry, invitation: { ...credential, state }, connect: opened.connect }), ok);
   await rewireRunningApp({});
   await finishStartup();
@@ -622,7 +621,7 @@ for (const route of ["catalogue", "guest link", "divergent copy"]) {
     const link = route === "guest link", divergent = route === "divergent copy";
     const kit = serverHarness(t), owner = kit.provision(NAME);
     kit.seed();
-    const state = olderState(3, structureScript({ R: "word" }));
+    const state = olderState(3, "word");
     const converted = upgradeNativeToFormat4(state);
     {
       using db = openWriter(kit.directory);
