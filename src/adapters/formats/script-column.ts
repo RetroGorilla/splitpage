@@ -5,11 +5,28 @@ const SPOKEN = /^(?:dialog(?:ue)?|narration|vo|voiceover|script)s?$/;
 // why: a dash or "N/A" fills a cell without putting anything in it.
 const NOTHING = /^(?:[\p{Pd}\u2212]+|n\/a|none)?$/iu;
 
+const plain = (cell: string): string => cell.replace(/<br\s*\/?>/gi, " ").trim();
+
 function textIn(cells: readonly string[]): number {
   return cells.reduce((total, cell) => {
-    const text = cell.replace(/<br\s*\/?>/gi, " ").trim();
+    const text = plain(cell);
     return NOTHING.test(text) ? total : total + text.length;
   }, 0);
+}
+
+// why: a reimport works these out from the script again, so leaving them out of Splitpage's own table loses nothing.
+const OWN_DERIVED = /^(?:beat|start|read|b-?roll)$/i;
+const NUMBERING = /^(?:#|no\.?|number|index|beat|scene|shot|row)$/i;
+const ROW_NUMBER = /^(?:[A-Z]+\.)?\d{1,4}[a-z]?\.?$/i;
+
+export function leftOutColumns(header: readonly string[], used: (column: number) => boolean, cells: ColumnCells, own: boolean): string[] {
+  return header.flatMap((cell, column) => {
+    const name = plain(cell).replace(/\s+/g, " ").replace(/\s*:$/, "");
+    if (!name || used(column) || own && OWN_DERIVED.test(name)) return [];
+    const unset = own && /^status$/i.test(name) ? "To do" : "";
+    const filled = cells(column).map(plain).filter(text => !NOTHING.test(text) && text !== unset);
+    return !filled.length || NUMBERING.test(name) && filled.every(text => ROW_NUMBER.test(text)) ? [] : [name];
+  });
 }
 
 function scriptColumn(header: readonly string[], label: "visual" | "audio", alias: Alias): number {
