@@ -44,6 +44,7 @@ interface ExportPreviewPort {
   readonly narration: (doc: ExportDocument, options: { directions?: boolean }) => ExportDocument["beats"];
   readonly meta: (doc: ExportDocument) => string;
   readonly statusLine: (doc: ExportDocument) => string;
+  readonly printedNoBeats: string;
   readonly scenes: (doc: ExportDocument) => { name: string; total: string; start: number }[];
   readonly shotSummary: (doc: ExportDocument) => string;
   readonly commentCount: (doc: ExportDocument) => number;

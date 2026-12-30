@@ -53,7 +53,7 @@ function mount(t: TestContext, options: { loaded?: boolean; reasons?: Reasons } 
     text: { cellOf: unused },
     preview: {
       facts: unused, shots: unused, breakdown: unused, beats: unused, narration: unused, runs: unused,
-      meta: unused, statusLine: unused, scenes: unused, shotSummary: unused, commentCount: unused, markdown: unused, markdownTable: unused, tagColor: unused
+      meta: unused, statusLine: unused, printedNoBeats: "", scenes: unused, shotSummary: unused, commentCount: unused, markdown: unused, markdownTable: unused, tagColor: unused
     }
   };
   const controls = startExportDialog(ports);
