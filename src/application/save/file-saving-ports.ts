@@ -37,12 +37,20 @@ export type FileSaveTarget =
   | { readonly kind: "handle"; readonly handle: FileSaveHandle; readonly picked: boolean }
   | { readonly kind: "download" };
 
+export interface FileWriteCallbacks {
+  readonly stillSaving?: (() => boolean) | undefined;
+  readonly settle?: (() => Promise<void>) | undefined;
+  readonly closing?: () => void;
+  readonly unchanged?: () => Promise<boolean>;
+  readonly keepWaiting?: () => boolean;
+}
+
 export interface FileSaveTargets {
   readonly dialogs: (suggestedName: string, beside?: unknown) => FileSaveDialogs;
   readonly pick: (dialogs: FileSaveDialogs) => Promise<FileSaveTarget | { readonly kind: "cancelled" }>;
   readonly existing: (handle: FileSaveHandle) => FileSaveTarget;
   readonly checkConflict: (handle: FileSaveHandle, lastModified: number | null | undefined, size?: number) => Promise<FileSaveCheck>;
-  readonly write: (handle: FileSaveHandle, body: string, stillSaving?: () => boolean, settle?: () => Promise<void>, closing?: () => void, unchanged?: () => Promise<boolean>, keepWaiting?: () => boolean) => Promise<{ readonly lastModified: number | null } | "busy" | null>;
+  readonly write: (handle: FileSaveHandle, body: string, callbacks?: FileWriteCallbacks) => Promise<{ readonly lastModified: number | null } | "busy" | null>;
   readonly holds: (handle: FileSaveHandle, body: string, lastModified: number | null) => Promise<boolean>;
   readonly same: (a: FileSaveHandle, b: FileSaveHandle) => Promise<boolean>;
   readonly fingerprint: (handle: FileSaveHandle, matching?: string) => Promise<string>;
