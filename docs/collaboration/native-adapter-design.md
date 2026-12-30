@@ -1418,6 +1418,7 @@ an open draft is offered for copying and a command is refused. The reader works 
 commands all use its answer. An explicit merge uses `mergedInto` for the removed record's own ID. The Inspector follows
 that link, while the Production panel closes the rename and keeps its draft for copying. The merge updates shot props
 it has seen. A prop added concurrently under the removed ID keeps its fallback name, as on 0.9.1.
+A rename writes the new name on the shot props it has seen, and moves a prop whose item was deleted to the item of that name.
 [Shared rename tests](../../tests/adapters/collab/native/tag-rename-shared.test.ts) and the
 [open box tests](../../src/test/open-boxes-co-writer-app.test.mjs) cover both.
 

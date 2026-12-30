@@ -722,13 +722,15 @@ export function brollPropsRenamed(
 ): BrollPropsChange[] {
   const out: BrollPropsChange[] = [];
   if (!state || !Array.isArray(state.brollShots)) return out;
-  const oldNorm = normalizeTagName(oldName);
+  const oldNorm = normalizeTagName(oldName), living = new Set(state.productionTags.map(tag => tag?.id));
+  // why: a prop whose item was deleted shows the item standing under its name, so it goes where that item goes
+  const loose = (p: BrollPropRef) => !p.id || !living.has(p.id);
   (state.brollShots as readonly BrollShot[]).forEach(function (rec, at) {
     if (!Array.isArray(rec.props) || !rec.props.length) return;
     let changed = false;
     const next = rec.props.map(function (p: BrollPropRef | null | undefined) {
       if (!p) return p;
-      if ((fromId && p.id === fromId) || (oldNorm && !p.id && normalizeTagName(p.name) === oldNorm)) {
+      if ((fromId && p.id === fromId) || (oldNorm && loose(p) && normalizeTagName(p.name) === oldNorm)) {
         changed = true;
         return Object.assign({}, p, { id: toId || p.id, name: toName });
       }

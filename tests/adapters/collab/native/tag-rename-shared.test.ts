@@ -995,3 +995,31 @@ for (const lower of ["first", "second"]) test("an old id leads to none of severa
     } finally { undo.destroy(); }
   }, NO_RECORD[0][1], scriptSource(LATER_ROWS), true);
 });
+
+test("a shot whose prop was deleted follows the new item of that name through a rename, beside what a co-writer does at once", TIMEOUT, () => {
+  registryCopies((left, right, settle) => {
+    const props = (copy: NativeScript) => (copy.reader.document().brollShots[0]?.props ?? []).map(prop => prop?.name);
+    const both = (expected: readonly string[]) => { for (const copy of [left, right]) assert.deepEqual(props(copy), expected); };
+    const undo = openNativeUndo(left);
+    try {
+      assert.equal(changeNativeRegistry(left, { kind: "remove", collection: "tags", ids: ["t_lamp"] }).kind, "written");
+      settle();
+      assert.equal(changeNativeRegistry(right, { kind: "create", collection: "tags", fields: { cat: "prop", name: "Lamp" } }).kind, "written");
+      settle();
+      both(["Lamp"]);
+      const again = left.reader.document().productionTags.find(tag => tag?.name === "Lamp")?.id;
+      assert.ok(again && again !== "t_lamp");
+      written(rename(left, again, "Desk lamp"));
+      assert.equal(changeNativeRegistry(right, { kind: "addProp", id: "bs1", prop: "Rope" }).kind, "written");
+      settle();
+      both(["Desk lamp", "Rope"]);
+      assert.equal(undo.undo().kind, "written");
+      settle();
+      both(["Lamp", "Rope"]);
+      assert.equal(undo.redo().kind, "written");
+      assert.equal(changeNativeRegistry(right, { kind: "removeProp", id: "bs1", prop: "t_rope" }).kind, "written");
+      settle();
+      both(["Desk lamp"]);
+    } finally { undo.destroy(); }
+  }, undefined, undefined, true);
+});

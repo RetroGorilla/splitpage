@@ -241,7 +241,7 @@
     {
       "label": "broll-props-renamed-no-id",
       "file": "src/core/production/broll.ts",
-      "find": "(oldNorm && !p.id && normalizeTagName(p.name) === oldNorm)",
+      "find": "(oldNorm && loose(p) && normalizeTagName(p.name) === oldNorm)",
       "replace": "(oldNorm && normalizeTagName(p.name) === oldNorm)"
     },
     {
