@@ -29,24 +29,12 @@ type Write = () => void;
 type Addition = NativeWriterEdit["create"][number];
 const blockKey = ({ kind, id }: NativeWriterEdit["order"][number]) => kind === "beat" ? beatKey(id) : headingKey(id);
 
-// why: new beats put in place of a scene's last ones keep that scene, while a scene hidden before the edit takes none
-function refilledHeadings(s: Format4Session, order: readonly string[], additions: ReadonlyMap<string, Addition>, gone: ReadonlySet<string>) {
-  const emptied = new Set<string>(), refilled = new Set<string>();
-  let heading = "";
-  for (const key of s.order.ids()) {
-    if (!visible(s, key)) continue;
-    if (key.startsWith("h:")) heading = key;
-    else if (gone.has(key)) emptied.add(heading);
-  }
-  heading = "";
-  for (const key of order) {
-    if (key.startsWith("h:")) heading = key;
-    else if (additions.has(key) && emptied.has(heading)) refilled.add(heading);
-  }
-  return refilled;
+// why: a heading the edit keeps over a beat, new or taken from a removed heading, is shown whatever it held before
+function filledHeadings(order: readonly string[]) {
+  return new Set(order.filter((key, i) => key.startsWith("h:") && order[i + 1]?.startsWith("b:")));
 }
 
-function plan(s: Format4Session,script: StrandEditingScript, edit: NativeWriterEdit, stamp: NativeEditStamp | undefined, body?: NativeCommentBodyPorts,
+function plan(s: Format4Session, script: StrandEditingScript, edit: NativeWriterEdit, stamp: NativeEditStamp | undefined, body?: NativeCommentBodyPorts,
   before: readonly Write[] = []) {
   const encoded = encodeNativeEditStamp(stamp);
   if (encoded === null) return null;
@@ -162,7 +150,7 @@ function plan(s: Format4Session,script: StrandEditingScript, edit: NativeWriterE
   }
   if (edit.removeHeadings.length) {
     const gone = new Set(edit.removeBeats.map(beatKey));
-    writes.push(lowerHiddenScenes(s, new Set(edit.removeHeadings.map(headingKey)), gone, refilledHeadings(s, order, additions, gone)));
+    writes.push(lowerHiddenScenes(s, new Set(edit.removeHeadings.map(headingKey)), gone, filledHeadings(order)));
   }
   for (const id of edit.removeComments) writes.push(() => roots.comments.get(id)?.set("removed", true));
   const listed = new Set(order);
