@@ -32,39 +32,154 @@ function reopens(writer: Copy) {
   finally { reopened.close(); }
 }
 
+// why: Format 4 copies the words after a cut to the new beat, so two unseen cuts of one Visual show those words twice
 for (const [a, b] of [[2, 3], [3, 2]] as const) {
-  for (const second of [5, 8]) {
-    test(`two offline Visual cuts lose no word and settle the same on both copies (${a}, ${b} at ${second})`, t => {
+  const byWriter = <T>(left: T, right: T): readonly T[] => a < b ? [left, right] : [right, left];
+
+  for (const [second, lower] of [[5, "at the lamp"], [8, "the lamp"]] as const) {
+    test(`two offline Visual cuts each keep their own lower part, including Undo and Redo (${a}, ${b} at ${second})`, t => {
       const bytes = seed(), left = noticeCopy(bytes, a), right = noticeCopy(bytes, b);
       t.after(left.close);
       t.after(right.close);
-      split(left, 5);
-      split(right, second);
+      const early = split(left, 5), late = split(right, second);
       sync(left, right);
-      const shown = text(left).join("");
-      for (const word of ["Look ", "at ", "the ", "lamp"]) assert.ok(shown.includes(word), shown);
+      assert.deepEqual(text(left), ["Look ", ...byWriter("at the lamp", lower), "", ""]);
+      assert.deepEqual(left.document().rows.map(row => row.id), ["A", ...byWriter(early, late), "B", "C"]);
+      const whole = left.document();
       reopens(left);
+      assert.equal(left.commands.undo().kind, "written");
+      sync(left, right);
+      assert.deepEqual(text(left), ["Look at the lamp", lower, "", ""]);
+      assert.equal(right.commands.undo().kind, "written");
+      sync(right, left);
+      assert.deepEqual(text(right), ["Look at the lamp" + lower, "", ""]);
+      assert.equal(right.commands.redo().kind, "written");
+      sync(right, left);
+      assert.deepEqual(text(right), ["Look at the lamp", lower, "", ""]);
+      assert.equal(left.commands.redo().kind, "written");
+      sync(left, right);
+      assert.deepEqual(left.document(), whole);
     });
   }
 
-  test(`a letter typed offline in the half a Visual cut moves is kept, through Undo and Redo (${a}, ${b})`, t => {
+  test(`a letter typed offline in the half a Visual cut moves stays in the upper beat until the cut is undone (${a}, ${b})`, t => {
     const bytes = seed(), writer = noticeCopy(bytes, a), peer = noticeCopy(bytes, b);
     t.after(writer.close);
     t.after(peer.close);
-    split(writer, 5);
+    const cursor = peer.presencePoint("A", "visualText", 9, 0);
+    assert.ok(cursor);
+    const child = split(writer, 5);
     assert.equal(peer.commands.typeText(noticeRange(peer, "A", "visual", 9), "X", {}).kind, "written");
     sync(peer, writer);
-    const letters = () => text(writer).join("").split("").sort().join("");
-    const expected = "Look at the lampX".split("").sort().join("");
-    assert.equal(letters(), expected);
+    assert.deepEqual(text(writer), ["Look X", "at the lamp", "", ""]);
+    assert.equal(peer.presenceOffset(child, "visualText", cursor), null);
+    assert.equal(peer.presenceOffset("A", "visualText", cursor), 6);
     assert.equal(writer.commands.undo().kind, "written");
     sync(writer, peer);
-    assert.equal(letters(), expected);
+    assert.deepEqual(text(peer), ["Look at tXhe lamp", "", ""]);
     assert.equal(writer.commands.redo().kind, "written");
     sync(writer, peer);
+    assert.deepEqual(text(peer), ["Look X", "at the lamp", "", ""]);
     assert.equal(peer.commands.undo().kind, "written");
     sync(peer, writer);
     assert.deepEqual(text(writer), ["Look ", "at the lamp", "", ""]);
+  });
+
+  test(`consecutive cuts in one copy stay together beside a cut from a peer (${a}, ${b})`, t => {
+    const bytes = seed(), writer = noticeCopy(bytes, a), peer = noticeCopy(bytes, b);
+    t.after(writer.close);
+    t.after(peer.close);
+    const child = split(writer, 5);
+    split(writer, 3, child);
+    split(peer, 12);
+    sync(peer, writer);
+    assert.deepEqual(text(peer), ["Look ", ...byWriter(["at ", "the lamp"], ["lamp"]).flat(), "", ""]);
+    reopens(writer);
+  });
+
+  test(`a peer insertion after the moved break stays on the right, and keeps a beat of its own after Undo (${a}, ${b})`, t => {
+    const writer = noticeCopy(seed("Wide", "shot"), a);
+    t.after(writer.close);
+    assert.equal(writer.commands.joinRow("B", "A", " ").kind, "written");
+    const child = split(writer, 2);
+    const peer = noticeCopy(writer.encodeState(), b);
+    t.after(peer.close);
+    assert.equal(peer.commands.typeText(noticeRange(peer, child, "visual", 3), "X", {}).kind, "written");
+    sync(peer, writer);
+    assert.deepEqual(text(writer), ["Wi", "de<br>Xshot", ""]);
+    assert.equal(writer.commands.undo().kind, "written");
+    sync(writer, peer);
+    assert.deepEqual(text(writer), ["Wide<br>shot", "X", ""]);
+    assert.equal(writer.commands.redo().kind, "written");
+    sync(writer, peer);
+    assert.deepEqual(text(writer), ["Wi", "de<br>Xshot", ""]);
+  });
+
+  test(`consecutive joined cuts stay together beside an independent cut (${a}, ${b})`, t => {
+    const writer = noticeCopy(seed("Wide", "shot"), a);
+    t.after(writer.close);
+    assert.equal(writer.commands.joinRow("B", "A", " ").kind, "written");
+    const peer = noticeCopy(writer.encodeState(), b);
+    t.after(peer.close);
+    const child = split(writer, 2);
+    split(writer, 2, child);
+    split(peer, 6);
+    sync(peer, writer);
+    const cut = ["Wi", ...byWriter(["de", "<br>shot"], ["hot"]).flat(), ""];
+    assert.deepEqual(text(writer), cut);
+    reopens(peer);
+    assert.equal(writer.commands.undo().kind, "written");
+    sync(writer, peer);
+    assert.deepEqual(text(peer), ["Wi", ...byWriter("de<br>shot", "hot"), ""]);
+    assert.equal(writer.commands.redo().kind, "written");
+    sync(writer, peer);
+    assert.deepEqual(text(writer), cut);
+  });
+
+  test(`rejoining a whole Visual after a zero cut keeps each later cut's lower part whole (${a}, ${b})`, t => {
+    const seedCopy = noticeCopy(seed("Wide", "shot"), 4);
+    t.after(seedCopy.close);
+    assert.equal(seedCopy.commands.joinRow("B", "A", " ").kind, "written");
+    const child = split(seedCopy, 0);
+    assert.equal(seedCopy.commands.joinRow(child, "A", " ").kind, "written");
+    assert.deepEqual(text(seedCopy), ["Wide<br>shot", ""]);
+    const bytes = seedCopy.encodeState(), left = noticeCopy(bytes, a), right = noticeCopy(bytes, b);
+    t.after(left.close);
+    t.after(right.close);
+    split(left, 2);
+    split(right, 1);
+    sync(left, right);
+    const cut = ["W", ...byWriter("de<br>shot", "ide<br>shot"), ""];
+    assert.deepEqual(text(left), cut);
+    reopens(right);
+    assert.equal(left.commands.undo().kind, "written");
+    sync(left, right);
+    assert.deepEqual(text(left), ["Wde<br>shot", "ide<br>shot", ""]);
+    assert.equal(left.commands.redo().kind, "written");
+    sync(left, right);
+    assert.deepEqual(text(left), cut);
+  });
+
+  test(`two writers cut a joined Visual across three fields (${a}, ${b})`, t => {
+    const first = noticeCopy(seed("Wide", "shot", "now"), 4);
+    t.after(first.close);
+    assert.equal(first.commands.joinRow("C", "B", " ").kind, "written");
+    assert.equal(first.commands.joinRow("B", "A", " ").kind, "written");
+    const bytes = first.encodeState();
+    for (const x of [0, 2, 4, 5, 6, 9, 10, 13]) for (const y of [0, 2, 4, 5, 6, 9, 10, 13]) {
+      const left = noticeCopy(bytes, a), right = noticeCopy(bytes, b);
+      try {
+        split(left, x);
+        split(right, y);
+        sync(left, right);
+        const words = "Wide\nshot\nnow", upper = words.slice(0, Math.min(x, y));
+        const html = (value: string) => value.replaceAll("\n", "<br>");
+        assert.deepEqual(text(left), [upper, ...byWriter(words.slice(x), words.slice(y))].map(html));
+        assert.equal(left.commands.undo().kind, "written");
+        sync(left, right);
+        assert.deepEqual(text(right), [upper + words.slice(x), words.slice(y)].map(html));
+      } finally { left.close(); right.close(); }
+    }
   });
 }
 

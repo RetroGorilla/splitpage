@@ -238,23 +238,25 @@ test("Writer: Join Back across a scene heading refuses with the standalone notic
   land(f);
 });
 
-test("Writer: Join Back while a co-writer types in the upper beat keeps their letter on both copies and through undo", async t => {
-  const f = await enter(t);
-  const at = f.peer.commands.anchorText({ beat: "r1", cell: "narration" }, 0);
-  assert.equal(at.kind, "anchored");
-  written(f.peer.commands.typeText(at.range, "X", {}));
-  menuJoin("r2", "back");
-  await agree(f);
-  assert.equal(app().rows.length, 2);
-  assert.equal(app().rows[0].id, "r1");
-  assert.match(app().rows[0].audioText, /^XAlpha <strong>one<\/strong>\. Beta /);
-  undoKey();
-  await agree(f);
-  assert.deepEqual(app().rows.map(row => row.id), ["r1", "r2", "r3"]);
-  assert.match(app().rows[0].audioText, /^X/);
-  assert.deepEqual(f.notices(), [KEPT_BOTH]);
-  land(f);
-});
+for (const typed of ["r1", "r2"]) {
+  test(`Writer: Join Back while a co-writer types in ${typed} keeps both letters on both copies, and undo keeps the co-writer's letter`, async t => {
+    const f = await enter(t);
+    const at = f.peer.commands.anchorText({ beat: typed, cell: "narration" }, 0);
+    assert.equal(at.kind, "anchored");
+    written(f.peer.commands.typeText(at.range, "X", {}));
+    menuJoin("r2", "back");
+    await agree(f);
+    assert.equal(app().rows.length, 2);
+    assert.equal(app().rows[0].id, "r1");
+    assert.match(app().rows[0].audioText, typed === "r1" ? /^XAlpha <strong>one<\/strong>\. Beta / : /^Alpha <strong>one<\/strong>\.X Beta /);
+    undoKey();
+    await agree(f);
+    assert.deepEqual(app().rows.map(row => row.id), ["r1", "r2", "r3"]);
+    assert.match(app().rows[typed === "r1" ? 0 : 1].audioText, /^X/);
+    assert.deepEqual(f.notices(), [KEPT_BOTH]);
+    land(f);
+  });
+}
 
 for (const [name, join] of [["Alt+Backspace", () => keydown(root(), "Backspace", { altKey: true })], ["Join Next", () => menuJoin("r1", "next")]]) {
   test(`Writer: ${name} right after typing keeps the typed letter in the joined beat, and undo keeps the letter`, async t => {

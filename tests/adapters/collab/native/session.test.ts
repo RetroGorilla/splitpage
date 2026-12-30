@@ -822,14 +822,13 @@ test("the guarded narration resolver refuses a root-named caller position withou
   });
   const roots = [...session.ydoc.share.keys()];
   assert.equal(session.narrationOffset("A", { get from() { return reads(); } }), null);
-  const count = reads.mock.callCount();
-  assert.ok(count > 0);
+  assert.equal(reads.mock.callCount(), 2);
   assert.deepEqual([...session.ydoc.share.keys()], roots);
   assert.deepEqual(session.encodeState(), bytes);
   const release = session.holdIngress();
   try {
     assert.equal(session.narrationOffset("A", { get from() { return reads(); } }), null);
-    assert.equal(reads.mock.callCount(), count);
+    assert.equal(reads.mock.callCount(), 2);
   } finally { release(); }
 });
 
@@ -1175,6 +1174,7 @@ test("close during a command delivers the committed document before retiring und
   await Promise.resolve();
   assert.equal(destroyDoc.mock.callCount(), 1);
   assert.deepEqual(changes, ["changed:xa", "closed"]);
+  assert.equal(session.document().rows[0]?.audioText, "xa");
   assert.deepEqual(late, []);
   const reopened = open({ kind: "state", state: closedState(closed, "requested") });
   t.after(reopened.close);
@@ -1505,10 +1505,9 @@ test("both empty undo and empty redo stop capture before starting their press", 
   t.after(session.close);
   const stop = t.mock.method(Y.UndoManager.prototype, "stopCapturing");
   unchanged(session, session.commands.undo, UNCHANGED);
-  const stops = stop.mock.callCount();
-  assert.ok(stops > 0);
+  assert.equal(stop.mock.callCount(), 2);
   unchanged(session, session.commands.redo, UNCHANGED);
-  assert.equal(stop.mock.callCount(), 2 * stops);
+  assert.equal(stop.mock.callCount(), 4);
 });
 
 test("a taken minted ID refuses without writing until a local write advances the clock", t => {
