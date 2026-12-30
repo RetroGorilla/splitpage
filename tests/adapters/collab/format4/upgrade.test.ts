@@ -20,8 +20,7 @@ function edit(bytes: Uint8Array, change: (title: Y.Text) => void) {
 
 for (const format of [1, 2, 3]) {
   test("Format " + format + " upgrades once and retains the conversion cut after new edits", () => {
-    const first = seed();
-    const source = format === 1 ? first : storedCopy("restore " + String(format));
+    const first = storedCopy("restore 1"), source = storedCopy("restore " + String(format));
     const original = source.slice();
     const head = edit(source, title => title.insert(0, "New "));
     const state = f.upgradeNativeToFormat4(head);

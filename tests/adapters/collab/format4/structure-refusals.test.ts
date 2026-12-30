@@ -11,7 +11,8 @@ import { beat, structureScript } from "../native/structure-harness.ts";
 type Commands = RestoreTestSession["commands"];
 const state = sharedState(structureScript({ A: "one", B: "two", C: "three", D: "four" }, { B: "lamp" }, [{ id: "H", name: "Scene", before: "C" }]));
 
-const REFUSED: Record<string, (commands: Commands, session: RestoreTestSession) => { readonly kind: string }> = {
+const REASONS = { splitting: "range", joining: "above", removing: "missing", adding: "missing", moving: "missing" } as const;
+const REFUSED: Record<`${keyof typeof REASONS} ${string}`, (commands: Commands, session: RestoreTestSession) => object> = {
   "splitting at a selection": (c, s) => c.splitRow(anchor(s, 0, 2)),
   "splitting narration at a caret in the Visual": (c, s) => c.splitRow(anchor(s, 1, 1, "B", "visual")),
   "splitting at a malformed caret": c => c.splitRow({} as NativeTextRange),
@@ -32,7 +33,7 @@ for (const [what, run] of Object.entries(REFUSED)) test(`${what} is refused and 
   const session = open(state, 5001);
   t.after(session.close);
   const before = session.encodeState();
-  assert.equal(run(session.commands, session).kind, "refused");
+  assert.deepEqual(run(session.commands, session), { kind: "refused", reason: REASONS[what.split(" ")[0] as keyof typeof REASONS] });
   assert.deepEqual(session.encodeState(), before);
   assert.equal(session.commands.undo().kind, "unchanged");
 });
@@ -42,14 +43,25 @@ const UNMOVED: Record<string, readonly [readonly NativeMoveBlock[], NativeMoveBl
   "one beat named twice": [[beat("B"), beat("B")], beat("A")],
   "no beat": [[], beat("A")],
   "a drop beside a beat that is gone": [[beat("B")], beat("gone")],
-  "a drop where the beat already stands": [[beat("A")], beat("B")]
+  "a beat to where it already stands": [[beat("A")], beat("B")],
+  "the last beat to the end": [[beat("D")], null],
+  "a scene header and its beats to where they stand": [[{ kind: "heading", id: "H" }, beat("C"), beat("D")], null],
+  "a beat to the end of the scene above it": [[beat("B")], { kind: "heading", id: "H" }]
 };
 
 for (const [what, [blocks, target]] of Object.entries(UNMOVED)) test(`moving ${what} writes nothing`, t => {
   const session = open(state, 5001);
   t.after(session.close);
   const before = session.encodeState();
-  assert.notEqual(session.commands.moveBlocks(blocks, target).kind, "written");
+  assert.deepEqual(session.commands.moveBlocks(blocks, target), { kind: "unchanged" });
+  assert.deepEqual(session.encodeState(), before);
+});
+
+test("moving a scene to where it stands writes nothing", t => {
+  const session = open(state, 5001);
+  t.after(session.close);
+  const before = session.encodeState();
+  assert.deepEqual(session.commands.moveHeading("H", null), { kind: "unchanged" });
   assert.deepEqual(session.encodeState(), before);
 });
 

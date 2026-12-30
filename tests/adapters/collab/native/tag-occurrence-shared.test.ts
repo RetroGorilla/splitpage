@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as Y from "yjs";
 import { changeNativeRegistry } from "../../../../src/adapters/collab/native/registry-commands.ts";
+import { declareNativeRoots } from "../../../../src/adapters/collab/native/roots.ts";
 import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
 import { openNativeUndo } from "../../../../src/adapters/collab/native/undo-commands.ts";
 import { renameRewrites } from "../../../../src/application/commands/tag-rewrites.ts";
@@ -169,6 +170,28 @@ test("a case-only or formatting-only finish keeps the comment, link or direction
         } finally { undo.destroy(); }
       }, undefined, registrySource({ rows, comments: [NOTE], productionTags: [...registrySource().productionTags, ...EXTRA_TAGS] }), true);
     }
+  }
+});
+
+test("in a row with joined beats a finish is refused and writes nothing, so it never changes a mention the author did not choose", TIMEOUT, () => {
+  const hat = span("prop", "Hat", "Hat");
+  for (const [glue, a, b, finishes] of [
+    [" ", "x " + hat, hat + " y " + hat, [
+      ["keep", 1, plain("HAT")], ["rename", 1, [{ text: "Cap", marks: { b: true } }]], ["rename", 2, [{ text: "Cap", marks: { b: true } }]]
+    ]],
+    ["", "x " + span("prop", "Hat", "Ha"), span("prop", "Hat", "t") + " y", [["rename", 0, [{ text: "Cap", marks: { b: true } }]]]]
+  ] as const) {
+    const rows = [{ id: "A", visualText: a, audioText: "One" }, { id: "B", visualText: b, audioText: "Two" }];
+    registryCopies(left => {
+      declareNativeRoots(left.doc).beats.get("B")?.set("joined", { into: "A", glue });
+      assert.equal(left.reader.rowMembers("A").length, 2);
+      for (const [how, ordinal, edited] of finishes) {
+        const before = Y.encodeStateAsUpdate(left.doc), occurred = occurrence("A", "visualText", ordinal, "Hat", edited);
+        const result = how === "keep" ? keep(left, "prop", "Hat", occurred) : finish(left, "t_hat", "Cap", occurred);
+        assert.deepEqual(result, { kind: "refused", reason: "range" }, how + " " + ordinal + " " + JSON.stringify(glue));
+        assert.deepEqual(Y.encodeStateAsUpdate(left.doc), before);
+      }
+    }, undefined, registrySource({ rows, productionTags: [...registrySource().productionTags, ...EXTRA_TAGS] }));
   }
 });
 

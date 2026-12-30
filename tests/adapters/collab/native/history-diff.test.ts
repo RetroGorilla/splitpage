@@ -9,7 +9,7 @@ import { toHtml } from "../../../../src/core/text/html.ts";
 import type { Run } from "../../../../src/core/text/runs.ts";
 import { imageRecordOf } from "../../../../src/core/document/media.ts";
 import type { SharedHistoryBeatDiff } from "../../../../src/application/collaboration/history-changes.ts";
-import { png, sharedState } from "./helpers.ts";
+import { convertedScript, png, sharedState } from "./helpers.ts";
 import { BODY_PORTS } from "./record-harness.ts";
 import { open, written } from "./restore-harness.ts";
 
@@ -21,7 +21,7 @@ const seedDoc = migrateRows({
     { id: "C", audioText: "charlie", visualText: "c" }
   ]
 });
-const baseline = sharedState(seedDoc);
+const baseline = sharedState(seedDoc), oldBaseline = Y.encodeStateAsUpdate(convertedScript(seedDoc, 3000).doc);
 
 function anchor(session: ReturnType<typeof openNativeSession>, beat: string, from: number, to = from) {
   const out = session.commands.anchorText({ beat, cell: "narration" }, from, to);
@@ -51,15 +51,16 @@ function cut(source: Y.Doc, marker: Y.Snapshot) {
 
 function runCase(
   prepare: ((session: ReturnType<typeof openNativeSession>) => void) | null,
-  action: (session: ReturnType<typeof openNativeSession>) => void
+  action: (session: ReturnType<typeof openNativeSession>) => void,
+  seed = baseline
 ) {
-  const session = openNativeSession({ kind: "state", state: baseline }, {
+  const session = openNativeSession({ kind: "state", state: seed }, {
     actor: "Fixture", sanitize: value => BODY_PORTS.sanitize(typeof value === "string" ? value : "")
   });
   session.ydoc.clientID = 4000;
   const source = new Y.Doc({ gc: false });
   declareNativeRoots(source);
-  Y.applyUpdate(source, baseline);
+  Y.applyUpdate(source, seed);
   session.subscribeLocalUpdates(packet => Y.applyUpdate(source, packet));
   prepare?.(session);
   const beforeMarker = Y.snapshot(source);
@@ -68,7 +69,7 @@ function runCase(
   const beforeDoc = cut(source, beforeMarker);
   const afterDoc = cut(source, afterMarker);
   try {
-    const result = diffNativeSnapshots(beforeDoc, afterDoc);
+    const result = diffNativeSnapshots(beforeDoc, afterDoc, { source, before: beforeMarker, after: afterMarker });
     const reopened = cut(source, beforeMarker);
     reopened.destroy();
     const serialized = JSON.stringify(result.diff);
@@ -223,6 +224,25 @@ test("spike case 6: undoing a join shows removed tail on the head row and marks 
   assert.equal(plain(beats[1] as SharedHistoryBeatDiff, "visual"), "b");
 });
 
+test("spike case 7: missing beat record shows recovered narration on the receiving beat and marks the lost beat removed", () => {
+  const diff = runCase(null, session => {
+    session.ydoc.getMap("beats").delete("B");
+  }, oldBaseline);
+  assert.equal(diff.hasChanges, true);
+  const beats = beatsOf(diff);
+  assert.deepEqual(beats.map(beat => [beat.id, beat.status, beat.moved]), [
+    ["A", "changed", false],
+    ["B", "removed", false],
+    ["C", "unchanged", false]
+  ]);
+  assert.deepEqual(beats[0]?.narration.parts, [
+    { kind: "same", text: "alpha" },
+    { kind: "added", text: "bravo" }
+  ]);
+  assert.equal(beats[0]?.visual.changed, false);
+  assert.equal(plain(beats[1] as SharedHistoryBeatDiff, "narration"), "bravo");
+});
+
 test("spike case 8: format-only change marks changed formatting and keeps formatted runs", () => {
   const diff = runCase(null, session => {
     written(session.commands.formatText(anchor(session, "B", 1, 3), { kind: "plain", mark: "b", on: true }));
@@ -272,6 +292,31 @@ test("a packaging-only change counts as a change and lists its thumbnail picture
   const [before, after] = separately(edit => { written(edit.commands.changePackaging({ kind: "addThumbnail", imageRef: picture })); });
   try { assert.deepEqual(diffNativeSnapshots(before, after).hashes, [picture.sha256]); }
   finally { before.destroy(); after.destroy(); }
+});
+
+for (const [format, seed] of [["Format 1", oldBaseline], ["Format 4", baseline]] as const) test(`${format}: aligned narration uses Yjs paired delta identity for repeated characters`, () => {
+  const firstDeleted = runCase(
+    session => { written(session.commands.typeText(anchor(session, "B", 5), "oo", {})); },
+    session => { written(session.commands.deleteText(anchor(session, "B", 5, 6))); },
+    seed
+  );
+  const secondDeleted = runCase(
+    session => { written(session.commands.typeText(anchor(session, "B", 5), "oo", {})); },
+    session => { written(session.commands.deleteText(anchor(session, "B", 6, 7))); },
+    seed
+  );
+  assert.deepEqual(beatsOf(firstDeleted)[1]?.narration.parts, format === "Format 1" ? [
+    { kind: "same", text: "bravo" },
+    { kind: "removed", text: "o" },
+    { kind: "same", text: "o" }
+  ] : [
+    { kind: "same", text: "bravoo" },
+    { kind: "removed", text: "o" }
+  ]);
+  assert.deepEqual(beatsOf(secondDeleted)[1]?.narration.parts, [
+    { kind: "same", text: "bravoo".slice(0, 6) },
+    { kind: "removed", text: "o" }
+  ]);
 });
 
 const picture = imageRecordOf(png);
@@ -619,3 +664,27 @@ for (const reverse of [false, true]) {
     }
   });
 }
+
+test("independent visual text histories show both rich cuts without claiming an atom moved", () => {
+  const before = convertedScript(seedDoc, 3001), after = convertedScript(seedDoc, 3002);
+  const href = "https://example.com/clip", host = "example.com";
+  try {
+    for (const [script, first, last] of [[before, "a", "b"], [after, "c", "a"]] as const) {
+      const visual = script.roots.visuals.get("A");
+      assert.ok(visual);
+      visual.delete(0, 1);
+      visual.insert(0, first);
+      visual.insertEmbed(1, { video: href, host });
+      visual.insert(2, last);
+    }
+    const visual = beatsOf(diffNativeSnapshots(before.doc, after.doc).diff)[0]?.visual;
+    assert.equal(visual?.changed, true);
+    assert.equal(visual?.formattingChanged, false);
+    assert.equal(visual?.richParts, undefined);
+    assert.deepEqual(visual?.beforeRuns?.map(run => run.atom ?? run.text), ["a", "video", "b"]);
+    assert.deepEqual(visual?.runs.map(run => run.atom ?? run.text), ["c", "video", "a"]);
+  } finally {
+    before.doc.destroy();
+    after.doc.destroy();
+  }
+});

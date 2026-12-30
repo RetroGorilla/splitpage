@@ -101,7 +101,7 @@ test("new Format 4 scripts accept their own generation and refuse missing, dupli
 
 test("writer lock upgrades once after journal replay and every old format remains readable in history", { timeout }, async t => {
   const kit = serverHarness(t), { token } = kit.provision(NAME);
-  const first = seed(), second = storedCopy("restore 2"), third = storedCopy("restore 3");
+  const first = storedCopy("restore 1"), second = storedCopy("restore 2"), third = storedCopy("restore 3");
   const old = open(third);
   t.after(old.close);
   written(old.commands.typeText(anchor(old, 0), "Journal ", {}));

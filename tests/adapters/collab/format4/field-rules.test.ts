@@ -4,8 +4,9 @@ import * as Y from "yjs";
 import { dom } from "../../../../src/test/_dom.mjs";
 import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
 import type { ValidatedDocument } from "../../../../src/core/document/validated.ts";
-import { sharedState } from "../native/helpers.ts";
-import { IMAGE, beatField } from "../native/record-harness.ts";
+import { arrangePackets, sharedState } from "../native/helpers.ts";
+import type { Delivery } from "../native/helpers.ts";
+import { AUTHOR, COMMENT, IMAGE, REPLY, beatField, commentInput, replyInput } from "../native/record-harness.ts";
 import { anchor, written } from "../native/restore-harness.ts";
 import { openLive } from "./fixtures.ts";
 
@@ -24,7 +25,8 @@ function source(fields: Readonly<Record<string, Readonly<Record<string, unknown>
   return migrateRows(structuredClone({
     schema: 2, title: "Fields", docId: "doc-fields", rev: 0,
     rows: ["alpha", "bravo", "charlie", "delta"].map((audioText, at) => ({ id: "ABCD"[at], audioText, visualText: "", ...fields["ABCD"[at] ?? ""] })),
-    sections: [{ id: "H", name: "Scene", firstSceneId: "C" }], comments: [], people: [], productionTags: [], brollShots: []
+    sections: [{ id: "H", name: "Scene", firstSceneId: "C" }],
+    comments: [{ ...commentInput("thread"), replies: [replyInput("answer")], resolved: false, kind: "anchor" }], people: [], productionTags: [], brollShots: []
   }));
 }
 
@@ -49,19 +51,47 @@ function savedTheSame(copy: Session): void {
   assert.deepEqual(migrateRows(structuredClone(document)).rows, document.rows);
 }
 
-function race(run: (left: Session, right: Session, settle: () => void) => void, fields?: Parameters<typeof source>[0]): void {
+const WRITERS = [[4, 9], [9, 4], [4, 9, 7], [4, 7, 9], [9, 4, 7], [9, 7, 4], [7, 4, 9], [7, 9, 4]];
+const ORDERS: readonly Delivery[] = ["forward", "reverse", "twice", "shuffled", "state"];
+
+function network(state: Uint8Array, ids: readonly number[], order: Delivery) {
+  const copies = ids.map(id => openLive(state, id)), logs = copies.map(() => [] as Uint8Array[]), read = new Map<string, number>();
+  copies.forEach((copy, at) => { copy.ydoc.on("update", (update: Uint8Array, origin: unknown) => { if (origin !== "peer") logs[at]?.push(update); }); });
+  return { copies, settle() {
+    for (let round = 0, moved = true; moved; round++) {
+      assert.ok(round < 8, "the copies settle");
+      moved = false;
+      for (const from of order === "reverse" ? [...copies.keys()].reverse() : copies.keys()) for (const to of copies.keys()) {
+        const log = logs[from], sender = copies[from], receiver = copies[to], pair = from + ">" + to, seen = read.get(pair) ?? 0;
+        assert.ok(log && sender && receiver);
+        if (from === to || seen === log.length) continue;
+        moved = true;
+        read.set(pair, log.length);
+        const packets = order === "state" ? [Y.encodeStateAsUpdate(sender.ydoc, Y.encodeStateVector(receiver.ydoc))]
+          : arrangePackets(log.slice(seen), order, from + to + log.length);
+        const client = receiver.ydoc.clientID;
+        for (const packet of packets) Y.applyUpdate(receiver.ydoc, packet, "peer");
+        // why: Yjs draws a random id for a copy that writes while it receives, and ids decide which concurrent edit wins
+        receiver.ydoc.clientID = client;
+      }
+    }
+  } };
+}
+
+function race(run: (left: Session, right: Session, settle: () => void, third?: Session) => void, fields?: Parameters<typeof source>[0]): void {
   const state = sharedState(source(fields));
-  for (const [one, two] of [[4, 9], [9, 4]] as const) for (const reverse of [false, true]) {
-    const left = openLive(state, one), right = openLive(state, two);
+  for (const ids of WRITERS) for (const order of ORDERS) {
+    const { copies, settle } = network(state, ids, order), [left, right, third] = copies;
+    assert.ok(left && right);
     try {
+      if (third) written(third.commands.setField(beatField("D", "status"), "ready"));
       run(left, right, () => {
-        const a = left.encodeState(), b = right.encodeState();
-        for (const update of reverse ? [b, a, b] : [a, b, a]) for (const copy of [left, right]) Y.applyUpdate(copy.ydoc, update, "peer");
-        assert.deepEqual(right.document(), left.document(), "copies agree");
+        settle();
+        for (const copy of copies) assert.deepEqual(copy.document(), left.document(), "copies agree");
         const late = openLive(left.encodeState(), 77);
         try { assert.deepEqual(late.document(), left.document(), "a later opening agrees"); } finally { late.close(); }
-      });
-    } finally { left.close(); right.close(); }
+      }, third);
+    } finally { for (const copy of copies) copy.close(); }
   }
 }
 
@@ -119,13 +149,21 @@ test("setting and clearing a field are steps of their own, and Undo leaves a co-
   });
 });
 
-test("two people setting one field at once keep the value of the highest client", () => {
-  race((left, right, settle) => {
-    written(left.commands.setField(beatField("B", "status"), "ready"));
-    written(right.commands.setField(beatField("B", "status"), "shot"));
-    const winner = left.ydoc.clientID > right.ydoc.clientID ? "ready" : "shot";
+test("two or three people setting one field, comment or reply at once keep the value of the highest client", () => {
+  race((left, right, settle, third) => {
+    const values = ["ready", "shot", "todo"], writers = third ? [left, right, third] : [left, right];
+    for (const [index, writer] of writers.entries()) {
+      if (index === 2) written(writer.commands.setField(beatField("B", "status"), "ready"));
+      written(writer.commands.setField(beatField("B", "status"), values[index]));
+      written(writer.commands.setCommentBody(COMMENT, "body " + index, AUTHOR));
+      written(writer.commands.setCommentBody(REPLY, "reply " + index, AUTHOR));
+    }
+    const winner = writers.findIndex(writer => writer.ydoc.clientID === Math.max(...writers.map(other => other.ydoc.clientID)));
     settle();
-    assert.equal(row(left, "B")?.status, winner);
+    assert.equal(row(left, "B")?.status, values[winner]);
+    const [comment] = left.document().comments;
+    assert.equal(comment?.body, "body " + winner);
+    assert.equal(comment?.replies?.[0]?.body, "reply " + winner);
   });
 });
 

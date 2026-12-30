@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
+import { isDeepStrictEqual } from "node:util";
 import * as Y from "yjs";
 import { dom } from "../../../../src/test/_dom.mjs";
 import { documentToFormat4 } from "../../../../src/adapters/collab/format4/convert.ts";
@@ -151,7 +152,7 @@ for (const format of FORMATS) {
       joined: { into: "R0", glue: " " }, nested: { constructor: 1 }, ["\u0000"]: "null byte", ['"']: "quote" }]);
     const read = document(format, source);
     assert.deepEqual(read.people, source.people);
-    assert.deepEqual(Object.keys(Object(read.people[0]?.payload)), ["__proto__"]);
+    assert.deepEqual(Object.keys(read.people[0]?.payload as object), ["__proto__"]);
     assert.deepEqual(read.rows, source.rows);
     assert.deepEqual(read.laterField, { kept: true });
   });
@@ -160,7 +161,8 @@ for (const format of FORMATS) {
     const source = base(), row = source.rows[0];
     assert.ok(row);
     Object.assign(row, Object.fromEntries(Array.from({ length: 140_001 }, (_, index) => ["k" + index, index])));
-    assert.deepEqual(document(format, source).rows[0], row);
+    // why: a failing deepEqual on this many fields builds a difference report that needs over 100 GB of memory
+    assert.ok(isDeepStrictEqual(document(format, source).rows[0], row));
   });
 
   test(`two field names that only differ in a broken character stay apart in Format ${format}`, () => {

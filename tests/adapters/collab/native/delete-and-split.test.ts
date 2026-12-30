@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as Y from "yjs";
+import type { NativeTextRange } from "../../../../src/adapters/collab/native/text-commands.ts";
 import { compoundSeed, settleCompound, shownDuring } from "./compound-harness.ts";
 import { noticeCopy, noticeDeliver, noticeRange } from "./notice-harness.ts";
 
@@ -40,10 +41,24 @@ test("delete and split matches the two individual commands and replays selection
   settleCompound(writer, peer, ["a", "ef", "next!"]);
 });
 
-test("a selection that a peer's split divided refuses without a partial beat", t => {
+test("odd and stale selections refuse atomically, including the withSelection argument", t => {
   const copy = noticeCopy(compound, 2), peer = noticeCopy(compound, 3);
   t.after(() => { copy.close(); peer.close(); });
-  const valid = at(copy, 1, 4);
+  const valid = at(copy, 1, 4), state = copy.encodeState();
+  let reads = 0;
+  const getter = { ...valid, get to() { reads++; copy.close(); return valid.to; } };
+  for (const input of [undefined, null, 0, [], { ...valid, seen: undefined },
+    { ...valid, target: { ...valid.target, beat: undefined } }, { ...valid, from: { ...valid.from, item: undefined } },
+    { ...valid, target: { ...valid.target, beat: "B" } }, noticeRange(copy, "A", "visual", 1, 2)]) {
+    assert.deepEqual(copy.commands.deleteAndSplit(input as NativeTextRange), { kind: "refused", reason: "range" });
+    assert.deepEqual(copy.encodeState(), state);
+  }
+  for (const input of [undefined, 0, getter, { anchor: valid, head: undefined }]) {
+    assert.deepEqual(copy.commands.deleteAndSplit.withSelection(input as NativeTextRange, valid).result,
+      { kind: "refused", reason: "range" });
+  }
+  assert.equal(reads, 0);
+  assert.deepEqual(copy.encodeState(), state);
   assert.equal(peer.commands.splitRow(at(peer, 2)).kind, "written");
   noticeDeliver(peer, copy);
   const afterPeer = copy.encodeState();
