@@ -1092,7 +1092,7 @@ export async function leaveRetainedSharedScript(): Promise<SharedSwitchOutcome> 
 }
 
 async function finishRetainedLeave(copy: RetainedReplica, written?: FileCopyWritten | null, stopped = false): Promise<SharedSwitchOutcome> {
-  const only = stopped || inOlderFormat(copy.session), key = sharedMediaIdentity(), outcome =leaveRunningSharedSession(true, written?.file.docId);
+  const only = stopped || inOlderFormat(copy.session), key = sharedMediaIdentity(), outcome = leaveRunningSharedSession(true, written?.file.docId);
   if (!outcome.ok) return outcome;
   // why: once sharing has stopped, or for an older format, this copy is the only one the writer has
   if (only && !written) holdMergeBase(null);

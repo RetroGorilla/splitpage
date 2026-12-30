@@ -19,10 +19,12 @@ interface Settings {
   readonly stateRefused?: true;
   readonly replace?: true;
   readonly waitMs?: number;
+  readonly thenJoin?: true;
 }
 interface Left {
   readonly killed?: string;
   readonly outcome?: { readonly ok: boolean; readonly reason?: string };
+  readonly joined?: { readonly ok: boolean };
   readonly ms?: number;
   readonly shared?: boolean;
   readonly notices?: readonly string[];
@@ -32,6 +34,7 @@ interface Found {
   readonly source: string;
   readonly listed: boolean;
   readonly copy: { readonly words: boolean; readonly role?: string } | null;
+  readonly joinedCopy?: { readonly words: boolean; readonly role?: string };
   readonly onScreen: boolean;
   readonly shared: boolean;
 }
@@ -51,10 +54,10 @@ function run(settings: Settings & { readonly phase: string; readonly directory: 
   });
 }
 
-async function leaveAndRestart(settings: Settings): Promise<{ left: Left; found: Found }> {
+async function leaveAndRestart(settings: Settings, phase = "leave"): Promise<{ left: Left; found: Found }> {
   const directory = await mkdtemp(join(tmpdir(), "splitpage-leave-crash-"));
   try {
-    const left = await run({ ...settings, phase: "leave", directory }) as Left;
+    const left = await run({ ...settings, phase, directory }) as Left;
     const found = await run({ phase: "restart", directory }) as Found;
     return { left, found };
   } finally { await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
@@ -65,6 +68,7 @@ const COPY = { words: true, role: "owner" };
 const STILL_SHARED = { launch: "open-shared", source: "shared", listed: true, copy: COPY };
 const DRAFT_AND_COPY = { launch: "restore-draft", source: "blank", listed: true, copy: COPY, onScreen: true, shared: false };
 const DRAFT_ONLY = { ...DRAFT_AND_COPY, listed: false, copy: null };
+const NOTHING_KEPT = { source: "blank", listed: false, copy: null };
 const COPY_IN_RECENT = { launch: "blank", source: "blank", listed: true, copy: COPY, onScreen: false, shared: false };
 
 describe("leaving a shared script on the desktop", { concurrency: 3 }, () => {
@@ -136,6 +140,21 @@ describe("leaving a shared script on the desktop", { concurrency: 3 }, () => {
     assert.deepEqual(left.outcome, { ok: false, reason: "shared-copy-erase-failed" });
     assert.ok(left.notices?.some(notice => notice.includes(STAYED)), JSON.stringify(left.notices));
     assert.deepEqual({ ...found, ...STILL_SHARED }, found);
+  });
+
+  test("a join that fails while the state file refuses writes leaves nothing on the device", { timeout: 90_000 }, async () => {
+    const { left, found } = await leaveAndRestart({ stateRefused: true }, "join");
+    assert.equal(left.joined?.ok, false);
+    assert.deepEqual({ ...found, ...NOTHING_KEPT }, found);
+    assert.equal(found.joinedCopy, undefined);
+  });
+
+  test("a failed join after a departure that was not stored removes only the script it tried to join", { timeout: 90_000 }, async () => {
+    const { left, found } = await leaveAndRestart({ stateRefused: true, thenJoin: true });
+    assert.deepEqual(left.outcome, { ok: false, reason: "shared-copy-erase-failed" });
+    assert.equal(left.joined?.ok, false);
+    assert.deepEqual({ ...found, ...STILL_SHARED }, found);
+    assert.equal(found.joinedCopy, undefined);
   });
 
   test("the shared copy stays when another script replaced the one that was left during the write", { timeout: 90_000 }, async () => {

@@ -339,7 +339,7 @@ const TABSTRIP_ALLOWLIST: typeof STATIC_ALLOWLIST = {
 const fileKeys = createFileKeys();
 const {
   tabs, windowsById, webContentsIdToTabId, pathToTabId, sharedTab,
-  mintUniqueTabId, mintUniqueWindowId, firstWindowRecord, claimRoutingKey, tabOnFile, indexTabSource, unindexTabSource
+  mintUniqueTabId, mintUniqueWindowId, firstWindowRecord, claimRoutingKey, tabOnFile, indexTabSource, unindexTabSource, leaveShared, departureStored
 } = createTabRegistry({
   pathKey, fileKeys, sharedScriptKey,
   sourceChanged: (tab) => bundleJobs.noteScript(tab.id, tab.source.kind === "file" && typeof tab.source.absPath === "string" ? tab.source.absPath : null)
@@ -2327,13 +2327,9 @@ function sharedReferenceFor(tab: DesktopMainTab) {
 }
 
 function detachSharedTab(tab: DesktopMainTab): Promise<boolean> {
-  unindexTabSource(tab);
   const absPath = tab.fileId ? fileIds.pathOf(tab.fileId) : null;
-  tab.source = absPath ? { kind: "file", absPath } : { kind: "blank" };
-  tab.sharedAttached = false;
-  indexTabSource(tab);
   if (absPath) recents.note(absPath, tab.title);
-  return persistShellState();
+  return leaveShared(tab, absPath ? { kind: "file", absPath } : { kind: "blank" }, persistShellState);
 }
 
 function focusSharedTab(name: string, except?: DesktopMainTab, leaseOwner?: number): boolean {
@@ -2484,10 +2480,7 @@ function nativeReplicaForDevice(sender: Electron.WebContents, request: unknown,
       });
       if (!written) throw new Error("Could not remove the shared script from Recent.");
     },
-    detached(name) {
-      if (!tab.sharedAttached || tab.source.kind !== "shared" || sharedScriptKey(tab.source) !== name) return persistShellState();
-      return detachSharedTab(tab);
-    }
+    detached: name => departureStored(tab, name, () => detachSharedTab(tab), persistShellState)
   } : undefined);
 }
 

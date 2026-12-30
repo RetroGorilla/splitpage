@@ -76,7 +76,8 @@ A page never writes a draft while its script is shared, so main takes a stored d
 that is still attached as the end of sharing and detaches the tab (`splitpage:draft-write`).
 The erase also depends on `desktop-state.json`: main writes the detached tab there first and
 refuses the erase when that write fails, because the next start would then open the shared script
-and not offer the draft. That decides what the next start offers after a crash during Leave:
+and not offer the draft. This holds only for a script the tab was attached to and has left; the copy
+of a join that failed before that is erased whatever the state file does. That decides what the next start offers after a crash during Leave:
 
 | Crash | Next start |
 | --- | --- |

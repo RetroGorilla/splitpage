@@ -33,9 +33,10 @@ const { createSessionRestore } = require("../../../../desktop/session-restore.ts
 Reflect.set(globalThis, "SPLITPAGE_COLLAB_UI", true);
 
 const { phase, directory, format = 4, killAt, typing = false, refuse, hang = false, draftDelay = 0, eraseDelay = 0, stateRefused = false,
-  replace = false, waitMs = 0 } = JSON.parse(process.argv[2]);
+  replace = false, waitMs = 0, thenJoin = false } = JSON.parse(process.argv[2]);
 const TAB = "f".repeat(32), WINDOW = "e".repeat(32);
 const IDENTITY = { deployment: "crash", script: "left" }, NAME = sharedScriptKey(IDENTITY);
+const JOINED = { deployment: "crash", script: "joined" };
 const WORDS = "Words kept nowhere else";
 const report = value => { fs.writeSync(1, "\nREPORT " + JSON.stringify(value) + "\n"); };
 const die = () => { process.kill(process.pid, "SIGKILL"); };
@@ -58,8 +59,12 @@ const state = createDesktopStateStore({
 const registry = createTabRegistry({ pathKey, fileKeys: createFileKeys(), sharedScriptKey });
 const tab = { id: TAB, windowId: WINDOW, source: { kind: "blank" }, fileId: null, title: "", dirty: false, launchIntent: { type: "blank" } };
 const listed = () => (state.read().sharedScripts ?? []).some(entry => sharedScriptKey(entry) === NAME);
-const replicas = createNativeReplicaIpc(directory, readNativeMembership, undefined,
-  desktopTestCipher(crypto.createHash("sha256").update("leave crash").digest()));
+const cipher = desktopTestCipher(crypto.createHash("sha256").update("leave crash").digest());
+let membershipRefused = false;
+const replicas = createNativeReplicaIpc(directory, readNativeMembership, undefined, { ...cipher, encrypt(token) {
+  if (membershipRefused) throw new Error("The membership was not written.");
+  return cipher.encrypt(token);
+} });
 const sender = Object.assign(new EventEmitter(), { id: 1, isDestroyed: () => false });
 
 let leaving = false;
@@ -78,10 +83,7 @@ function setSource(source, sharedAttached) {
   registry.indexTabSource(tab);
 }
 
-function detachSharedTab() {
-  setSource({ kind: "blank" }, false);
-  return persist();
-}
+const detachSharedTab = () => registry.leaveShared(tab, { kind: "blank" }, persist);
 
 const catalogue = {
   focus: () => false,
@@ -96,7 +98,7 @@ const catalogue = {
     reached("copy-erased");
     if (!await writeState(current => ({ ...current, sharedScripts: [] }))) throw new Error("The state was not written.");
   },
-  detached: () => tab.sharedAttached ? detachSharedTab() : persist()
+  detached: name => registry.departureStored(tab, name, detachSharedTab, persist)
 };
 
 async function invoke(request) {
@@ -166,9 +168,9 @@ function useDesktop(launchIntent) {
   Reflect.set(globalThis.window, "splitpageDesktop", backend);
 }
 
-async function storedCopy() {
+async function storedCopy(name) {
   const opened = await createDesktopNativeLocalStore(async request => structuredClone(await replicas(sender, structuredClone(request))))
-    .open(NAME, STORE_OPTIONS);
+    .open(name, STORE_OPTIONS);
   assert.equal(opened.kind, "opened");
   try {
     if (!opened.restored) return null;
@@ -177,6 +179,21 @@ async function storedCopy() {
 }
 
 const notices = () => [...globalThis.document.querySelectorAll("#toast-host .toast")].map(toast => toast.textContent.trim());
+
+async function failToJoin() {
+  const source = seedSession({ A: WORDS }), state = source.encodeState();
+  source.close();
+  leaving = membershipRefused = true;
+  return sharedHook().enterRetained({ ...JOINED, connect: () => () => {}, invitation: { state, token: crypto.randomBytes(32).toString("base64url") } });
+}
+
+async function join() {
+  registry.tabs.set(TAB, tab);
+  useDesktop({ type: "blank" });
+  await bootApp(undefined, { onboarded: true });
+  report({ joined: await failToJoin() });
+  die();
+}
 
 async function leave() {
   registry.tabs.set(TAB, tab);
@@ -202,14 +219,14 @@ async function leave() {
   }
   const outcome = await leave, ms = Math.round(performance.now() - started);
   await delay(waitMs);
-  report({ outcome, ms, shared: sharedSession(), notices: notices() });
+  report({ outcome, ms, shared: sharedSession(), notices: notices(), ...(thenJoin && { joined: await failToJoin() }) });
   die();
 }
 
 async function restart() {
   const { source, launchIntent } = launch();
-  const copy = await storedCopy();
-  const found = { launch: launchIntent.type, source: source.kind, listed: listed(), copy };
+  const copy = await storedCopy(NAME), joinedCopy = await storedCopy(sharedScriptKey(JOINED));
+  const found = { launch: launchIntent.type, source: source.kind, listed: listed(), copy, ...(joinedCopy && { joinedCopy }) };
   if (launchIntent.type !== "open-shared") {
     useDesktop(launchIntent);
     await bootApp(undefined, { onboarded: true });
@@ -218,4 +235,4 @@ async function restart() {
   die();
 }
 
-await (phase === "leave" ? leave() : restart());
+await { join, leave, restart }[phase]();
