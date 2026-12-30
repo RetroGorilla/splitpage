@@ -56,6 +56,23 @@ Names are plain text, limited to 200 code points. See
 }
 ```
 
+**A VFX or Music/SFX effect is done once for each place it is tagged, so each repeat has its own item from the start
+([#2932](https://github.com/RetroGorilla/splitpage/issues/2932)).** The first mention in the script uses the item with
+the plain name. Every later one, whether tagged, typed, labelled with "Tag all" or pasted, gets an item named
+`<words> ~<16 characters>` (`tagRepeatName` in `src/core/document/tags.ts`), with the first item's owner, notes and path
+and the status `needed`. A mention that is cut and pasted, or moved with its beat, keeps its item. In a shared script the
+16 characters come from the first tagged letter's own id, so two people tagging the same words name one item. Two people
+who tag a new effect for the first time at the same moment in different places still share its item.
+
+Scripts from before this rule can hold mentions that share one item. Opening them writes nothing. The first change to
+one of those places gives it an item of its own, as before. So does a change after a beat was split through a tag.
+
+An item can be left over when its words are deleted, its label is removed, or two items were made for the same place. The
+lists hide it (`withoutSpentPlaces` in `src/core/production/places.ts`) while it is `needed`, holds no unmerged edit, and
+another repeat of the same words has the same owner, notes and path. An item with details of its own, or one added by
+hand, stays under "Not in the script". Tests: `tests/adapters/collab/format4/repeat-own-item.test.ts`,
+`tests/core/production/places.test.ts`.
+
 **Plain text is literal from schema 3.** Names, notes, paths, Packaging words
 and comment authors, assignees and quotes are kept as typed, angle brackets
 included (`typedText`), and every place that shows them escapes them. Below

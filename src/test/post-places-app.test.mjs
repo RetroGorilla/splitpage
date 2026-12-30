@@ -13,7 +13,7 @@ import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { sharedUndoRoute } from "../bootstrap/wiring/undo.ts";
 import { closeWorkspace, openWorkspace, openWorkspaceInspector } from "../bootstrap/wiring/ports/workspace.ts";
 import { registryKey } from "../core/document/tags.ts";
-import { openProductionPanel } from "../features/tags/panels.ts";
+import { addTagItem, openProductionPanel } from "../features/tags/panels.ts";
 import { BEATS_MIME, buildBeatPayload } from "../features/clipboard/beat-clip.ts";
 import { setCellSelection } from "../features/common/cell-selection.ts";
 
@@ -288,6 +288,42 @@ for (const [mode, cat] of [["solo", "vfx"], ["shared", "vfx"], ["solo", "sound"]
     await shows("element", ["rapid zoom", "rapid zoom", "here", "rapid zoom", "LUT grade"]);
     await shows("status", ["Sourcing", "Sourcing", "Needed", "Sourcing", "Needed"]);
     await shows("notes", ["Keep it fast", "Keep it fast", "Keep it fast", "Keep it fast", ""]);
+  });
+
+  test(`${mode} ${cat}: a repeat nobody has started has its own item from the start, and removing it leaves no row behind`, { timeout: 20000 }, async t => {
+    await start(t);
+    closeWorkspace();
+    const names = () => currentDocument().productionTags.map(tag => tag.name), before = names();
+    const data = transfer(selectWords("r1", 2, 12), "copy", new Map());
+    transfer(selectWords("r2", 17), "paste", data);
+    const made = names().filter(name => !before.includes(name));
+    assert.equal(made.length, 1);
+    assert.equal(currentDocument().rows[1].visualText.split('data-tag-name="' + made[0] + '"').length, 2);
+    openWorkspace("post", cat);
+    await shows("beats", ["A.1", "A.2", "A.2", "A.3", "Not in script"]);
+    await shows("notes", ["Keep it fast", "Keep it fast", "Keep it fast", "Keep it fast", ""]);
+    click(2, '[data-col="element"]');
+    need('#workspace [data-act="remove"]').click();
+    need('#workspace [data-act="remove"]').click();
+    await shows("element", ["rapid zoom", "rapid zoom", "rapid zoom", "LUT grade"]);
+    await shows("beats", ["A.1", "A.2", "A.3", "Not in script"]);
+    closeWorkspace();
+    openProductionPanel();
+    need('#production-panel [data-group="cat"]').click();
+    assert.deepEqual([...document.querySelectorAll("#production-list .tag-entity-name")].map(name => name.textContent), ["rapid zoom", "LUT grade"]);
+    undo();
+    openWorkspace("post", cat);
+    await shows("beats", ["A.1", "A.2", "A.2", "A.3", "Not in script"]);
+  });
+
+  test(`${mode} ${cat}: an item added by hand stays in the list beside repeats of the same name`, { timeout: 20000 }, async t => {
+    await start(t);
+    closeWorkspace();
+    const data = transfer(selectWords("r1", 2, 12), "copy", new Map());
+    transfer(selectWords("r2", 17), "paste", data);
+    assert.equal(addTagItem(cat, "rapi", "").changed, true);
+    openWorkspace("post", cat);
+    await shows("beats", ["A.1", "A.2", "A.2", "A.3", "Not in script", "Not in script"]);
   });
 
   test(`${mode} ${cat}: editing the tagged words in the script changes that row and keeps its status`, { timeout: 20000 }, async t => {

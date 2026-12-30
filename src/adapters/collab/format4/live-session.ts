@@ -366,7 +366,7 @@ function standaloneWrites(script: LiveScript) {
       const field = visual ? "visualText" : "audioText";
       const from = cells(row[field] ?? "");
       const places = separatePlaces(before.productionTags, () => mentionedTagKeys(script.reader.rows().flatMap(item => [item.visual, item.narration])),
-        () => mintNativeId(doc, "t"));
+        () => mintNativeId(doc, "t") + "-" + String(places.tags().length));
       const to = places.separate(from, cells(copy[field] ?? ""));
       tags.push(...places.tags());
       return writeFlow(engine, script, {

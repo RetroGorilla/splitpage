@@ -4,7 +4,7 @@ import * as Y from "yjs";
 import { dom } from "../../../../src/test/_dom.mjs";
 import type { openFormat4LiveSession } from "../../../../src/adapters/collab/format4/live-session.ts";
 import { upgradeNativeToFormat4 } from "../../../../src/adapters/collab/format4/convert.ts";
-import { isTagPlaceName } from "../../../../src/core/document/tags.ts";
+import { isTagPlaceName, isTagRepeatName } from "../../../../src/core/document/tags.ts";
 import { namedTagId, tagNameOf, tagStack } from "../../../../src/core/text/runs.ts";
 import { cells } from "../native/helpers.ts";
 import { seed, written } from "../native/restore-harness.ts";
@@ -87,12 +87,13 @@ for (const [name, html, run] of COMMANDS) {
     });
   });
 
-  test(`${name} with an effect nobody has started shares its item`, () => {
+  test(`${name} with an effect nobody has started gives the new words their own item too`, () => {
     pair(source("needed", html), (writer, peer, deliver) => {
       assert.equal(run(writer).kind, "written");
       deliver();
-      assert.deepEqual(effects(peer, "B"), [OLD]);
-      assert.equal(items(peer).length, 1);
+      const [made, ...rest] = effects(peer, "B");
+      assert.ok(made && isTagRepeatName(made) && !rest.length, "one effect of its own");
+      assert.deepEqual(items(peer).map(tag => [tag?.name, tag?.status, tag?.notes, tag?.path]).sort(), [[OLD, "needed", "keep", "fx/zoom.mov"], [made, "needed", "keep", "fx/zoom.mov"]].sort());
     });
   });
 }

@@ -459,7 +459,8 @@ export function insertBeats(clip: BeatClip, opts: BeatInsertOptions) {
   const places = separatePlaces(list("productionTags"), function () {
     return mentionedTagKeys((state as ValidatedDocument).rows.flatMap(function (r) { return [r.visualText, r.audioText].map(function (html) { return (ports as BeatClipPorts).text.cellOf(html || ""); }); }));
   }, function () { return mint("t"); }, function (key) {
-    const tag = foreign ? clip.productionTags.find(function (t) { return t && registryKey(t.cat, t.name) === key; }) : null;
+    const here = list("productionTags").some(function (t) { return t && registryKey(t.cat, t.name) === key; });
+    const tag = foreign || !here ? clip.productionTags.find(function (t) { return t && registryKey(t.cat, t.name) === key; }) : null;
     return tag ? { owner: ownerFor(tag.owner), notes: tag.notes ?? "", path: tag.path ?? "" } : null;
   });
   const leftFiles = new Set<string>(), shared = (ports as BeatClipPorts).sharedScript();

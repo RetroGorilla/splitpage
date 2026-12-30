@@ -8,7 +8,9 @@ import type { TagCategoryId } from "../../../core/document/tags.ts";
 import { changeTaggedSpan } from "../../../core/production/tag-word.ts";
 import { nativeCellView, nativeItemLength, nativeMarkKeys, nativeRangeUnits, nativeRunsOf, nativeShownSpan, nativeTagKey, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
 import type { NativeCellView, NativeDeltaItem, NativeRangeUnits } from "./inline.ts";
-import { nativePlaceTagName, planNativeProductionTag, writeNativeTagRecord } from "./registry-commands.ts";
+import { nativeHeldMention, nativeMentionNames, planNativeProductionTags } from "./mention-items.ts";
+import type { NativeMentionPlace } from "./mention-items.ts";
+import { writeNativeTagRecord } from "./registry-commands.ts";
 import { writeNativeTagEntries } from "./tag-entry-undo.ts";
 import { copyArgument, RECORD_WRITTEN, refuseRecord } from "./record-values.ts";
 import type { NativeRecordOutcome } from "./record-values.ts";
@@ -202,11 +204,15 @@ export function formatNativeCue(script: NativeEditingScript, beat: string, offse
   });
 }
 
+function mentionName(script: NativeEditingScript, cat: string, name: string, place: NativeMentionPlace): string {
+  return nativeMentionNames(script, cat, name, [place])[0] ?? name;
+}
+
 function writeLabel(script: NativeEditingScript, cat: TagCategoryId, name: string, like: string, write: () => void): NativeRecordOutcome {
-  const record = planNativeProductionTag(script, cat, name, like);
-  if (record && typeof record !== "function") return record;
+  const records = planNativeProductionTags(script, cat, [name], like);
+  if ("kind" in records) return records;
   script.prepareWrite?.();
-  const own = isTagPlaceName(name);
+  const record = records.get(name), own = isTagPlaceName(name);
   if (record && !own) writeNativeTagEntries(script, record);
   script.doc.transact(() => {
     if (own) record?.();
@@ -226,14 +232,14 @@ export function completeNativeTypedTag(script: NativeEditingScript, beat: string
     const { cat, name, words } = input.value;
     if (typeof name !== "string" || !name || typeof words !== "string" || !words) return refuseRecord("value");
     if (cat === "who" ? cell !== "visual" || !words.startsWith("@") || whoName(name) !== name : !tagCategoryId(cat)) return refuseRecord("value");
-    const item = cat === "who" ? name : nativePlaceTagName(script, cat, name);
-    const tag = cat === "who" ? null : tagChange(namedTagId(cat, item), true)?.tag;
-    if (cat !== "who" && !tag) return refuseRecord("value");
     if (!nativeWellFormed(beat) || cell !== "visual" && cell !== "narration") return refuseRecord("range");
     const visual = cell === "visual";
     const pieces = nativeFlowPieces(script, beat, false, from, to, visual)?.filter(piece => piece.until > piece.from);
     const first = pieces?.[0];
     if (!pieces || !first || to - from !== words.length) return refuseRecord("range");
+    const item = cat === "who" ? name : mentionName(script, cat, name, { row: beat, visual, offset: from, text: first.text, index: first.from });
+    const tag = cat === "who" ? null : tagChange(namedTagId(cat, item), true)?.tag;
+    if (cat !== "who" && !tag) return refuseRecord("value");
     const selected: Run[] = [];
     for (const piece of pieces) {
       const view = nativeCellView(piece.items), span = nativeShownSpan(view, piece.from - piece.start, piece.until - piece.start);
@@ -287,8 +293,6 @@ export function labelNativeVisual(script: NativeEditingScript, range: NativeText
     const { cat, name, words, prefix = "", completion = null } = input.value;
     if (!tagCategoryId(cat) || typeof name !== "string" || typeof words !== "string" || !words || typeof prefix !== "string" ||
       completion !== null && (typeof completion !== "string" || !completion)) return refuseRecord("value");
-    const item = nativePlaceTagName(script, cat, name), checked = tagChange(namedTagId(cat, item), true);
-    if (!checked?.tag) return refuseRecord("value");
     const live = nativeLiveRange(script, snapshot);
     if (typeof live === "string") return refuseRecord(live);
     const view = nativeCellView(live.items), span = nativeShownSpan(view, live.from - live.start, live.until - live.start);
@@ -298,6 +302,10 @@ export function labelNativeVisual(script: NativeEditingScript, range: NativeText
     if (selected.some(run => run.atom || run.marks.href) || sliceCell(view.runs, from, start).some(run => run.marks.tag)) {
       return refuseRecord("range");
     }
+    const item = nativeHeldMention(selected, cat, name) ?? mentionName(script, cat, name,
+      { row: snapshot.target.beat, visual: true, offset: start, text: live.text, index: stored });
+    const checked = tagChange(namedTagId(cat, item), true);
+    if (!checked?.tag) return refuseRecord("value");
     const marked = setMark(view.runs, start, until, "tag", checked.tag);
     if (toHtml(marked) === toHtml(view.runs)) return refuseRecord("range");
     const plan = !completion && planMark(script, [{ ...live, from: stored }], checked);
@@ -501,14 +509,20 @@ export function changeNativeTag(script: NativeEditingScript, target: NativeTextT
     const { beat, cell } = input?.value.target ?? {};
     if (typeof beat !== "string" || cell !== "visual" && cell !== "narration") return refuseRecord("range");
     const asked = input && readTagChange(input.value.change);
-    const checked = asked && readTagChange({ ...input.value.change, name: nativePlaceTagName(script, asked.cat, asked.name) });
-    if (!checked) return refuseRecord("value");
-    const { span, cat, name, words, completion, added, removed } = checked;
+    if (!asked) return refuseRecord("value");
+    const { span, cat, words, completion, removed } = asked;
     if (!script.reader.row(beat)) return refuseRecord("missing");
     const runs = changedRow(script, beat, cell === "visual", [], "", null);
-    const expected = projection(runs).slice(span.from, span.to) === words ? changeTaggedSpan(runs, span, added, completion) : null;
-    const pieces = expected && changedPieces(script, { beat, cell }, span.from, span.to, removed);
-    if (!expected || !pieces?.length || pieces.map(({ view, shown }) => view.text.slice(...shown)).join("") !== words) return refuseRecord("range");
+    const same = projection(runs).slice(span.from, span.to) === words;
+    const pieces = same && changedPieces(script, { beat, cell }, span.from, span.to, removed), lead = pieces && pieces[0]?.piece;
+    if (!pieces || !lead) return refuseRecord("range");
+    const others = sliceCell(runs, span.from, span.to).map(run => ({ ...run, marks: withTagStack(run.marks, tagStack(run.marks).filter(id => id !== span.id)) }));
+    const name = nativeHeldMention(others, cat, asked.name) ?? mentionName(script, cat, asked.name,
+      { row: beat, visual: cell === "visual", offset: span.from, text: lead.text, index: lead.from });
+    const added = tagChange(namedTagId(cat, name), true)?.tag;
+    if (!added) return refuseRecord("value");
+    const expected = changeTaggedSpan(runs, span, added, completion);
+    if (!expected || pieces.map(({ view, shown }) => view.text.slice(...shown)).join("") !== words) return refuseRecord("range");
     const key = nativeTagKey(script.doc, added);
     let at = span.from;
     for (const [index, { piece, from, until, view, shown, cleared, hidden }] of pieces.entries()) {
@@ -519,8 +533,9 @@ export function changeNativeTag(script: NativeEditingScript, target: NativeTextT
       if (!sameReading(nativeRunsOf(changedItems(withoutHidden(piece.items, hidden), from, until, cleared, key, rewritten)), wanted)) return refuseRecord("range");
     }
     if (!sameReading(changedRow(script, beat, cell === "visual", pieces, key, completion), expected)) return refuseRecord("range");
-    const record = planNativeProductionTag(script, cat, name, asked.name);
-    if (record && typeof record !== "function") return record;
+    const records = planNativeProductionTags(script, cat, [name], asked.name);
+    if ("kind" in records) return records;
+    const record = records.get(name);
     script.prepareWrite?.();
     script.doc.transact(() => {
       if (record) {

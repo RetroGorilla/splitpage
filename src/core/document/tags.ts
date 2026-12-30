@@ -133,8 +133,12 @@ function placeStem(name: string): string {
   return Array.from(tagPlaceWords(name)).slice(0, PLACE_WORDS_MAX).join("").trimEnd();
 }
 
+export function tagPlaceStem(name: string): string {
+  return normalizeTagName(placeStem(name));
+}
+
 export function sameTagPlaceStem(a: string, b: string): boolean {
-  return normalizeTagName(placeStem(a)) === normalizeTagName(placeStem(b));
+  return tagPlaceStem(a) === tagPlaceStem(b);
 }
 
 function keyDigest(key: string, length: number): string {
@@ -148,6 +152,17 @@ export function tagPlaceName(cat: string, name: string, seed: string, splitFrom 
 // why: a key ends with a digest of the item its place had before, so which item it came from is read, not guessed
 export function isTagSplitFrom(name: string, from: string): boolean {
   return /~[a-z0-9]{16}$/.test(name) && isTagPlaceName(name) && name.endsWith(keyDigest(normalizeTagName(from), 6));
+}
+
+const REPEAT_SOURCE = "~ repeat";
+
+// why: a repeat's key ends with a fixed digest, so its item is known from one split off later or added by hand
+export function tagRepeatName(cat: string, name: string, seed: string): string {
+  return tagPlaceName(cat, name, seed, REPEAT_SOURCE);
+}
+
+export function isTagRepeatName(name: string): boolean {
+  return isTagSplitFrom(name, REPEAT_SOURCE);
 }
 
 export function ensureTagIds<T extends TagRecord | null | undefined>(registry: T[] | null | undefined): T[] | null | undefined {

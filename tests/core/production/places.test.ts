@@ -3,8 +3,8 @@ import { after, test } from "node:test";
 import { dom } from "../../../src/test/_dom.mjs";
 import { migrateRows } from "../../../src/bootstrap/document-ports.ts";
 import { text } from "../../../src/bootstrap/wiring/ports/text.ts";
-import { tagPlaceName } from "../../../src/core/document/tags.ts";
-import { placeRows, productionPlaces, shownTagName, trackPlaces } from "../../../src/core/production/places.ts";
+import { tagPlaceName, tagRepeatName } from "../../../src/core/document/tags.ts";
+import { placeRows, productionPlaces, shownTagName, trackPlaces, withoutSpentPlaces } from "../../../src/core/production/places.ts";
 import { deriveProductionIndex } from "../../../src/core/production/tags.ts";
 
 after(() => { dom.window.close(); });
@@ -150,6 +150,27 @@ test("a repeat's key changes when the repeats beside it change, so a held edit c
   const keys = (...labels: readonly (readonly [string, string])[]) => script({ A: cell(...labels) }).placed.map(place => place.key);
   const three = keys(["zoom", "one"], ["zoom", "two"], ["zoom", "three"]), two = keys(["zoom", "two"], ["zoom", "three"]);
   assert.equal(two.some(key => three.includes(key)), false);
+});
+
+test("an item left over from a repeat goes from the lists only when another repeat says the same", () => {
+  const zoom = "zoom", one = tagRepeatName("vfx", zoom, "one"), two = tagRepeatName("vfx", zoom, "two"), added = tagPlaceName("vfx", zoom, "added");
+  const item = (name: string, words = "", details: Readonly<Record<string, unknown>> = {}) => ({ key: "vfx " + name, name, status: "needed", notes: "Fast", ...details,
+    mentions: (words ? [{ rowId: "A", rowIndex: 0, field: "visualText", text: words }] : []) as { rowId: string; rowIndex: number; field: string; text: string; cue?: true }[] });
+  const left = (...items: ReturnType<typeof item>[]) => {
+    const names = withoutSpentPlaces(items).map(({ name }) => name);
+    assert.deepEqual(new Set(placeRows(items).map(({ key }) => key)), new Set(names.map(name => "vfx " + name)));
+    return names;
+  };
+  assert.deepEqual(left(item(zoom, "zoom"), item(one)), [zoom]);
+  assert.deepEqual(left(item(zoom), item(one, "zoom")), [one], "the first item goes too when its own words are gone");
+  assert.deepEqual(left(item(one), item(zoom), item(two)), [zoom], "one of them stays when no words are left");
+  assert.deepEqual(left(item(two), item(one)), [two]);
+  for (const details of [{ notes: "Slow" }, { path: "zoom.mov" }, { owner: "p1" }, { status: "have" }, { unmergedEdits: [{ field: "notes", value: "Other" }] }]) {
+    assert.deepEqual(left(item(zoom, "zoom"), item(one, "", details)), [zoom, one], JSON.stringify(details));
+  }
+  assert.deepEqual(left(item(zoom, "zoom"), item(one, "zoom"), item(added)), [zoom, one, added], "an item added by hand stays");
+  assert.deepEqual(left(item(zoom), item(added, "zoom")), [zoom, added], "a script from before repeats had their own item reads as it did");
+  assert.deepEqual(left(item("flare", "flare"), item(tagRepeatName("vfx", "zoom", "x"))), ["flare", tagRepeatName("vfx", "zoom", "x")]);
 });
 
 test("a tag on spaces alone shows its item's words, never its stored key", () => {

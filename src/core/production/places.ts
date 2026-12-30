@@ -1,11 +1,14 @@
-import { isTagSplitFrom, registryKey, tagCategoryId, tagPlaceWords } from "../document/tags.ts";
+import { isTagPlaceName, isTagRepeatName, isTagSplitFrom, registryKey, tagCategoryId, tagPlaceStem, tagPlaceWords } from "../document/tags.ts";
 import type { TagCategoryId } from "../document/tags.ts";
 import type { ProductionReaders, ProductionRow } from "./ports.ts";
 import { TAG_FIELDS } from "./tags.ts";
 
 export const PLACE_CATEGORIES: readonly TagCategoryId[] = Object.freeze(["vfx", "sound"]);
 
-type PlacedItem = { readonly key: string; readonly name: string; readonly mentions: readonly { readonly cue?: true }[] };
+type PlacedItem = {
+  readonly key: string; readonly name: string; readonly mentions: readonly { readonly cue?: true }[]; readonly unmergedEdits?: readonly unknown[] | undefined;
+  readonly owner?: string | undefined; readonly notes?: string | undefined; readonly path?: string | undefined; readonly status?: string | undefined;
+};
 type PlacedMention = { readonly rowId: string; readonly rowIndex: number; readonly field: string; readonly text: string; readonly cue?: true };
 type NamedItem = { readonly name: string; readonly mentions: readonly PlacedMention[] };
 
@@ -31,8 +34,31 @@ function placeKey(itemKey: string, rowId: string, field: string, ordinal: number
   return JSON.stringify([itemKey, rowId, field, ...(words.length > 1 ? [ordinal, words.length, words[ordinal]] : [])]);
 }
 
-function unplacedItems<T extends PlacedItem>(items: readonly T[]): T[] {
-  return items.flatMap(item => {
+function sameDetails(a: PlacedItem, b: PlacedItem): boolean {
+  return (["owner", "notes", "path"] as const).every(field => (a[field] ?? "") === (b[field] ?? ""));
+}
+
+// why: a repeat has its own item from the start, so once its words are gone an item that says nothing more than
+// another repeat's is left over; one with details of its own, or added by hand, stays in the list
+export function withoutSpentPlaces<T extends PlacedItem>(items: readonly T[]): readonly T[] {
+  const stemOf = (item: T) => item.key.slice(0, item.key.indexOf(" ") + 1) + tagPlaceStem(item.name);
+  const repeats = new Set(items.filter(item => isTagRepeatName(item.name)).map(stemOf));
+  const canGo = (item: T) => !item.mentions.length && (item.status ?? "needed") === "needed" && !item.unmergedEdits?.length &&
+    (isTagRepeatName(item.name) || !isTagPlaceName(item.name)) && repeats.has(stemOf(item));
+  const waiting = repeats.size ? items.filter(canGo) : [];
+  if (!waiting.length) return items;
+  const left = new Set(waiting), kept = grouped(items.filter(item => !left.has(item) && repeats.has(stemOf(item))), stemOf);
+  const spent = new Set<T>();
+  for (const item of [...waiting].sort((a, b) => Number(isTagRepeatName(a.name)) - Number(isTagRepeatName(b.name)))) {
+    const stem = stemOf(item), others = kept.get(stem) ?? [];
+    if (others.some(other => sameDetails(item, other) && (isTagRepeatName(item.name) || isTagRepeatName(other.name)))) spent.add(item);
+    else kept.set(stem, [...others, item]);
+  }
+  return items.filter(item => !spent.has(item));
+}
+
+function unplacedItems<T extends PlacedItem>(all: readonly T[]): T[] {
+  return withoutSpentPlaces(all).flatMap(item => {
     const cues = item.mentions.filter(mention => mention.cue);
     return cues.length || !item.mentions.length ? [cues.length === item.mentions.length ? item : { ...item, mentions: cues }] : [];
   });
