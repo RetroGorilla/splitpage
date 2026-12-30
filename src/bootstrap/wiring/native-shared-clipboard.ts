@@ -242,9 +242,9 @@ function readSharedCellPaste({ html, plain, cell, from, to, rest, field, beat, l
   });
   // why: words that only the plain text holds must reach the script, even without their formatting
   const compared = () => unnumberedCell(html, plain, { extractMedia: false, cleanLinks: false }, pasted.linked);
-  const noted = writer && html.includes("#_msocom_") ? inertBody(html) : null, script = noted ? withoutWordNotes(noted, plain) : plain;
-  if (writer && pasted.text === null && losesPlainWords(() => noted ?? inertBody(html), script, compared())) {
-    pasted = readCellPaste("", plain, null, target, { extractMedia: false, cleanLinks: false });
+  const noted = writer && html.includes("#_msocom_") ? inertBody(html) : null, { script, byAddress } = noted ? withoutWordNotes(noted, plain) : { script: plain, byAddress: false };
+  if (writer && pasted.text === null && losesPlainWords(() => noted ?? inertBody(html), script, compared(), byAddress)) {
+    pasted = readCellPaste("", byAddress ? script : plain, null, target, { extractMedia: false, cleanLinks: false });
   }
   const videos = pasted.attach.flatMap(item => item.kind === "video" ? [item.href] : []);
   if (pasted.media || pasted.attach.length) {

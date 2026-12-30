@@ -237,6 +237,7 @@ export function createRetainedPictureBinding(options: {
           waitingForAdmission();
         }
         collaborationState().setRelay(event.status);
+        if (event.status.connected && event.status.firstSyncDone && event.status.pendingChangeCount === 0) pictures?.changesArrived();
         options.onRelayConnected?.(event.status.connected && event.status.firstSyncDone);
       } else if (event.kind === "temporary-refusal") {
         if (event.reason !== STORAGE_UNAVAILABLE) options.onRelayConnected?.(false);
@@ -262,13 +263,9 @@ export function createRetainedPictureBinding(options: {
         } else waitingForAdmission();
       } else if (event.kind === "synced" || event.kind === "restored") {
         return;
-      } else if (event.kind === "first-load-too-large") {
-        permanentlyStopped = true;
-        collaborationState().setConnectionProblem(event.message);
-        detach();
-        options.onRelayConnected?.(false);
       } else {
         permanentlyStopped = true;
+        if (event.kind === "first-load-too-large") collaborationState().setConnectionProblem(event.message);
         detach();
         options.onRelayConnected?.(false);
       }

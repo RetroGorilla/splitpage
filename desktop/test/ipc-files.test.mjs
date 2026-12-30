@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { test } from "node:test";
-import { SILENT_DRIVES, cutOffDrive } from "./support.mjs";
+import { NO_NUMBERS, SILENT_DRIVES, cutOffDrive, fileNumbers, otherServerName } from "./support.mjs";
 
 const require = createRequire(import.meta.url);
 const { createFileIpc } = require("../ipc-files.ts");
@@ -180,6 +180,28 @@ test("a shared script's own copy picked by its recorded path is refused within t
   const waiting = (async () => { while (turns++ < 100) await new Promise(setImmediate); return "still waiting"; })();
   assert.equal(await Promise.race([saving, waiting]), null);
 });
+
+for (const script of [false, true]) {
+  test(`${script ? "Save As" : "an export"} cannot replace a shared script's own copy through another server name`, async t => {
+    const h = sharedCopyOn(t);
+    otherServerName(t, h.at("mapped"));
+    assert.equal(await h.save(h.original, script), null);
+    assert.equal(fs.readFileSync(h.original, "utf8"), h.held);
+    assert.deepEqual(h.warnings.map(w => w.message), ["Pilot.splitpage is already open in another tab."]);
+    assert.equal(h.savePicks.savingTab(h.original), null, "the refused pick holds nothing");
+  });
+
+  for (const [what, change] of [...NO_NUMBERS, ["one number for every file", () => ({ dev: 7n, ino: 7n })]]) {
+    test(`${script ? "Save As" : "an export"} replaces another file on a server that reports ${what}`, async t => {
+      const h = sharedCopyOn(t), picked = h.at("healthy", "Pilot.splitpage");
+      fs.writeFileSync(picked, "Replaced on purpose");
+      fileNumbers(t, change);
+      assert.ok(await h.save(picked, script));
+      assert.equal(fs.readFileSync(picked, "utf8"), "exported");
+      assert.deepEqual(h.warnings, []);
+    });
+  }
+}
 
 test("an export to a kind of file that a shared script never keeps does not ask about its copy", async t => {
   const h = sharedCopyOn(t), picked = h.at("healthy", "Pilot.zip");

@@ -13,7 +13,10 @@ export type DesktopNativeFs = typeof Fs & {
 };
 
 export type DesktopNativeFsPromises = typeof FsPromises & {
-  stat: (path: unknown) => Promise<Fs.Stats>;
+  stat: {
+    (path: unknown): Promise<Fs.Stats>;
+    (path: unknown, options: { bigint: true }): Promise<Fs.BigIntStats>;
+  };
   readFile: {
     (path: unknown): Promise<Buffer<ArrayBuffer>>;
     (path: unknown, encoding: "utf8"): Promise<string>;

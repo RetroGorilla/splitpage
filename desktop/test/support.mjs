@@ -70,6 +70,30 @@ export function cutOffDrive(t, folder, failure) {
   return drive;
 }
 
+// why: a file on a share has another real name under each server name, and neither shows the other
+export function otherServerName(t, folder) {
+  const fsp = fs.promises, realpath = fsp.realpath;
+  t.after(() => { fsp.realpath = realpath; });
+  fsp.realpath = async given => {
+    const real = await realpath(given);
+    return under(given, folder) ? path.resolve(given) : real;
+  };
+}
+
+export function fileNumbers(t, change) {
+  const fsp = fs.promises, stat = fsp.stat;
+  t.after(() => { fsp.stat = stat; });
+  fsp.stat = async (given, options) => {
+    const found = await stat(given, options);
+    return options?.bigint ? Object.assign(found, await change(given, found)) : found;
+  };
+}
+
+export const NO_NUMBERS = [
+  ["no volume number", () => ({ dev: 0n })],
+  ["no file number", () => ({ ino: 0n })]
+];
+
 export const SILENT_DRIVES = [
   ["always gives its real name late", (t, folder) => Object.assign(slowDrive(t, folder), { asleep: true, staysAsleep: true })],
   ["never answers", (t, folder) => cutOffDrive(t, folder, "hangs")],
