@@ -12,6 +12,7 @@ import { parseSplitpageFile } from "../../../../src/adapters/formats/splitpage-f
 import { exportDocumentOf } from "../../../../src/bootstrap/wiring/export-capture.ts";
 import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
 import { archivedBeats } from "../../../../src/core/document/archive.ts";
+import { brollMarkerLines } from "../../../../src/core/production/broll.ts";
 import { cells } from "../native/helpers.ts";
 import { anchor, open as openNative, seed, written } from "../native/restore-harness.ts";
 import { openLive } from "./fixtures.ts";
@@ -38,6 +39,13 @@ const lineName = (s: Session) => /\ufffc([^\n]*)/.exec(words(s))?.[1]?.trim() ??
 const label = (s: Session) => visual(s).flatMap(run => run.atom === "broll" ? [run.id] : [])[0];
 const type = (s: Session, text: string, at = 0) => s.commands.typeText(anchor(s, at, at, "A", "visual"), text, {});
 const cut = (s: Session, from: number, to: number) => s.commands.deleteText(anchor(s, from, to, "A", "visual"));
+// why: deleting the label and the words in one go takes the whole line, the other person's label with it
+function leaveOtherLabel(s: Session): void {
+  written(cut(s, 0, 1));
+  const from = words(s).lastIndexOf("\ufffc") + 1;
+  written(cut(s, from, words(s).length));
+}
+const unlinked = (s: Session) => brollMarkerLines(visual(s)).filter(({ marker }) => !marker.key).length;
 const setShot = (s: Session, id: string, fields: Record<string, unknown>) =>
   s.commands.changeRegistry({ kind: "set", collection: "shots", ids: [id], fields });
 const listed = (document: Document) => document.brollShots.find(shot => shot.id === LISTED.id);
@@ -65,10 +73,17 @@ const OPENED: Record<string, (document: Document) => Document | Promise<Document
   }
 };
 
-async function keepsShots(document: Document): Promise<void> {
+async function keepsShots(document: Document, unlinkedLines = 0): Promise<void> {
+  const known = new Set(document.brollShots.map(shot => shot.id));
   for (const [way, open] of Object.entries(OPENED)) {
-    const opened = await open(document);
-    assert.deepEqual(opened.brollShots.map(shot => shot.id).sort(), document.brollShots.map(shot => shot.id).sort(), way + ": the same shots");
+    const opened = await open(document), added = opened.brollShots.filter(shot => !known.has(shot.id));
+    assert.deepEqual(opened.brollShots.filter(shot => known.has(shot.id)).map(shot => shot.id).sort(), [...known].sort(), way + ": the same shots");
+    // why: opening a file gives each line nobody linked a shot of its own, and a new share copies only the listed ones
+    assert.equal(added.length, way === "shared again" ? 0 : unlinkedLines, way + ": one more shot for each unlinked line");
+    for (const { id, name, notes, origin } of added) {
+      assert(!labelled(document).includes(id), way + ": an added shot takes no label the script had");
+      assert.deepEqual([!!name, notes, origin], [true, "", "script"], way + ": an added shot comes from its line's words");
+    }
     for (const { id } of document.brollShots) assert.deepEqual(details(opened, id), details(document, id), way + ": " + id);
   }
 }
@@ -112,7 +127,7 @@ test("a line that two people closed keeps its shot in a file after one writes it
   await closedByBoth(t, async (pair, settled) => {
     for (const [index, session] of pair.entries()) {
       const first = label(session);
-      written(cut(session, 0, words(session).length));
+      leaveOtherLabel(session);
       const id = label(session);
       if (!index) assert(id && id !== first, "the other person's label shows");
       if (!id) return;
@@ -180,7 +195,7 @@ test("a label whose own shot was removed does not take the other person's shot",
   await closedByBoth(t, async ([left, right], settled) => {
     const id = label(right);
     assert(id);
-    written(cut(right, 0, words(right).length));
+    leaveOtherLabel(right);
     const hidden = label(right);
     assert(hidden && hidden !== id);
     assert.equal(right.brollClaimState(hidden), "removed");
@@ -253,7 +268,7 @@ for (const format of FORMATS) test(`${format.name}: no shown shot is lost by sav
         checked++;
         if (id !== first) second++;
         assert(details(document, id), `run ${run}, step ${step}: the line's shot is under its label's id`);
-        await keepsShots(document);
+        await keepsShots(document, unlinked(pair[0]));
       }
     } finally { for (const session of pair) session.close(); }
   }

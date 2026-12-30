@@ -159,12 +159,15 @@ export function foldNativeBrollRecords(shots: DocumentShot[], people: DocumentSh
     const [first, ...rest] = members.toSorted(recordIdOrder);
     if (!first) continue;
     const edits: BrollUnmergedEdit[] = [];
+    // why: deleting a line stores its last words on the deleted label's record; the others keep older ones
+    const last = [first, ...rest].filter(member => claims.get(member.id)?.lineRemoved);
     for (const field of Object.keys(BROLL_EDIT_FIELDS) as BrollUnmergedEdit["field"][]) {
+      const worded = last.length && (field === "name" || field === "desc") ? last : [first, ...rest], lead = worded[0] ?? first;
       // why: Redo can restore a line's first record beside one a co-writer has edited; its blanks are not a choice
-      const source: DocumentShot = isBlank(first, field) && rest.find(member => !isBlank(member, field)) || first;
+      const source: DocumentShot = isBlank(lead, field) && worded.find(member => !isBlank(member, field)) || lead;
       if (source !== first) filled.set(first.id, { ...filled.get(first.id), [field]: source[field] });
       const seen = [source[field]];
-      for (const member of [first, ...rest]) {
+      for (const member of worded) {
         const value = member[field];
         if (seen.some(previous => sameNativeValue(previous, value))) continue;
         seen.push(value);
