@@ -84,6 +84,22 @@ test("unrelated scripts, malformed states, fresh Format 4 and invalid metadata a
   } finally { current.doc.destroy(); fresh.doc.destroy(); }
 });
 
+test("a copy of another conversion of the same file and a partial copy are invalid", () => {
+  const source = storedCopy("restore 1"), state = f.upgradeNativeToFormat4(source), foreign = new Y.Doc(), edited = open(source);
+  try {
+    Y.applyUpdate(foreign, source);
+    const births = foreign.getMap("births");
+    births.clear();
+    births.set("creation-2", { at: "2026-11-19T00:00:00Z", by: "converter" });
+    assert.deepEqual(f.returningNativeCopyToFormat4(state, Y.encodeStateAsUpdate(foreign)), { kind: "invalid" });
+    const vector = Y.encodeStateVector(edited.ydoc);
+    edited.ydoc.getMap("meta").set("wordsPerMinute", "150");
+    const partial = Y.encodeStateAsUpdate(edited.ydoc, vector);
+    assert.throws(() => f.upgradeNativeToFormat4(partial), /Incomplete script/);
+    assert.deepEqual(f.returningNativeCopyToFormat4(state, partial), { kind: "invalid" });
+  } finally { foreign.destroy(); edited.close(); }
+});
+
 test("hidden units refuse conversion but preserve a returning device copy for recovery", () => {
   const source = seed(), session = open(source);
   try {
