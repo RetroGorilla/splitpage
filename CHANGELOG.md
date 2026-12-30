@@ -13,7 +13,9 @@ each have their own tab, and printed pages are clearer.
 
 ### Changed
 
-**Phones and printing**
+**Phones, Production and printing**
+- In **Production**, the **Packing** tab is now **Gear**, with a **Group gear or
+  add in bulk** button.
 - On phones, the bottom bar is now **Script**, **Production**, **Post**,
   **Packaging** and **More**. Tap **Script** again to choose **Split** or
   **Write**. **Gear** and **B-roll** are in **Production**, and **Comments** and
@@ -24,10 +26,12 @@ each have their own tab, and printed pages are clearer.
 **Speed**
 - Moving between beats, editing Visual text and scrolling **Present** on a phone
   do less work on long scripts.
-- Changing the status of many **Post** entries at once, searching a long script
-  in **Write** and exporting app data with a long Version history are faster.
+- Changing the status of many **Post** entries at once and searching a long
+  script in **Write** are faster, and so is exporting app data with a long
+  Version history in the browser.
 - Viewers reconnect faster to shared scripts where much text has been deleted.
-- Desktop: the app keeps responding while it creates a large bundle.
+- Desktop: creating a bundle of a very large script no longer pauses the app
+  while it compresses the text.
 
 **Shared scripts**
 - Opening a shared script or reconnecting to it no longer sends the relay
@@ -41,9 +45,10 @@ each have their own tab, and printed pages are clearer.
 - Desktop: saves stuck on a drive that does not answer no longer stop Splitpage
   from keeping your unsaved work for recovery.
 - Pasting formatted text into **Split** or **Write** keeps words such as "not"
-  and repeated lines that the formatted copy left out.
-- **Replace** in **Write** keeps the punctuation and word endings next to the
-  words it replaces.
+  and repeated lines that the formatted copy left out. In **Split**, this does
+  not cover a copy that also has words the plain text lacks.
+- When **Replace** in **Write** replaces words that run across two beats, the
+  punctuation and word endings next to them stay.
 - Deleting a B-roll line keeps its latest name and description on the shot left
   in the B-roll list.
 - Removing the last picture from a beat no longer leaves a blank picture whose
@@ -67,7 +72,9 @@ each have their own tab, and printed pages are clearer.
 - A version that is too large to store no longer keeps other scripts' versions
   from being stored, and a version waiting to be stored keeps its pictures when
   the script gets a new identity, as after duplicating a tab.
-- Importing or exporting app data reports missing pictures correctly.
+- Importing or exporting app data no longer reports a picture as missing when a
+  saved version holds it in an image conflict comment, and importing still warns
+  when a version already in the history lacks one.
 
 **Shared scripts**
 - When a version is restored while pictures or picture marks are still being
@@ -85,6 +92,9 @@ each have their own tab, and printed pages are clearer.
 - CSV and Word import take the column headed Audio over one such as Audio notes,
   and no longer take an actor or effects column as the spoken words when a
   Dialogue, Narration, VO, Voiceover or Script column holds more text.
+- Beside an **Audio** column, import now takes a Dialogue, Narration, VO,
+  Voiceover or Script column as the spoken words when it holds more text,
+  wherever the two stand.
 - Tab-separated files and pasted sheets keep a quoted cell that holds tabs or
   quote marks in one piece.
 - Importing by sentences keeps the words around decimals, web addresses and
@@ -101,7 +111,7 @@ each have their own tab, and printed pages are clearer.
   line.
 - **Present** keeps voice following and the beat number in step when you move
   through the script or it changes, and stays at your beat when you click
-  **Beats** or **Skip filmed**.
+  **Beats**, or **Skip filmed** while in Beats.
 - Printing the B-roll sheet keeps its grouping by location or prop, and the PDF
   preview now matches the PDF.
 - Switching **Compact beats** keeps the line you are typing on in place.
@@ -109,8 +119,8 @@ each have their own tab, and printed pages are clearer.
   warning.
 - Comment filters keep a person selectable after a co-writer renames or removes
   them.
-- Starting the tour with a side panel open and the script scrolled down shows its
-  first card.
+- Starting the tour with a side panel open and the script scrolled down shows
+  its first card.
 
 **Phones**
 - Held sideways, the filtered B-roll list scrolls with **Mark Filmed** and
@@ -122,11 +132,9 @@ each have their own tab, and printed pages are clearer.
   Esc now closes it after a click or tap.
 
 **Desktop updates and small fixes**
-- An update that cannot start is now reported instead of the app quitting without
-  a word, and **Stay** cancels it at once.
-- On Linux builds you make yourself, installing an update now replaces the
-  AppImage you run, and files and links opened meanwhile are kept.
-- Fixed a crash from undo or clear while holding a label in picture markup, and
+- An update that cannot start is now reported instead of the app quitting
+  without a word, and **Stay** cancels it at once.
+- Fixed an error from undo or clear while holding a label in picture markup, and
   several small focus and layout faults.
 
 ### For relay operators
