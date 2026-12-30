@@ -41,7 +41,7 @@ export function createMoveSelection({ native, session, paintIsCurrent, typed, pr
     movePaint.clear();
   }
 
-  function trackMovePaint(typedIn: Element | null): void {
+  function trackPaintFrom(typedIn: Element | null): void {
     if (!typedIn) { clearMovePaint(); return; }
     const active = document.activeElement;
     const cells = active && writerSelectionCells(active, document.getSelection());
@@ -184,5 +184,5 @@ export function createMoveSelection({ native, session, paintIsCurrent, typed, pr
     else if (!target?.closest("#rows .row-menu")) insertMenuSelection = null;
   }
 
-  return { clearMovePaint, trackMovePaint, visualSelection, currentCaret, leaveForRowMenu, pressRowMenu, takeInsertMenuSelection, captureMoveSelection, settleMoveSelection };
+  return { clearMovePaint, trackPaintFrom, visualSelection, currentCaret, leaveForRowMenu, pressRowMenu, takeInsertMenuSelection, captureMoveSelection, settleMoveSelection };
 }

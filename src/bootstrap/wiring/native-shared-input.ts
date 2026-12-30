@@ -272,7 +272,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
   let stopWriterPaint: (() => void) | null = null;
   let closeLink: (() => void) | null = null;
   const { nativeRange, shownVisualSelection, caretAnchor } = nativeAnchors(native);
-  const { clearMovePaint, trackMovePaint, visualSelection, currentCaret, leaveForRowMenu, pressRowMenu, takeInsertMenuSelection,
+  const { clearMovePaint, trackPaintFrom, visualSelection, currentCaret, leaveForRowMenu, pressRowMenu, takeInsertMenuSelection,
     captureMoveSelection, settleMoveSelection } = createMoveSelection({ native, session, paintIsCurrent, typed: () => draft, publish: () => { publish(); },
     pressRefusal: () => stopped || draft?.composing ? beforePress() ?? PENDING : null, finish: selection => finish(selection, false),
     flush: (cell, selection) => flushForInput(cell, selection, false, false) ?? stopped ?? STALE });
@@ -412,11 +412,11 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
   let pendingHeading: string | null = null;
   let draggingHeading = false;
 
-  function trackSelection(): void {
+  function trackMovePaint(): void {
     noteHeadingSelection();
     leaveHeadingLine();
     leaveEmptiedHeadings();
-    trackMovePaint(draft?.surface === writerNarration && !draft.composing && !stopped ? draft.cell : null);
+    trackPaintFrom(draft?.surface === writerNarration && !draft.composing && !stopped ? draft.cell : null);
   }
 
   function bindWriterPaint(root: HTMLElement) {
@@ -435,7 +435,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       stopWriterPaint = null;
       if (emptyWriter === empty) emptyWriter = null;
       empty.dispose();
-      root.ownerDocument.removeEventListener("selectionchange", trackSelection);
+      root.ownerDocument.removeEventListener("selectionchange", trackMovePaint);
       root.removeEventListener("focusout", clearMovePaint);
       root.removeEventListener("mousedown", down);
       window.removeEventListener("mouseup", up);
@@ -446,7 +446,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       clearMovePaint();
     };
     stopWriterPaint = stop;
-    root.ownerDocument.addEventListener("selectionchange", trackSelection);
+    root.ownerDocument.addEventListener("selectionchange", trackMovePaint);
     root.addEventListener("focusout", clearMovePaint);
     root.addEventListener("mousedown", down);
     window.addEventListener("mouseup", up);
