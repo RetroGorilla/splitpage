@@ -7,6 +7,7 @@ import { adoptReplacement, currentDocument, sharedSession } from "../bootstrap/w
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
+import { renderComments } from "../features/comments/comments.ts";
 
 await bootApp(undefined, { onboarded: true });
 after(closeApp);
@@ -114,6 +115,30 @@ test("a pending Split Visual comment follows its words when a co-writer joins th
   assert.match(currentDocument().rows[0].visualText, /class="cmt-anchor"[^>]*>Closer<\/span>/);
   assert.deepEqual(threads(currentDocument()).map(({ rowId, field, quotedText }) => [rowId, field, quotedText]),
     [["r1", "visualText", "Closer"]]);
+});
+
+for (const [edit, peer, where, state] of [
+  ["joined the beat", p => p.join("r2", "r1"), /^Beat \D*1 · Visual$/, "No longer marked in script"],
+  ["deleted the beat", p => p.removeBeat("r2"), /^Deleted beat · Visual$/, "No longer in script"]
+]) test("the card of a comment posted while a co-writer " + edit + " says what happened to its words", async t => {
+  await enter(t);
+  assert.equal(hook.nativePeer.type("r2", 0, "Closer", "visualText").kind, "written");
+  const cell = '#rows .cell-editable[data-id="r2"][data-field="visualText"]';
+  await until(() => find(cell)?.textContent === "Closer" && agreed());
+  hook.nativePeer.hold();
+  assert.equal(peer(hook.nativePeer).kind, "written");
+  find(cell).focus();
+  window.getSelection().selectAllChildren(find(cell));
+  find(cell).parentElement.querySelector('button[data-cmd="comment"]').click();
+  post("Check this shot");
+  await until(() => currentDocument().comments.length === 1);
+  hook.nativePeer.deliver();
+  await until(agreed);
+  renderComments();
+  assert.match(find("#comments-list .comment-loc").textContent, where);
+  assert.equal(find("#comments-list .comment-quote-words").textContent, "Closer");
+  assert.equal(find("#comments-list .comment-state-tag").textContent, state);
+  assert.equal(find("#comments-list .jump-link"), null);
 });
 
 test("a Writer selection comment in a shared script anchors the words standalone anchors, for everyone, and Undo removes it whole", async t => {
