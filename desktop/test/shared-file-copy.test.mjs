@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import fsp, { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import fsp, { mkdtemp, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { symlinkSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -451,6 +451,180 @@ for (const mode of ["new", "export"]) {
     assert.deepEqual(await readFile(h.absPath), external);
   });
 }
+
+const maybeOriginal = { kind: "file-copy-problem", problem: "maybe-original" };
+
+function cutOffDrive(t, folder, failure) {
+  const realpath = fsp.realpath;
+  const drive = { reachable: false, asked: 0 };
+  if (failure === "hangs") t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.after(() => { fsp.realpath = realpath; });
+  fsp.realpath = async given => {
+    if (drive.reachable || !pathKey(given).startsWith(pathKey(folder))) return realpath(given);
+    drive.asked++;
+    if (failure !== "hangs") throw Object.assign(new Error(failure), { code: failure });
+    await new Promise(resolve => setImmediate(resolve));
+    t.mock.timers.tick(1000);
+    return new Promise(() => {});
+  };
+  return drive;
+}
+
+for (const mode of ["new", "export"]) for (const [state, cutOff] of [
+  ["always gives its real name late", (t, folder) => Object.assign(slowDrive(t, folder), { asleep: true, staysAsleep: true })],
+  ["never answers", (t, folder) => cutOffDrive(t, folder, "hangs")],
+  ["is offline and says the file is not there", (t, folder) => cutOffDrive(t, folder, "ENOENT")],
+  ["is offline and gives an error", (t, folder) => cutOffDrive(t, folder, "EIO")]
+]) {
+  const whenCutOff = async t => {
+    const h = await setup(t);
+    const share = join(h.root, "share"), mapped = join(h.root, "mapped"), healthy = join(h.root, "healthy");
+    await mkdir(share);
+    await mkdir(healthy);
+    symlinkSync(share, mapped, "junction");
+    const original = join(share, "Pilot.splitpage"), external = h.body("External edit");
+    await writeFile(original, external);
+    const record = { ...h.record, absPath: join(mapped, "Pilot.splitpage") };
+    assert.ok(await h.store.write(value => { value.sharedFileCopies = [record]; }));
+    const drive = cutOff(t, mapped), copy = h.body("Current script", anotherId);
+    const write = picked => h.reopen().write(key, copy, 0, mode, anotherId, async () => picked);
+    return { ...h, healthy, original, external, record, drive, copy, write };
+  };
+
+  test(`${mode} refuses the original by its real path when its recorded drive ${state}`, async t => {
+    const h = await whenCutOff(t);
+    assert.deepEqual(await h.write(h.original), maybeOriginal);
+    assert.deepEqual(await readFile(h.original), h.external);
+    assert.deepEqual(h.store.read().sharedFileCopies, [h.record]);
+  });
+
+  test(`${mode} refuses the original holding another script's text or the same bytes when its recorded drive ${state}`, async t => {
+    const h = await whenCutOff(t);
+    for (const held of [h.body("Another script", "d" + "c".repeat(32)), h.copy]) {
+      await writeFile(h.original, held);
+      assert.deepEqual(await h.write(h.original), maybeOriginal);
+      assert.deepEqual(await readFile(h.original), held);
+    }
+    assert.deepEqual(h.store.read().sharedFileCopies, [h.record]);
+  });
+
+  test(`${mode} refuses an existing file under another name that holds the original's script when the recorded drive ${state}`, async t => {
+    const h = await whenCutOff(t);
+    const picked = join(h.healthy, "Renamed.splitpage");
+    await writeFile(picked, h.external);
+    assert.deepEqual(await h.write(picked), maybeOriginal);
+    assert.deepEqual(await readFile(picked), h.external);
+  });
+
+  test(`${mode} replaces a different existing file when the original's drive ${state}`, async t => {
+    const h = await whenCutOff(t);
+    const picked = join(h.healthy, "Pilot copy.splitpage");
+    await writeFile(picked, h.body("An older copy", "d" + "c".repeat(32)));
+    assert.equal((await h.write(picked)).kind, "file-copy-written");
+    assert.deepEqual(await readFile(picked), h.copy);
+    assert.deepEqual(await readFile(h.original), h.external);
+  });
+
+  test(`${mode} writes a new file with the original's name when the original's drive ${state}`, async t => {
+    const h = await whenCutOff(t);
+    const picked = join(h.healthy, "Pilot.splitpage");
+    assert.equal((await h.write(picked)).kind, "file-copy-written");
+    assert.deepEqual(await readFile(picked), h.copy);
+    assert.deepEqual(await readFile(h.original), h.external);
+  });
+}
+
+for (const mode of ["new", "export"]) {
+  test(`${mode} through a folder link that used to lead to the original is refused only until the original's drive answers`, async t => {
+    const h = await setup(t);
+    const share = join(h.root, "share"), mapped = join(h.root, "mapped"), elsewhere = join(h.root, "elsewhere"), linked = join(h.root, "linked");
+    await mkdir(share);
+    await mkdir(elsewhere);
+    symlinkSync(share, mapped, "junction");
+    symlinkSync(share, linked, "junction");
+    const original = join(share, "Pilot.splitpage"), external = h.body("External edit");
+    await writeFile(original, external);
+    assert.ok(await h.store.write(state => { state.sharedFileCopies = [{ ...h.record, absPath: join(mapped, "Pilot.splitpage") }]; }));
+    const drive = cutOffDrive(t, mapped, "EIO");
+    const service = h.reopen(), copy = h.body("Current script", anotherId), theirs = h.body("Another script", "d" + "c".repeat(32));
+    const picked = join(linked, "Pilot.splitpage");
+    const write = () => service.write(key, copy, 0, mode, anotherId, async () => picked);
+    assert.deepEqual(await write(), maybeOriginal);
+    unlinkSync(linked);
+    symlinkSync(elsewhere, linked, "junction");
+    await writeFile(picked, theirs);
+    assert.deepEqual(await write(), maybeOriginal);
+    assert.deepEqual(await readFile(picked), theirs);
+    drive.reachable = true;
+    assert.equal((await write()).kind, "file-copy-written");
+    assert.deepEqual(await readFile(join(elsewhere, "Pilot.splitpage")), copy);
+    assert.deepEqual(await readFile(original), external);
+  });
+
+  test(`${mode} replaces an older copy of the original's script when the original's drive answers`, async t => {
+    const h = await setup(t);
+    const picked = join(h.root, "Older.splitpage"), copy = h.body("Current script", anotherId);
+    await writeFile(picked, h.body("Copied outside Splitpage"));
+    assert.equal((await h.reopen().write(key, copy, 0, mode, anotherId, async () => picked)).kind, "file-copy-written");
+    assert.deepEqual(await readFile(picked), copy);
+  });
+
+  test(`${mode} refuses another script's original by its real path when that drive is offline`, async t => {
+    const h = await setup(t);
+    const share = join(h.root, "share"), mapped = join(h.root, "mapped"), otherId = "d" + "c".repeat(32);
+    await mkdir(share);
+    symlinkSync(share, mapped, "junction");
+    const original = join(share, "Second.splitpage"), theirs = h.body("Second", otherId);
+    await writeFile(original, theirs);
+    const second = { ...h.record, script: "second-script", absPath: join(mapped, "Second.splitpage"), docId: otherId };
+    assert.ok(await h.store.write(state => { state.sharedFileCopies = [h.record, second]; }));
+    cutOffDrive(t, mapped, "hangs");
+    assert.deepEqual(await h.reopen().write(key, h.body("Current script", anotherId), 0, mode, anotherId, async () => original), maybeOriginal);
+    assert.deepEqual(await readFile(original), theirs);
+  });
+}
+
+for (const mode of ["new", "export"]) {
+  test(`${mode} can replace the original in a folder that was renamed on a working disk`, async t => {
+    const h = await setup(t);
+    const old = join(h.root, "Old"), renamed = join(h.root, "New");
+    await mkdir(old);
+    await writeFile(join(old, "Pilot.splitpage"), h.body("Original"));
+    const record = { ...h.record, absPath: join(old, "Pilot.splitpage") };
+    assert.ok(await h.store.write(state => { state.sharedFileCopies = [record]; }));
+    await rename(old, renamed);
+    const service = h.reopen(), copy = h.body("Current script", anotherId), picked = join(renamed, "Pilot.splitpage");
+    assert.equal((await service.write(key, copy, 0, mode, anotherId, async () => picked)).kind, "file-copy-written");
+    assert.deepEqual(await readFile(picked), copy);
+    assert.equal(h.store.read().sharedFileCopies[0].absPath, mode === "new" ? picked : record.absPath);
+    if (mode === "new") {
+      const edited = h.body("Peer edit", anotherId);
+      assert.equal((await service.write(key, edited, 0, "check", anotherId, h.neverPick)).kind, "file-copy-written");
+      assert.deepEqual(await readFile(picked), edited);
+    }
+  });
+
+  test(`${mode} replaces an unrelated file named like another script's original whose folder was deleted`, async t => {
+    const h = await setup(t);
+    const second = { ...h.record, script: "second-script", absPath: join(h.root, "Deleted", "deeper", "Script.splitpage"), docId: "d" + "c".repeat(32) };
+    assert.ok(await h.store.write(state => { state.sharedFileCopies = [h.record, second]; }));
+    const picked = join(h.root, "Script.splitpage"), copy = h.body("Current script", anotherId);
+    await writeFile(picked, "Replaced on purpose");
+    assert.equal((await h.reopen().write(key, copy, 0, mode, anotherId, async () => picked)).kind, "file-copy-written");
+    assert.deepEqual(await readFile(picked), copy);
+  });
+}
+
+test("an ordinary save of the recorded copy still goes through when its real name is late", async t => {
+  const h = await setup(t);
+  const mapped = join(h.root, "mapped");
+  symlinkSync(h.root, mapped, "junction");
+  assert.ok(await h.store.write(state => { state.sharedFileCopies = [{ ...h.record, absPath: join(mapped, "Pilot.splitpage") }]; }));
+  cutOffDrive(t, mapped, "hangs");
+  const body = h.body("Peer edit");
+  assert.equal((await h.reopen().write(key, body, 0, "check", docId, h.neverPick)).kind, "file-copy-written");
+  assert.deepEqual(await readFile(h.absPath), body);
+});
 
 test("an erased replica cannot keep its source reserved after a desktop state write fails", async t => {
   const h = await setup(t);

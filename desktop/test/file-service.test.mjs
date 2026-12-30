@@ -96,6 +96,55 @@ test("a path whose real path cannot be read, or not in time, falls back to the p
   assert.deepEqual(limits, [1000, 1000, 1000]);
 });
 
+test("a missing file counts as answered when the nearest folder that answers lacks the next part", async () => {
+  const keys = createFileKeys();
+  const answered = async (...parts) => (await keys.readAnswered(path.join(root, ...parts))).answered;
+  fs.writeFileSync(path.join(root, "Answered.md"), "x");
+  assert.equal(await answered("Answered.md"), true);
+  assert.equal(await answered("Not there.md"), true);
+  assert.equal(await answered("no such folder", "deeper", "Doc.md"), true);
+
+  const target = path.join(root, "link-target");
+  fs.mkdirSync(target);
+  fs.symlinkSync(target, path.join(root, "dangling"), "junction");
+  fs.rmdirSync(target);
+  assert.equal(await answered("dangling", "deeper", "Doc.md"), false, "a link that leads nowhere may be a drive that is offline");
+});
+
+test("a missing file on a drive with no root that answers stays unanswered", async (t) => {
+  const realpath = fsp.realpath;
+  t.after(() => { fsp.realpath = realpath; });
+  fsp.realpath = async () => { throw Object.assign(new Error("ENOENT"), { code: "ENOENT" }); };
+  assert.equal((await createFileKeys().readAnswered(path.join(root, "gone", "Doc.md"))).answered, false);
+});
+
+test("under a folder for mounts, a missing file is answered only from a mounted drive", async (t) => {
+  const mounts = path.join(root, "mounts"), drive = path.join(mounts, "nas");
+  fs.mkdirSync(mounts);
+  const keys = createFileKeys(process.platform, [fs.realpathSync.native(mounts)]);
+  const answered = async () => (await keys.readAnswered(path.join(drive, "Old", "Doc.md"))).answered;
+  assert.equal(await answered(), false, "the mount point is gone");
+  fs.mkdirSync(drive);
+  assert.equal(await answered(), false, "the mount point is an empty folder");
+  const stat = fsp.stat;
+  t.after(() => { fsp.stat = stat; });
+  const real = pathKey(fs.realpathSync.native(drive));
+  fsp.stat = async (given, ...rest) => {
+    const found = await stat(given, ...rest);
+    if (pathKey(given) === real) found.dev += 1;
+    return found;
+  };
+  assert.equal(await answered(), true, "the mounted drive answers");
+});
+
+test("the known mount folders apply on macOS and Linux and not on Windows", async () => {
+  for (const [platform, given, answered] of [
+    ["linux", "/mnt/splitpage-not-there/Doc.md", false], ["linux", "/media/splitpage-user/not-there/Doc.md", false],
+    ["linux", "/run/media/splitpage-user/not-there/Doc.md", false], ["darwin", "/Volumes/splitpage-not-there/Doc.md", false],
+    ["win32", "/Volumes/splitpage-not-there/Doc.md", true]
+  ]) assert.equal((await createFileKeys(platform).readAnswered(given)).answered, answered, platform + " " + given);
+});
+
 test("each registration mints a fresh opaque id for its path", () => {
   const ids = createFileRegistry();
   const a = ids.register("/docs/a.md");

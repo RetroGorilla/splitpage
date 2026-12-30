@@ -50,6 +50,7 @@ export function mountFileCopyBanner(ports: FileCopyBannerPorts): () => void {
     banner.hidden = !file || !problem;
     if (banner.hidden) return;
     body.textContent = problem === "changed" ? `“${file?.name}” changed outside Splitpage.`
+      : problem === "maybe-original" ? "The file you chose may be one that a shared script already keeps. Save the new copy under a different name."
       : `Could not update “${file?.name}” — check that the file is available and try again.`;
     retry.hidden = problem === "changed";
     overwrite.hidden = problem !== "changed";

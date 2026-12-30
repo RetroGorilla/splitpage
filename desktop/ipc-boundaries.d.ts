@@ -2,6 +2,7 @@ import type { DesktopMainTab, DesktopMainWindow, DesktopLookupMap } from "./main
 
 import type { App, BrowserWindow, Dialog, IpcMainEvent, IpcMainInvokeEvent, Menu, NativeTheme, Shell, WebContents } from "electron";
 import type { NativeReplicaReply } from "../shared/native-replica.d.ts";
+import type { FileCopyProblem } from "../shared/shared-file-copy.d.ts";
 import type {
   DesktopIpcArgs, DesktopIpcResult, DesktopWireBoot,
   DesktopWireHistoryMeta, DesktopWireLaunch, DesktopWirePathReveal,
@@ -185,7 +186,7 @@ export interface DesktopCloseQuitDependencies extends Pick<DesktopMainCommon, "t
   draftsHasDraft: (id: string) => boolean;
   requestDraftFlush: (tab: DesktopMainTab | null | undefined, budgetMs: number, keep?: boolean, mode?: "check" | "new") => Promise<object>;
   hasSharedFileCopy?: (tab: DesktopMainTab) => boolean;
-  chooseSharedFileCopy?: (tab: DesktopMainTab, problem: "changed" | "unavailable" | "missing", verb: string) =>
+  chooseSharedFileCopy?: (tab: DesktopMainTab, problem: FileCopyProblem, verb: string) =>
     Promise<"retry" | "new" | "continue" | "cancel">;
   draftFlushBudgetMs: number;
   draftsList: ReturnType<typeof createDraftStore>["list"];

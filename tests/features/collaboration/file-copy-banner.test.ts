@@ -34,6 +34,10 @@ test("the file copy banner offers the choices for the current failure", async t 
   buttons()[0]?.click();
   await Promise.resolve();
   assert.equal(retry.mock.callCount(), 1);
+  copy.set({ file, problem: "maybe-original" });
+  assert.equal(document.getElementById("file-copy-message")?.textContent,
+    "The file you chose may be one that a shared script already keeps. Save the new copy under a different name.");
+  assert.ok(buttons().some(button => button.textContent?.startsWith("Save as a new copy")));
   copy.set({ file, problem: null });
   assert.equal(banner.hidden, true);
 });

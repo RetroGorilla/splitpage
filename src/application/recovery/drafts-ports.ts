@@ -1,3 +1,4 @@
+import type { FileCopyProblem } from "../../../shared/shared-file-copy.d.ts";
 import type { OpenBoxNames, WriteOpenBoxes } from "../editing/open-boxes.ts";
 import type { NoticePort } from "../effects/ports.ts";
 import type { AfterProjectRead, OpenedProjectState } from "../formats/project-file-services.ts";
@@ -27,7 +28,7 @@ export interface DraftFlush {
   readonly ok?: boolean;
   readonly code?: string;
   readonly obsolete?: boolean | undefined;
-  readonly fileCopyProblem?: "changed" | "unavailable" | "missing";
+  readonly fileCopyProblem?: FileCopyProblem;
 }
 
 export interface DraftFile {

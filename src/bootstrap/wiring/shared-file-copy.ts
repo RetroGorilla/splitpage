@@ -1,9 +1,9 @@
 import type { NativeReplicaInvoke } from "../../../shared/native-replica.d.ts";
-import type { SharedFileInfo } from "../../../shared/shared-file-copy.d.ts";
+import type { FileCopyProblem, SharedFileInfo } from "../../../shared/shared-file-copy.d.ts";
 import { fileKindFromName } from "../../../shared/file-names.ts";
 import { cloneState } from "../../core/document/clone.ts";
 import { createFileCopy } from "../../application/collaboration/file-copy.ts";
-import type { FileCopyProblem, FileCopyWritten } from "../../application/collaboration/file-copy.ts";
+import type { FileCopyWritten } from "../../application/collaboration/file-copy.ts";
 import type { SharedDocumentSession } from "../../application/session/shared-session.ts";
 import { buildMarkdownProject, buildSplitpageFile, fileImagesMissing } from "../../adapters/formats/project-file.ts";
 import { makeDesktopHandle } from "../../adapters/desktop/desktop-handle.ts";

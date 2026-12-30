@@ -10,6 +10,7 @@ import type { BrowserWindow } from "electron";
 import type { DesktopCloseQuitDependencies } from "./ipc-boundaries.d.ts";
 import type { DesktopMainTab, DesktopMainWindow } from "./main-types.d.ts";
 import type { DesktopWireInstall } from "../shared/desktop-contract.d.ts";
+import type { FileCopyProblem } from "../shared/shared-file-copy.d.ts";
 
 const fsp: DesktopNativeFsPromises = require("node:fs/promises");
 const { checkFileGone, copyKept, holdKeep, runCloseCheck, FILE_CHECK_TIMEOUT_MS }: {
@@ -122,7 +123,7 @@ function createCloseQuit({
           let mode: "check" | "new" = "check";
           while (wanted()) {
             const result = await requestDraftFlush(tab, 30_000, false, mode) as {
-                ok?: boolean; fileCopyProblem?: "changed" | "unavailable" | "missing";
+                ok?: boolean; fileCopyProblem?: FileCopyProblem;
               };
             if (!result.ok) { failedSharedFlushes.add(tab); break; }
             if (!result.fileCopyProblem || !chooseSharedFileCopy || !wanted()) break;

@@ -54,21 +54,21 @@ function pathKey(absPath: unknown, platform: string = process.platform) {
   return platform === "win32" ? resolved.toLowerCase() : resolved;
 }
 
-type DiskPath = { real: string; isNew: boolean };
+type DiskPath = { real: string; isNew: boolean; found: boolean };
 
 async function diskPathOf(given: string): Promise<DiskPath> {
   let isNew = false;
-  try { return { real: await fsp.realpath(given), isNew }; }
+  try { return { real: await fsp.realpath(given), isNew, found: true }; }
   catch (error) { isNew = (error as NodeJS.ErrnoException | null)?.code === "ENOENT"; }
-  try { return { real: path.join(await fsp.realpath(path.dirname(given)), path.basename(given)), isNew }; }
-  catch { return { real: given, isNew }; }
+  try { return { real: path.join(await fsp.realpath(path.dirname(given)), path.basename(given)), isNew, found: false }; }
+  catch { return { real: given, isNew, found: false }; }
 }
 
-async function diskPathInTime(given: string): Promise<DiskPath | null> {
+async function inTime<T>(answer: Promise<T>): Promise<T | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
-      diskPathOf(given),
+      answer,
       new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), REAL_PATH_LIMIT_MS); })
     ]);
   } finally {
@@ -76,7 +76,33 @@ async function diskPathInTime(given: string): Promise<DiskPath | null> {
   }
 }
 
-function createFileKeys(platform: string = process.platform) {
+function mountFoldersOf(platform: string): string[] {
+  if (platform === "win32") return [];
+  if (platform === "darwin") return ["/Volumes"];
+  return ["/mnt", "/media", "/run/media", "/run/user/" + process.getuid?.() + "/gvfs"];
+}
+
+// why: an unmounted drive leaves no mount point, or an empty one, and both look like a deleted file on a working disk
+async function onMountedDrive(folder: string, missing: string, mountFolders: readonly string[]): Promise<boolean> {
+  const mounts = mountFolders.map(each => path.resolve(each)).find(each => missing.startsWith(each + path.sep));
+  if (!mounts) return true;
+  try { return (await fsp.stat(folder)).dev !== (await fsp.stat(mounts)).dev; }
+  catch { return false; }
+}
+
+// why: an offline drive can also say that a file is not there, and only a folder that answers makes that true
+async function isGone(given: string, mountFolders: readonly string[]): Promise<boolean> {
+  for (let part = given, folder = path.dirname(part); folder !== part; part = folder, folder = path.dirname(part)) {
+    let real: string;
+    try { real = await fsp.realpath(folder); } catch { continue; }
+    try { await fsp.lstat(part); return false; }
+    catch (error) { if ((error as NodeJS.ErrnoException | null)?.code !== "ENOENT") return false; }
+    return onMountedDrive(real, path.join(real, path.relative(folder, given)), mountFolders);
+  }
+  return false;
+}
+
+function createFileKeys(platform: string = process.platform, mountFolders: readonly string[] = mountFoldersOf(platform)) {
   const realKeys = new Map<string, string>();
 
   function remember(given: string, realPath: string): void {
@@ -107,9 +133,18 @@ function createFileKeys(platform: string = process.platform) {
     } catch { return null; }
   }
 
+  async function readAnswered(absPath: string): Promise<{ keys: string[]; answered: boolean }> {
+    const given = path.resolve(absPath);
+    const disk = diskPathOf(given);
+    const [found, answered] = await Promise.all([
+      inTime(disk), inTime(disk.then(({ found, isNew }) => found || (isNew && isGone(given, mountFolders))))
+    ]);
+    return { keys: found ? keysOf(given, found) : known(given), answered: answered === true };
+  }
+
   async function read(absPath: string): Promise<string[]> {
     const given = path.resolve(absPath);
-    const found = await diskPathInTime(given);
+    const found = await inTime(diskPathOf(given));
     return found ? keysOf(given, found) : known(given);
   }
 
@@ -131,7 +166,7 @@ function createFileKeys(platform: string = process.platform) {
     return first.some((key) => second.includes(key));
   }
 
-  return { known, reached, resolveFile, read, readWithoutLimit, same };
+  return { known, reached, resolveFile, read, readAnswered, readWithoutLimit, same };
 }
 
 type FileKeys = ReturnType<typeof createFileKeys>;

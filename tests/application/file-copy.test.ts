@@ -125,6 +125,20 @@ test("missing pictures block complete writes, and disk changes halt background w
   assert.equal(h.facts().info, null);
 });
 
+test("a new copy refused as a possible original asks again, and another name then works", async () => {
+  const h = setup();
+  h.setFailure({ kind: "file-copy-problem", problem: "maybe-original" });
+  const asked: string[] = [];
+  const result = await h.owner.beforeDeparture(async problem => {
+    asked.push(problem);
+    if (asked.length === 2) h.setFailure(undefined);
+    return "new";
+  });
+  assert.deepEqual(asked, ["maybe-original", "maybe-original"]);
+  assert.equal(result && result.kind, "file-copy-written");
+  assert.deepEqual(h.modes, ["check", "new", "new"]);
+});
+
 test("departure checks again if a peer publishes while the file is being written", async () => {
   const h = setup();
   h.owner.changed(1);
