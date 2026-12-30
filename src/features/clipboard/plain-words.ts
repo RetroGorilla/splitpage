@@ -1,5 +1,6 @@
 import { projection } from "../../core/text/runs.ts";
 import type { Run } from "../../core/text/runs.ts";
+import { isWordComment } from "../common/clipboard-html.ts";
 
 export const LIST_MARKER = /^(?:[•‣⁃∙·▪▫■□●○◦*§o]|[-–—]|[0-9A-Za-z]{1,8}[.)])[^\S\n]+(?!\s)/;
 const BULLET_MARKER = /^[•‣⁃∙·▪▫■□●○◦*§–—-][^\S\n]+/;
@@ -88,12 +89,20 @@ function wordsOf(body: Element): string {
   return body.textContent;
 }
 
-// why: Word can join a review note's mark to a word in the HTML and leave it out of the plain text
-export function withoutNoteMarks(body: Element, plain: string): string {
-  const marks = Array.from(body.querySelectorAll('a[href^="#_msocom_"], a[href^="#_msoanchor_"]'));
-  const names = new Set(marks.map(mark => mark.textContent.trim()).filter(name => /^\[\S+\]$/.test(name)));
-  marks.forEach(mark => mark.replaceWith(" "));
-  return [...names].reduce((text, name) => text.replaceAll(name, " "), plain);
+// why: the script never gets a Word note, so a word found only in the note must not count as kept
+export function withoutWordNotes(body: Element, plain: string): string {
+  const parts = Array.from(body.querySelectorAll("*")).filter(isWordComment), marks = parts.filter(part => part.hasAttribute("href"));
+  const names = new Set(marks.map(mark => mark.textContent.trim()).filter(name => /^\[[^[\]]+\]$/.test(name)));
+  const unmarked = (written: string) => [...names].reduce((left, name) => left.replaceAll(name, " "), written);
+  marks.forEach(mark => { mark.replaceWith(" "); });
+  const note = parts.filter(part => !part.hasAttribute("href") && !parts.some(other => other !== part && other.contains(part))).map(part => { part.remove(); return part.textContent; });
+  const script = unmarked(plain), letters = unmarked(note.join(" ")).replace(/\s+/g, "");
+  let end = script.length;
+  for (let at = letters.length - 1; at >= 0; at--) {
+    while (/\s/.test(script.charAt(end - 1))) end--;
+    if (script.charAt(--end) !== letters.charAt(at)) return script;
+  }
+  return /\S/.test(script.charAt(end - 1)) ? script : script.slice(0, end);
 }
 
 function sameAddress(address: string): string {

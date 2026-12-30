@@ -67,7 +67,7 @@ function fromOfficeEditor(body: Element): boolean {
   return body.querySelector('[id^="docs-internal-guid"], ' + WORD_MARKS) !== null;
 }
 
-function isWordComment(element: Element): boolean {
+export function isWordComment(element: Element): boolean {
   if (WORD_COMMENT_TARGET.test(element.getAttribute("href") ?? "")) return true;
   return (element.getAttribute("style") ?? "").split(";").some(part => WORD_COMMENT_DECLARATION.test(part.replace(/\s+/g, "").toLowerCase()));
 }

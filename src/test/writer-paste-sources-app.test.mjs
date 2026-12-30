@@ -56,7 +56,9 @@ const kept = {
   "words with a Word review note labelled in both": ["Do go[AS1]\n\n[AS1]Ask Ann first", word(labelled), "Do <strong>go</strong>"],
   "words with a Word review note labelled only in the HTML": ["Do go[AS1]\n\nAsk Ann first", word(labelled), "Do <strong>go</strong>"],
   "words with a Word review note labelled only in the plain text": ["Do go[AS1]\n\n[AS1] Ask Ann first", word(reviewed.replace("Ask", "[AS1]Ask")), "Do <strong>go</strong>"],
-  "words with a Word review note and no mark in the plain text": ["Do go\n\nAsk Ann first", word(labelled), "Do <strong>go</strong>"]
+  "words with a Word review note and no mark in the plain text": ["Do go\n\nAsk Ann first", word(labelled), "Do <strong>go</strong>"],
+  "words with a Word review note whose mark has a space": ["Do go[A S1]\n\nAsk Ann first", word(labelled.replaceAll("[AS1]", "[A S1]")), "Do <strong>go</strong>"],
+  "words with a Word review note of two paragraphs": ["Do go\n\nAsk Ann first\nThen Bob", word(labelled.replace("first</p>", "first</p><p class=MsoCommentText>Then Bob</p>")), "Do <strong>go</strong>"]
 };
 
 const lost = {
@@ -70,7 +72,13 @@ const lost = {
   "the address of a blank link": [`Read ${TIDES}`, `<b>Read</b>${copied(" ")}`, `Read ${link(TIDES)}`],
   "a word beside a Word review note": ["Do not go[AS1]", word(reviewed), "Do not go[AS1]"],
   "a word beside a labelled Word review note": ["Do not go[AS1]\n\nAsk Ann first", word(labelled), "Do not go[AS1]", "Ask Ann first"],
-  "a word in a Word review note": ["Do go[AS1]\n\nDo not ask Ann first", word(labelled), "Do go[AS1]", "Do not ask Ann first"]
+  "a word in a Word review note": ["Do go[AS1]\n\nDo not ask Ann first", word(labelled), "Do go[AS1]", "Do not ask Ann first"],
+  "a word before the mark that the Word review note also has": ["Do go first[AS1]", word(labelled), "Do go first[AS1]"],
+  "a word that the Word review note also has": ["Do go first", word(labelled), "Do go first"],
+  "a word after a space that the Word review note also has": ["Do go first", word(labelled.replace("</b><span", "</b> <span")), "Do go first"],
+  "a word before the mark and the whole Word review note": ["Do go first[AS1]\n\n[AS1]Ask Ann first", word(labelled), "Do go first[AS1]", "[AS1]Ask Ann first"],
+  "a line that is one word of the Word review note": ["Do go\nAnn", word(labelled), "Do go", "Ann"],
+  "a line that is the end of the Word review note": ["Do go\n\nAnn first", word(labelled), "Do go", "Ann first"]
 };
 
 // why: Write may paste these as Markdown or as formatting, but it must never lose a word of them
