@@ -347,6 +347,11 @@ test("a web address under Audio does not count as text", async () => {
   await assertColumns(["Script", "Audio", "Visual"], [[NARRATION[0], link, SHOTS[0]]], 2, 0);
 });
 
+test("a Video column of web addresses is still filled beside an empty Visual column", async () => {
+  const links = ["https://media.example.com/harbour.mp4", "https://media.example.com/quay.mp4"];
+  await assertColumns(["Visual", "Video", "Audio"], beats(["", ""], links, NARRATION), 1, 2);
+});
+
 test("an Audio column with no text at all leaves each reader's earlier choice in place", async () => {
   const body = beats(SHOTS, NARRATION, ["", ""]);
   for (const [name, takenBy] of [["Narration (English)", ["csv", "word"]], ["Narrator", ["word"]]]) {

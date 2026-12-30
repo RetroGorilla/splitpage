@@ -7,7 +7,7 @@ const NOTHING = /^(?:[\p{Pd}\u2212]+|n\/a|none)?$/iu;
 
 function textIn(cells: readonly string[]): number {
   return cells.reduce((total, cell) => {
-    const text = cell.replace(/<br\s*\/?>/gi, " ").replace(/https?:\/\/\S+/gi, "").trim();
+    const text = cell.replace(/<br\s*\/?>/gi, " ").trim();
     return NOTHING.test(text) ? total : total + text.length;
   }, 0);
 }
@@ -34,9 +34,11 @@ export function visualColumn(header: readonly string[], alias: Alias, cells: Col
 export function audioColumn(header: readonly string[], alias: Alias, cells: ColumnCells): number {
   const named = scriptColumn(header, "audio", alias);
   if (!/^audio\s*:?$/i.test(header[named]?.trim() ?? "")) return named;
-  const audio = textIn(cells(named));
+  // why: a web address is not speech; a visual column keeps counting one, since it may be all the column holds.
+  const speech = (column: number) => textIn(cells(column).map(cell => cell.replace(/https?:\/\/[^\s<]+/gi, "")));
+  const audio = speech(named);
   // why: beside spoken words, "Audio" holds shorter music and effects notes; a stray cell is shorter still.
-  const spoken = header.findIndex((cell, i) => namesSpokenWords(cell) && textIn(cells(i)) > audio);
+  const spoken = header.findIndex((cell, i) => namesSpokenWords(cell) && speech(i) > audio);
   if (spoken !== -1) return spoken;
   return audio || !cells(named).length ? named : header.findIndex(alias);
 }
