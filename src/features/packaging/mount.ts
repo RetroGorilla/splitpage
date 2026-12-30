@@ -1,4 +1,5 @@
 import { MAX_THUMBNAILS, normalizePackaging } from "../../core/document/packaging.ts";
+import { sameScript } from "../../application/session/operation.ts";
 import type { Packaging } from "../../core/document/packaging.ts";
 import { createPackagingBoard } from "./board.ts";
 import { createLostWords } from "./lost-words.ts";
@@ -114,7 +115,7 @@ export function startPackaging(ports: PackagingPorts): PackagingMount {
     const owner = ports.ownership.capture();
     const restoredAt = lastRestore;
     function canAdd(): boolean {
-      if (!ports.ownership.stillOwns(owner)) { notice(LATE); return false; }
+      if (!sameScript(ports.ownership, owner)) { notice(LATE); return false; }
       if (lastRestore !== restoredAt) {
         notice("The shared script was restored, so we stopped adding pictures.");
         return false;

@@ -45,7 +45,7 @@ function harness(p: ReturnType<typeof page>) {
       hasMedia: (files, html) => html.includes("data-blob") || (!!files && Array.prototype.some.call(files, (f: File) => /^image\//.test(f.type))),
       readMedia: () => new Promise<Extra>((resolve) => { held.push({ resolve }); }),
       capture: () => { calls.push("capture"); return { n: ++state.owner }; },
-      stillOwns: (owner) => { calls.push("owns:" + owner.n); return state.owns; },
+      sameScript: (owner) => { calls.push("owns:" + owner.n); return state.owns; },
       notAdded: () => { calls.push("notAdded"); },
       refused: (files) => { calls.push("refused:" + Array.prototype.map.call(files, (f: File) => f.name).join(",")); },
       placeOf: (cell) => { calls.push("place:" + cell.id); return "place-" + cell.id; },

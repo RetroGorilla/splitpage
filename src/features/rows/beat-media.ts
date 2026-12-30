@@ -1,4 +1,5 @@
 import { rowIndexOf } from "../../core/document/rows.ts";
+import { sameScript } from "../../application/session/operation.ts";
 import { addGalleryPicture, galleryFullText, isOtherFileLink, removeGalleryLink, removeGallerySlot, replaceGalleryPicture, rowSlots, videoLinkKey } from "../../core/document/gallery.ts";
 
 import type { PastePlace, BeatMedia, BeatMediaPorts } from "./ports.ts";
@@ -26,7 +27,7 @@ function addPicture(rowId: string, file: File, slot?: number) {
   const gallery = () => (ports as BeatMediaPorts).document.read(doc => JSON.stringify(rowSlots(doc?.rows[rowIndexOf(doc, rowId)])));
   const before = replacing ? gallery() : null;
   (ports as BeatMediaPorts).compressPicture(file).then(function (dataUrl) {
-    if (!(ports as BeatMediaPorts).ownership.stillOwns(ctx)) { showPictureNotAdded(); return; }
+    if (!sameScript((ports as BeatMediaPorts).ownership, ctx)) { showPictureNotAdded(); return; }
     const idx = (ports as BeatMediaPorts).document.read(function (doc) { return rowIndexOf(doc, rowId); });
     if (idx === -1) return;
     if (replacing && gallery() !== before) {

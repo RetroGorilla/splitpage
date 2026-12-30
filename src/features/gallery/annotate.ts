@@ -1,4 +1,5 @@
 import { rowIndexOf } from "../../core/document/rows.ts";
+import { sameScript } from "../../application/session/operation.ts";
 import { slotPoster } from "../common/gallery.ts";
 import { ANNOTATION_COLORS, annotateGallerySlot, normalizeMarks, rowSlots, slotOriginal } from "../../core/document/gallery.ts";
 import { exposeTestHook } from "../common/test-hooks.ts";
@@ -191,7 +192,7 @@ function done() {
   flatten(marks).then(function (rec) {
     if (ed !== mine) return;
     pen.setSaving(false);
-    if (!(ports as GalleryPorts).ownership.stillOwns(ctx)) {
+    if (!sameScript((ports as GalleryPorts).ownership, ctx)) {
       scriptChanged();
       return;
     }

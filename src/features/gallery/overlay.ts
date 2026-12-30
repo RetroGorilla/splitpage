@@ -7,6 +7,7 @@ import { formatVideoLength, plural } from "../../../shared/text.ts";
 import { embeddableVideo } from "../../../shared/video-embed.ts";
 
 import type { UndoHold } from "../../application/editing/undo-control.ts";
+import { sameScript } from "../../application/session/operation.ts";
 import { handleDialogKey } from "../common/dialog-focus.ts";
 import { setShown, whenFaded } from "../common/motion.ts";
 import { createGalleryZoom } from "./overlay-zoom.ts";
@@ -466,7 +467,7 @@ function retryThumbnail() {
   paint();
   (ports as GalleryOverlayPorts).video.fetchThumbnail(poster.href).then(function (rec) {
     if (view && (view as GalleryView).fetching === key) (view as GalleryView).fetching = null;
-    if (!(ports as GalleryOverlayPorts).ownership.stillOwns(ctx)) {
+    if (!sameScript((ports as GalleryOverlayPorts).ownership, ctx)) {
       if (view) refreshGalleryOverlay();
       return;
     }

@@ -1,4 +1,5 @@
 import { rowIndexOf } from "../../core/document/rows.ts";
+import { sameScript } from "../../application/session/operation.ts";
 import { fetchVideoThumbnail, parseThumbnailLink, parseVideoLink, playerUrl, videoRef } from "../../../shared/video-embed.ts";
 import { galleryAtAddLimit, normalizeVideoLink, rowSlots, setVideoThumbnail, videoLinkKey } from "../../core/document/gallery.ts";
 import { slotPoster } from "../common/gallery.ts";
@@ -122,7 +123,7 @@ export function startGalleryVideo(ports: GalleryVideoPorts): GalleryVideoMount {
       if (!link || !thumbnailSource(link.href)) return;
       const key = videoLinkKey(link);
       fetchThumbnailRecord(link.href as string).then(function (rec) {
-        if (!rec || !ports.ownership.stillOwns(ctx) || ports.document.read(function (doc) { return rowIndexOf(doc, rowId); }) === -1) return;
+        if (!rec || !sameScript(ports.ownership, ctx) || ports.document.read(function (doc) { return rowIndexOf(doc, rowId); }) === -1) return;
         ports.undo.fold(entry as UndoEntry | null | undefined, touchesGallery(rowId), function (state) {
           const row = state.rows.find(function (r) { return r.id === rowId; });
           return !!row && setVideoThumbnail(row, key, rec);
@@ -157,7 +158,7 @@ export function startGalleryVideo(ports: GalleryVideoPorts): GalleryVideoMount {
       fetchThumbnailRecord(link.href as string).then(function (rec) {
         inFlightKeys.delete(rowId + "\n" + key);
         if (!rec) { if (clicked) failedKeys.add(key); return; }
-        if (!ports.ownership.stillOwns(ctx)) return;
+        if (!sameScript(ports.ownership, ctx)) return;
         if (ports.cells.editGallery(rowId, "Thumbnail added", function (row) { return setVideoThumbnail(row, key, rec); }).changed) ports.viewer.refresh();
       });
     });

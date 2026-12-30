@@ -44,7 +44,7 @@ import { mountUndoRoutes, undoGesture } from "../../features/undo/routes.ts";
 import { mountVideoPopover } from "../../features/video/popover.ts";
 import { mountWriterRoutes } from "../../features/writer/routes.ts";
 import type { WriterRoutePorts } from "../../features/writer/routes.ts";
-import { captureOperation, stillOwns } from "./transition-owners.ts";
+import { captureOperation, stillSameScript } from "./transition-owners.ts";
 import { cellEditing, focusMemory, installCellEditing, installPicturePicker, mergeUndo, paintGuard, rowDrag, undoGuard } from "./editor-owners.ts";
 import { selectedBeatIds } from "./clipboard.ts";
 import { storesSameText } from "../../core/text/html.ts";
@@ -732,7 +732,7 @@ export function readScriptMedia(files: FileList | readonly File[], html: string,
   return readClipboardFiles(files, compressImageFile, {
     frame: videoFirstFrame, grant: videoFiles.grant, path: desktopVideo.pathOf,
     record(file, link, posterSha) {
-      videoFiles.record(file, link, { rowId: stillOwns(owner) ? rowId : "", posterSha });
+      videoFiles.record(file, link, { rowId: stillSameScript(owner) ? rowId : "", posterSha });
     }
   }, html);
 }
@@ -746,7 +746,7 @@ const clipboardRoutePorts = {
   hasMedia: hasMediaFiles,
   readMedia: readScriptMedia,
   capture: captureOperation,
-  stillOwns: stillOwns,
+  sameScript: stillSameScript,
   notAdded: showPictureNotAdded,
   refused: showNotAttached,
   placeOf: capturePastePlace,
