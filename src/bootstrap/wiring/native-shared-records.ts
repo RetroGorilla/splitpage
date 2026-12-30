@@ -196,7 +196,7 @@ export function createNativeEditorRecords(
     shotUnmergedEdits: id => native.shotAlternatives()?.get(id) ?? [],
     showBrollLine: id => {
       const state = native.brollClaimState(id);
-      return state === undefined || state === "named";
+      return state === undefined || state === "named" || state === "unnamed" && native.document().brollShots.some(shot => shot.id === id);
     },
     brollShotSource: native.brollClaimSource,
     brollLineSources: (rowId, html) => {

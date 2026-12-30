@@ -3,6 +3,7 @@ import { BROLL_PROPS_MAX, brollPropKey } from "../../../core/document/broll.ts";
 import type { BrollProp } from "../../../core/document/broll.ts";
 import { isTagId, normalizeTagName } from "../../../core/document/tags.ts";
 import { compareNativeRankedIds, isValidNativeRank, nativeRankBetween } from "./rank.ts";
+import type { NativeRoots } from "./roots.ts";
 import { decodeNativeValue, encodeNativeValue, nativeFieldKey } from "./values.ts";
 
 export const NATIVE_SHOT_PROPS = "props";
@@ -17,6 +18,12 @@ export interface NativeShotPropEntry {
 
 export function nativeShotPropKey(prop: BrollProp): string {
   return prop.id || "n:" + encodeNativeValue(normalizeTagName(prop.name));
+}
+
+// why: an item that stands only in the text is shown with an id that a later item of its old name takes over
+export function recordedShotProp(tags: NativeRoots["tags"], prop: BrollProp): BrollProp {
+  const record = tags.get(prop.id);
+  return record instanceof Y.Map && record.get("removed") !== true ? prop : { id: "", name: prop.name };
 }
 
 export function newNativeShotProp(prop: BrollProp, rank: string | null): Y.Map<unknown> {

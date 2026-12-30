@@ -1,10 +1,37 @@
 import { normalizeDocId } from "../../../shared/doc-id-policy.ts";
-import { HISTORY_OLDER_KEY } from "../../../shared/history-policy.ts";
-import type { SharedHistorySnapshotReader } from "../../../shared/history-store.ts";
+import { HISTORY_OLDER_KEY, historyOlderExpired } from "../../../shared/history-policy.ts";
+import { projectHistoryBucket } from "../../../shared/history-store.ts";
+import type { SharedHistoryIndex, SharedHistorySnapshotReader } from "../../../shared/history-store.ts";
 import type { HistoryInstrumentation } from "../../application/recovery/history-instrumentation.ts";
-import type { HistoryResolvedBackend, HistoryTestingStorage } from "../../application/recovery/history-ports.ts";
+import type { HistoryResolvedBackend, HistorySnapshotMeta, HistoryTestingStorage } from "../../application/recovery/history-ports.ts";
 
 type HistoryTestAdapter = HistoryResolvedBackend & { store: NonNullable<HistoryResolvedBackend["store"]> };
+
+function historyStoreRecord(index: SharedHistoryIndex, bucket: string) {
+  const rec = index[bucket];
+  if (!rec) return null;
+  const { entries, damaged } = projectHistoryBucket(rec);
+  return {
+    docId: bucket,
+    title: rec.title || "",
+    lastOpenedAt: Number(rec.lastOpenedAt) || 0,
+    count: entries.length,
+    bytes: entries.reduce(function (n, s) { return n + s.meta.sizeBytes; }, 0),
+    ...(damaged ? { damaged } : {}),
+    ...(rec.migratedAt != null ? { migratedAt: rec.migratedAt } : {}),
+    ...(rec.expiresAt != null ? { expiresAt: rec.expiresAt } : {})
+  };
+}
+
+async function historyDesktopRecord(backend: HistoryResolvedBackend, bucket: string) {
+  const source = await backend.exportSource();
+  if (!source) throw new Error("Could not read version history.");
+  const found = bucket === HISTORY_OLDER_KEY ? { title: "", lastOpenedAt: 0, damaged: source.olderDamaged }
+    : source.docs.findLast(function (doc) { return doc.docId === bucket; });
+  if (!found) return null;
+  const { title, lastOpenedAt, damaged } = found;
+  return { title, lastOpenedAt, ...(damaged ? { damaged } : {}) };
+}
 
 export function createHistoryOwnerInstrumentation(): HistoryInstrumentation {
   let historyNowOverride: number | null = null;
@@ -22,6 +49,17 @@ export function createHistoryOwnerInstrumentation(): HistoryInstrumentation {
 
       function historyTestStore() {
         return access.resolve().then(function (b) { return b.store ? b as HistoryTestAdapter : null; });
+      }
+
+      async function historyTestList(backend: HistoryResolvedBackend, bucket: string): Promise<HistorySnapshotMeta[]> {
+        const older = bucket === HISTORY_OLDER_KEY;
+        if (!backend.store) {
+          const listed = await backend.list(older ? null : bucket);
+          return older ? listed.older : listed.entries;
+        }
+        const rec = (await backend.store.rawIndex())[bucket];
+        if (older && historyOlderExpired(rec, historyNowOverride ?? access.now())) return [];
+        return projectHistoryBucket(rec).entries.map(function (s) { return { ...s.meta, docId: bucket }; });
       }
 
       function historyTestBodyCount(adapter: HistoryResolvedBackend & { store: NonNullable<HistoryResolvedBackend["store"]> }, bucket: string | null) {
@@ -67,7 +105,7 @@ export function createHistoryOwnerInstrumentation(): HistoryInstrumentation {
         listRaw: function (docId: unknown) {
           const bucket = historyTestBucket(docId);
           if (!bucket) return Promise.resolve([]);
-          return access.resolve().then(function (b) { return b.rawList ? b.rawList(bucket) : []; });
+          return access.resolve().then(function (b) { return historyTestList(b, bucket); });
         },
         bodyCount: function (docId?: unknown) {
           const bucket = docId == null ? null : historyTestBucket(docId);
@@ -77,7 +115,9 @@ export function createHistoryOwnerInstrumentation(): HistoryInstrumentation {
         docRecord: function (docId: unknown) {
           const bucket = historyTestBucket(docId);
           if (!bucket) return Promise.resolve(null);
-          return access.resolve().then(function (b) { return b.rawDoc ? b.rawDoc(bucket) : null; });
+          return access.resolve().then(function (b) {
+            return b.store ? b.store.rawIndex().then(function (index) { return historyStoreRecord(index, bucket); }) : historyDesktopRecord(b, bucket);
+          });
         },
         rawIndex: function () {
           return historyTestStore().then(function (a) { return a ? a.store.rawIndex() : null; });

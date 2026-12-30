@@ -40,6 +40,11 @@ export function columnIndicesFromHeader(header: readonly string[], body: readonl
   return { visualIdx: visualIdx, audioIdx: audioIdx };
 }
 
+export function tableColumns(header: readonly string[], body: readonly (readonly string[])[]): ColumnIndices & { readonly startIdx: 0 | 1 } {
+  const named = columnIndicesFromHeader(header, body);
+  return named.visualIdx === -1 ? { visualIdx: 0, audioIdx: 1, startIdx: 0 } : { ...named, startIdx: 1 };
+}
+
 function splitTableRowCells(line: string): string[] {
   const trimmed = line.replace(/^\|/, "").replace(/\|$/, "");
   const cells: string[] = [];
@@ -94,20 +99,14 @@ export function parseMarkdownTable(text: unknown, opts?: { readonly keepEmpty?: 
   });
   const first = rows[0];
   if (!first) return [];
-  let visualIdx = 0, audioIdx = 1, startIdx = 0, statusIdx = -1;
   const rawHeader = first.map(function (c) { return c.toLowerCase(); });
   const parser = hasDivider ? markdownit({ html: true }) : null;
   const titles = parser ? first.map(c => (parser.parseInline(c, {})[0]?.children ?? [])
     .filter(token => token.type === "text" || token.type === "code_inline")
     .map(token => token.content).join("").trimEnd()) : first;
   const header = parser ? titles.map(c => c.replace(/:$/, "").toLowerCase()) : rawHeader;
-  const idxs = columnIndicesFromHeader(header, rows.slice(1));
-  if (idxs.visualIdx !== -1 || idxs.audioIdx !== -1) {
-    startIdx = 1;
-    if (idxs.visualIdx !== -1) visualIdx = idxs.visualIdx;
-    if (idxs.audioIdx !== -1) audioIdx = idxs.audioIdx;
-    statusIdx = header.findIndex(function (c) { return c.trim() === "status"; });
-  }
+  const { visualIdx, audioIdx, startIdx } = tableColumns(header, rows.slice(1));
+  const statusIdx = startIdx ? header.findIndex(function (c) { return c.trim() === "status"; }) : -1;
   const out: MarkdownTableRow[] = [];
   const layout = rawHeader.join("|");
   const exported = layout === MD_EXPORT_TABLE_HEADER;

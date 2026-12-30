@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { isScriptToken } from "../shared/link-password.ts";
 import type { relayAccounts } from "./accounts.ts";
 import { managementAuthorizer } from "./management-auth.ts";
-import { body, RequestError } from "./request-body.ts";
+import { readJsonBody, RequestError } from "./request-body.ts";
 
 const ACCOUNT_PATH = /^\/api\/accounts\/([A-Za-z0-9_-]{1,64})(?:\/(?:(enrolments|devices)(?:\/([A-Za-z0-9_-]{1,64})(\/rotate)?)?|(hosting)))?$/;
 const SCRIPT_PATH = /^\/api\/scripts\/([A-Za-z0-9_-]{1,128})\/account-(credential|membership|claim)$/;
@@ -28,13 +28,9 @@ function browserMethod(path: string, parts: readonly (string | undefined)[]): st
 }
 
 async function payload(request: IncomingMessage): Promise<Record<string, unknown>> {
-  const bytes = await body(request, 2048);
-  if (!request.complete) throw new RequestError(400);
-  try {
-    const data: unknown = JSON.parse(bytes.toString("utf8"));
-    if (data && typeof data === "object" && !Array.isArray(data)) return data as Record<string, unknown>;
-  } catch { }
-  throw new RequestError(400);
+  const data = await readJsonBody(request);
+  if (!request.complete || !data || typeof data !== "object" || Array.isArray(data)) throw new RequestError(400);
+  return data as Record<string, unknown>;
 }
 
 function label(value: unknown): string {

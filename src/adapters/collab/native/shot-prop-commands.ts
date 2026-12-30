@@ -7,8 +7,8 @@ import type { TagRenameStep } from "../../../core/production/tag-rename.ts";
 import { compareNativeRankedIds, nativeRankBetween } from "./rank.ts";
 import type { NativeEditingScript } from "./script.ts";
 import {
-  NATIVE_SHOT_PROPS, nativeShotPropEntries, nativeShotPropKey, newNativeShotProp, newNativeShotProps, resolveNativeShotPropEntries,
-  shownNativeShotPropEntries
+  NATIVE_SHOT_PROPS, nativeShotPropEntries, nativeShotPropKey, newNativeShotProp, newNativeShotProps, recordedShotProp,
+  resolveNativeShotPropEntries, shownNativeShotPropEntries
 } from "./shot-props.ts";
 import type { NativeShotPropEntry } from "./shot-props.ts";
 import { recordlessTag } from "./tag-identity.ts";
@@ -112,12 +112,11 @@ export function planNativePropRenames(script: NativeEditingScript, steps: readon
     const name = normalizeTagName(from), item = cat === "prop" ? tags.find(tag => tag?.cat === cat && normalizeTagName(tag.name) === name) : undefined;
     if (!item?.id) return [];
     const { id: shown } = item, group = reader.tagGroup(shown) ?? [shown];
-    // why: an item that stands only in the text is shown with an id that a later item of its old name takes over
-    const recordless = !!recordlessTag(script, document, shown), id = created ?? (recordless ? "" : shown);
     // why: a prop whose item was deleted shows the item standing under its name, so it goes where that item goes
     const holds = (prop: BrollProp) => group.includes(reader.tagGroup(prop.id)?.[0] ?? prop.id) ||
       !living.has(prop.id) && !reader.tagGroup(prop.id) && normalizeTagName(prop.name) === name;
-    return [{ holds, records: recordless ? [] : group, to: { id, name: to } }];
+    return [{ holds, records: recordlessTag(script, document, shown) ? [] : group,
+      to: created ? { id: created, name: to } : recordedShotProp(script.roots.tags, { id: shown, name: to }) }];
   });
   if (!renames.length) return [];
   return [() => {
@@ -134,7 +133,7 @@ function renameNativeShotProp(shot: Y.Map<unknown>, { holds, records, to }: Prop
   let held = entries.find(entry => entry.key === target);
   for (const entry of entries) {
     if (entry.removed || !holds(entry.prop)) continue;
-    if (records.includes(entry.key) || !to.id && entry.prop.id) {
+    if (records.includes(entry.key) || entry.key === target) {
       if (entry.prop.name !== to.name) propRecord(map, entry.key).set("name", encodeNativeValue(to.name));
       continue;
     }
