@@ -159,9 +159,9 @@ If you have shared a script with linked videos, read **Security** below.
   deleting the line no longer leaves an empty second one.
 - A comment whose beat was joined to another no longer says "Deleted beat". It
   names the beat that has the words and says they are no longer marked.
-- Pasting several paragraphs into a beat, or giving words in it a Visual, keeps
-  them in order after two people gave overlapping words of it a Visual at the
-  same time.
+- After two people gave overlapping words of one beat a Visual at the same
+  time, its words stay in order when you press Enter in it, paste several
+  paragraphs into it or give some of it another Visual.
 
 **Importing**
 - A damaged Word file is reported and your script stays as it was.
