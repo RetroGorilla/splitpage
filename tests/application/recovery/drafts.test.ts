@@ -776,6 +776,26 @@ test("detach refuses while a write is in flight and succeeds once its answer has
   }
 });
 
+for (const landed of [true, false]) {
+  test(`a flush overtaken by typing says its copy is out of date${landed ? " but written" : ", and nothing more when the write was refused"}`, async () => {
+    const h = harness();
+    const pending = deferred<Awaited<ReturnType<typeof h.desktop.write>>>();
+    h.desktop.write = (payload) => { h.written.push(payload as Record<string, unknown>); return pending.promise; };
+    const drafts = mount(h.ports);
+    try {
+      const flush = drafts.flush();
+      await settle();
+      assert.equal(h.written.length, 1);
+      h.state.editSeq = 2;
+      drafts.noteChange();
+      pending.resolve((landed ? { ok: true, seq: 1, bytes: 1 } : { ok: false, code: "ENOSPC" }) as Awaited<ReturnType<typeof h.desktop.write>>);
+      assert.deepEqual(await flush, landed ? { ok: false, code: "NOT_KEPT", written: true } : { ok: false, code: "ENOSPC" });
+    } finally {
+      drafts.dispose();
+    }
+  });
+}
+
 test("detach refuses while a retry is scheduled and while the writer is stopped", async () => {
   for (const [code, reason] of [["ENOSPC", "retrying"], ["DISCARDED", "stopped"]] as const) {
     const h = harness({ writes: [{ ok: false, code }] });

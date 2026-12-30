@@ -62,6 +62,37 @@ and power cuts are outside that guarantee. Older relays and sessions without a r
 keep the device save wording. The Leave dialog warns when the server has not confirmed
 the work and offers **Save a copy first…** alongside **Leave shared script**.
 
+**Leaving on the desktop.** The shared copy, with its membership and owner key, is erased only
+after the ordinary script that replaces it is in the draft store or in its file. **Leave** and
+**Stop sharing** both end in `eraseOnceKept` (`src/bootstrap/wiring/left-script.ts`): the ordinary
+script goes on screen, `flushDraftNow` writes its crash draft at once, and the closing copy keeps
+its writer lease until that answers. An old read-only copy and a script the relay no longer has
+take the same path. When the draft is refused, or nothing has answered within 5 seconds, the copy
+stays, and one notice says that the person has left and where the copy still is: in Recent, or on
+this device when Recent does not list it. The 5 seconds decide only whether the erase may start. A
+drive that answers after that does not erase the copy, and an erase that has started is waited for.
+
+A page never writes a draft while its script is shared, so main takes a stored draft from a tab
+that is still attached as the end of sharing and detaches the tab (`splitpage:draft-write`).
+The erase also depends on `desktop-state.json`: main writes the detached tab there first and
+refuses the erase when that write fails, because the next start would then open the shared script
+and not offer the draft. This holds only for a script the tab was attached to and has left; the copy
+of a join that failed before that is erased whatever the state file does. That decides what the next start offers after a crash during Leave:
+
+| Crash | Next start |
+| --- | --- |
+| Before the draft is stored | The shared script opens again, as if Leave had not been chosen |
+| After the draft, before the copy is erased | The ordinary script is restored and does not connect. The copy is only listed in Recent |
+| After the copy is erased | The ordinary script is restored |
+
+After a refused draft, the tab's folder can still hold an older draft, from the day the script was
+first shared. The next start can then offer that one, while the current words are in the copy in
+Recent.
+
+`tests/adapters/collab/native/leave-crash.test.ts` kills the app at each step and starts it again.
+The browser has no crash draft, so there the words are only on screen between leaving and the
+first save; the Leave dialog offers **Save a copy first…** for that.
+
 `sharedSaveStatus` (`src/application/save/status.ts`) picks the label. The first row that
 applies wins:
 

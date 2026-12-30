@@ -19,6 +19,7 @@ export interface DesktopMainTab {
   shared?: DesktopSharedScriptReference;
   source: { kind: "file"; absPath: unknown } | { kind: "blank" } | ({ kind: "shared" } & SharedScriptIdentity);
   sharedAttached?: boolean;
+  unstoredDeparture?: string;
   ready: boolean;
   webContentsId: number | null;
   reloadTimes: number[];

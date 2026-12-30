@@ -18,7 +18,7 @@ const DRAFTS = {
   "application/recovery/drafts-ports.ts#DraftsPorts.transitions": { "application/recovery/drafts.ts": 1, "application/recovery/unsaved-copy.ts": 1 },
   "application/recovery/drafts-ports.ts#DraftsPorts.identity.copyHistory": { "application/recovery/unsaved-copy.ts": 1 },
   "bootstrap/wiring/recovery-owners.ts#desktopDrafts": { "bootstrap/wiring/drafts.ts": 1 },
-  "bootstrap/wiring/recovery-owners.ts#flushDraftNow": { "bootstrap/wiring/desktop.ts": 1, "bootstrap/wiring/shared-entry.ts": 1 },
+  "bootstrap/wiring/recovery-owners.ts#flushDraftNow": { "bootstrap/wiring/desktop.ts": 1, "bootstrap/wiring/left-script.ts": 1, "bootstrap/wiring/shared-entry.ts": 1 },
   "bootstrap/wiring/drafts.ts#draftTaker": { "bootstrap/wiring/startup.ts": 1 },
   "bootstrap/wiring/drafts.ts#applyTakenDraft": { "bootstrap/wiring/startup.ts": 1 }
 };
