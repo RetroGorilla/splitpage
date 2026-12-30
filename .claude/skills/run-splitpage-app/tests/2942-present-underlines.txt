@@ -55,6 +55,23 @@ key KeyH
 wait !Q('#prompter').classList.contains('pp-controls-hidden')
 jsclick #pp-close
 
+# ===== a comment whose words carry an anchor id of its own: Split, Write and Present ====
+eval window.F=window.__splitpageFormats;window.W=window.__writerFlowTest;const span=(id,words)=>'<span class="cmt-anchor" data-cmt="'+id+'">'+words+'</span>';const own=(id,anchor,resolved)=>({id:id,rowId:'r1',field:'audioText',anchorId:anchor,body:'Note',quotedText:'words',author:'Ann',createdAt:'2026-12-10T10:00:00.000Z',resolved:resolved,replies:[]});F.openFile(new File([JSON.stringify({schema:2,title:'Anchor ids',rows:[{id:'r1',audioText:'Read '+span('a1','done words')+' and '+span('a2','open words')+'.',visualText:''}],comments:[own('c1','a1',true),own('c2','a2',false)]})],'anchor-ids.splitpage'));true
+wait F.state().title === 'Anchor ids'
+eval window.done=(area,id)=>document.querySelector(area+' .cmt-anchor[data-cmt="'+id+'"]').classList.contains('resolved');true
+wait done('#rows','a1') && !done('#rows','a2')
+click #btn-write
+wait W.on()
+wait done('#writer-doc','a1') && !done('#writer-doc','a2')
+click #btn-split
+wait !W.on()
+jsclick #btn-present
+wait !Q('#prompter').hidden && Q('#prompter-content .cmt-anchor')
+expect done('#prompter-content','a1') && !done('#prompter-content','a2')
+expect getComputedStyle(Q('#prompter-content .cmt-anchor[data-cmt="a1"]')).textDecorationLine === 'none'
+expect getComputedStyle(Q('#prompter-content .cmt-anchor[data-cmt="a2"]')).textDecorationLine === 'underline'
+jsclick #pp-close
+
 # ===== a shared script, followed while Present is open ===========================
 eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;const c=(id,words)=>'<span class="cmt-anchor" data-cmt="'+id+'">'+words+'</span>';const note=id=>({id:id,rowId:'r1',field:'audioText',anchorId:id,body:'Note',quotedText:'words',author:'Ann',createdAt:'2026-12-10T10:00:00.000Z',resolved:false,replies:[]});F.openFile(new File([JSON.stringify({schema:2,title:'Shared underlines',rows:[{id:'r1',audioText:'Read '+c('c1','these words')+' and '+c('c3','those words')+'.',visualText:''}],comments:[note('c1'),note('c3')]})],'shared-underlines.splitpage'));true
 wait F.state().title === 'Shared underlines'

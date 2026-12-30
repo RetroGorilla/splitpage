@@ -5,8 +5,8 @@ import { idMap } from "../../core/document/id-map.ts";
 export function syncAnchorResolvedClasses(doc: { readonly comments: DocumentView["comments"] } | null, page: Document) {
   if (!doc) return;
   const open = idMap<boolean>();
-  doc.comments.forEach(function (c) { open[c.id] = !c.resolved; });
-  doc.comments.forEach(function (c) { if (c.anchorId) open[c.anchorId] ??= true; });
+  doc.comments.forEach(function (c) { const at = c.anchorId || c.id; open[at] = open[at] || !c.resolved; });
+  doc.comments.forEach(function (c) { open[c.id] ??= !c.resolved; });
   // why: finding each script area by its id first keeps the anchor search out of the rest of the page
   page.querySelectorAll("#rows, #writer-doc, #prompter-content").forEach(function (area) {
     area.querySelectorAll(".cmt-anchor").forEach(function (el) {
