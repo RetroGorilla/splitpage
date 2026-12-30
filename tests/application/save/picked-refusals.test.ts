@@ -35,10 +35,6 @@ function script(docId: string, audioText: string): ValidatedDocument {
   return migrateRows({ title: "Pilot", docId, rev: 2, rows: [{ id: "r1", visualText: "Wide", audioText }] }, fakeMigration().ports);
 }
 
-async function turns(count = 20): Promise<void> {
-  for (let turn = 0; turn < count; turn++) await new Promise((resolve) => { setImmediate(resolve); });
-}
-
 function saveHeldAt(held: Stage, target: Target | "download") {
   const arrived = Promise.withResolvers<undefined>();
   const go = Promise.withResolvers<undefined>();
@@ -175,13 +171,19 @@ function saveHeldAt(held: Stage, target: Target | "download") {
     run: async (during: () => void, fails: Error | null = null): Promise<WriterResult> => {
       const unlock = held === "lock" ? await lockFile({ name: NAME }) : null;
       const mounted = mountFileSaving(ports);
+      const { locks } = navigator;
+      const request = locks.request.bind(locks) as (...given: unknown[]) => Promise<unknown>;
+      const asking = mock.method(locks, "request", (...given: unknown[]) => {
+        const asked = request(...given);
+        if (held === "lock") { passed = true; arrived.resolve(undefined); }
+        return asked;
+      });
       if (held === "lock") mock.timers.enable({ apis: ["setTimeout"] });
+      const saving = mounted.destination().write(job);
       try {
-        const saving = mounted.destination().write(job);
-        if (held === "lock") {
-          await turns();
-          assert.ok(wrote && typeof unlock === "function", "setup: the save waits for the lock");
-        } else await arrived.promise;
+        await Promise.race([arrived.promise, saving]);
+        assert.ok(passed, "setup: the save waits at " + held);
+        if (held === "lock") assert.ok(wrote && typeof unlock === "function", "setup: the save waits for the lock");
         during();
         failure = fails;
         if (held === "lock" && fails) mock.timers.tick(3000);
@@ -192,6 +194,9 @@ function saveHeldAt(held: Stage, target: Target | "download") {
         go.resolve(undefined);
         if (typeof unlock === "function") unlock();
         mock.timers.reset();
+        // why: a save still running would report to the ports the next test mounts
+        await Promise.allSettled([saving]);
+        asking.mock.restore();
         mounted.dispose();
       }
     }
