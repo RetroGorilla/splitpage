@@ -15,7 +15,7 @@ import type { Run } from "../../../core/text/runs.ts";
 import type { NativeRoots } from "./roots.ts";
 import { NATIVE_TAG_FIELDS, nativeTagCopied, nativeTagCounter, nativeTagFields, readNativeTagAlternatives } from "./tag-fields.ts";
 import { sameNativeValue } from "./values.ts";
-import { nativeBrollClaims } from "./broll-claims.ts";
+import { nativeBrollClaims, nativeBrollMembers } from "./broll-claims.ts";
 
 interface RegistryCellRow {
   readonly id: string;
@@ -146,7 +146,7 @@ export function foldNativeBrollRecords(shots: DocumentShot[], people: DocumentSh
   const bySource = new Map<string, DocumentShot | DocumentShot[]>();
   for (const shot of shots) {
     const claim = claims.get(shot.id);
-    if (claim?.state === "named") addRegistryMember(bySource, claim.source, shot);
+    if (claim && shot.name) addRegistryMember(bySource, claim.source, shot);
   }
   const alternatives = new Map<string, readonly BrollUnmergedEdit[]>(), hidden = new Set<string>();
   const filled = new Map<string, Partial<DocumentShot>>(), blank = newBrollShot("", {});
@@ -186,10 +186,26 @@ export function nativeRegistryProduction(rows: readonly RegistryCellRow[]) {
   return { readers: createProductionReaders(cellOf, noFreeze), plainTextOf: (html: FieldHtml) => toPlainText(cellOf(html)) };
 }
 
-export function nativeShotLinesChanged(seeded: ReadonlySet<string>, previous: RegistryCellRow, row: RegistryCellRow,
+function namesUnnamedClaim(cell: readonly Run[], claims: ReturnType<typeof nativeBrollClaims>): boolean {
+  return cell.some(run => run.atom === "broll" && claims.get(run.id)?.state === "unnamed");
+}
+
+function unnamedClaimLines(rows: () => readonly RegistryCellRow[], claims: ReturnType<typeof nativeBrollClaims>): ReadonlyMap<string, { name: string; desc: string }> {
+  const lines = new Map<string, { name: string; desc: string }>();
+  if (![...claims.values()].some(claim => claim.state === "unnamed")) return lines;
+  const members = nativeBrollMembers(claims);
+  for (const { visual } of rows()) if (namesUnnamedClaim(visual, claims)) for (const { id, name, desc } of brollInCell(visual)) {
+    const group = members.get(claims.get(id)?.source ?? "");
+    if (name && group?.includes(id) && !lines.has(id)) for (const member of group) lines.set(member, { name, desc });
+  }
+  return lines;
+}
+
+export function nativeShotLinesChanged(seeded: ReadonlySet<string> | undefined, previous: RegistryCellRow, row: RegistryCellRow,
   claims: ReturnType<typeof nativeBrollClaims>): boolean {
-  return previous.visualText !== row.visualText && [previous.visual, row.visual].some(cell => brollInCell(cell).some(line => !claims.has(line.id)))
-    || previous.audioText !== row.audioText && row.visual.some(run => run.atom === "broll" && seeded.has(run.id));
+  if (previous.visualText !== row.visualText && [previous.visual, row.visual].some(cell => namesUnnamedClaim(cell, claims))) return true;
+  return !!seeded && (previous.visualText !== row.visualText && [previous.visual, row.visual].some(cell => brollInCell(cell).some(line => !claims.has(line.id)))
+    || previous.audioText !== row.audioText && row.visual.some(run => run.atom === "broll" && seeded.has(run.id)));
 }
 
 export function nativeTagNamesInRows(rows: readonly RegistryCellRow[]): ReadonlySet<string> {
@@ -211,10 +227,8 @@ function hasRemoved(root: Y.Map<Y.Map<unknown>>): boolean {
 function repairNames<T extends { name?: string | undefined }>(entries: T[], max: number, keyOf: (name: string, entry: T) => string): T[] {
   if (!entries.some(entry => entry.name && hasLoneSurrogate(entry.name))) return entries;
   const names = settledNames(entries.map(entry => typedText(entry.name)), max, (name, at) => keyOf(name, entries[at] as T));
-  return entries.filter((entry, at) => {
-    entry.name = names[at];
-    return !!entry.name;
-  });
+  entries.forEach((entry, at) => { entry.name = names[at]; });
+  return entries;
 }
 
 function propNormalizer(tags: DocumentShape["productionTags"]) {
@@ -255,7 +269,7 @@ function hydrateTagAlternatives(tag: DocumentTag, tags: NativeRoots["tags"], peo
 export function projectNativeTags(stored: DocumentShape["productionTags"], roots: Pick<NativeRoots, "people" | "tags" | "tagKeys" | "shots">, people: ReadonlySet<string>) {
   const tagsRemoved = hasRemoved(roots.tags) || stored.some(tag => tag && !tag.name);
   if (tagsRemoved) {
-    stored = repairNames(stored.filter((tag): tag is DocumentTag => !!tag?.name), 80, (name, tag) => registryKey(tag.cat, name));
+    stored = repairNames(stored.filter((tag): tag is DocumentTag => !!tag?.name), 80, (name, tag) => registryKey(tag.cat, name)).filter(tag => !!tag.name);
     ensureTagIds(stored);
   }
   for (const tag of stored) {
@@ -282,16 +296,22 @@ export function projectNativeRegistries(document: DocumentShape, roots: Pick<Nat
   projections: RegistryProjections = {}) {
   const claims = projections.claims ?? nativeBrollClaims(roots.shots);
   const projectTags = projections.tags ?? ((stored, people) => projectNativeTags(stored, roots, people));
-  const projectShots = projections.shots ?? foldNativeBrollRecords;
   let visible: readonly RegistryCellRow[] | undefined;
   const readRows = () => visible ??= rows();
   const shotsRemoved = [...roots.shots].some(([id, record]) => !claims.has(id) && record instanceof Y.Map && record.get("removed") === true) ||
     document.brollShots.some(shot => !claims.has(shot.id) && !shot.name);
   document.people = document.people.filter(person => !!person.name);
-  const normalized = document.brollShots.flatMap(shot => shot.name ? [{ ...newBrollShot(shot.id, {}), ...shot }] : []);
-  if (hasRemoved(roots.people)) document.people = repairNames(document.people, PERSON_NAME_MAX, normalizeTagName);
+  // why: after two renames at once an Undo can leave a shot no name; its script line names it, so its details still show
+  const lines = unnamedClaimLines(readRows, claims);
+  const normalized = document.brollShots.flatMap(shot => shot.name || !claims.has(shot.id) || lines.has(shot.id)
+    ? [{ ...newBrollShot(shot.id, {}), ...shot }] : []);
+  if (lines.size) applyBrollRecords(normalized, { create: [], rename: normalized.flatMap(({ id }, at) => {
+    const line = lines.get(id);
+    return line ? [{ at, ...line }] : [];
+  }) });
+  if (hasRemoved(roots.people)) document.people = repairNames(document.people, PERSON_NAME_MAX, normalizeTagName).filter(person => !!person.name);
   const people = new Set(document.people.map(person => person.id));
-  const { hidden, filled, alternatives } = projectShots(normalized, document.people, claims);
+  const { hidden, filled, alternatives } = (!lines.size && projections.shots || foldNativeBrollRecords)(normalized, document.people, claims);
   if (filled.size) for (const shot of normalized) Object.assign(shot, filled.get(shot.id));
   document.brollShots = shotsRemoved ? repairNames(normalized, BROLL_NAME_MAX, normalizeTagName) : normalized;
   const { stored, tags, folds, retired, propLookup, published } = projectTags(document.productionTags, people);
@@ -321,7 +341,7 @@ export function projectNativeRegistries(document: DocumentShape, roots: Pick<Nat
       shot.props = normalizeBrollProps(props, relevantTags(props));
     }
   }
-  if (hidden.size) document.brollShots = document.brollShots.filter(shot => !hidden.has(shot.id));
+  if (hidden.size || shotsRemoved) document.brollShots = document.brollShots.filter(shot => !!shot.name && !hidden.has(shot.id));
   document.productionTags = derived.length ? [...published, ...derived] : published;
   return { groups, shotAlternatives: alternatives };
 }

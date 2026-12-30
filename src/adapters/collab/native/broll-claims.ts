@@ -63,6 +63,16 @@ export function nativeBrollClaims(root: NativeRoots["shots"]): ReadonlyMap<strin
   return claims;
 }
 
+export function nativeBrollMembers(claims: Claims): ReadonlyMap<string, readonly string[]> {
+  const named = new Map<string, string[]>(), unnamed = new Map<string, string[]>();
+  for (const [id, { source, state }] of claims) {
+    if (state === "removed") continue;
+    const members = state === "named" ? named : unnamed;
+    members.set(source, [...members.get(source) ?? [], id]);
+  }
+  return new Map([...unnamed, ...named]);
+}
+
 export function nativeBrollClaimField(key: string): boolean {
   return key === NAME || key === NATIVE_BROLL_SOURCE || key === "removed";
 }

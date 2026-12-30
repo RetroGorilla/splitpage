@@ -13,7 +13,7 @@ import { brollRename } from "../../../core/production/broll-rename.ts";
 import { planNativeBrollRename } from "./broll-rename-text.ts";
 import { NATIVE_BROLL_GAP, nativeCellView, nativeItemLength, nativeStoredOffset, nativeTextAllowed } from "./inline.ts";
 import type { NativeCellView, NativeDeltaItem } from "./inline.ts";
-import { NATIVE_BROLL_SOURCE, nativeBrollMarkerAt, nativeBrollSource, writeNativeBrollMarker } from "./broll-claims.ts";
+import { NATIVE_BROLL_SOURCE, nativeBrollMarkerAt, nativeBrollMembers, nativeBrollSource, writeNativeBrollMarker } from "./broll-claims.ts";
 import { compareNativeRankedIds, isValidNativeRank, nativeRankBetween } from "./rank.ts";
 import { writeAtomicNativeTagEntry, writeNativeTagEntries } from "./tag-entry-undo.ts";
 import { followShownTag, recordlessTag } from "./tag-identity.ts";
@@ -22,7 +22,7 @@ import type { NativeRecordOutcome } from "./record-values.ts";
 import { nativeRegistryProduction, nativeShotLinePlan, nativeTagNamesInRows } from "./registry-projection.ts";
 import { withNativeCommand } from "./script.ts";
 import type { NativeEditingScript } from "./script.ts";
-import { prepareNativeShotProps } from "./shot-prop-commands.ts";
+import { planNativePropRenames, prepareNativeShotProps, replaceNativeShotProps } from "./shot-prop-commands.ts";
 import { countNativeTagPlaces, planNativeTagOccurrenceText, planNativeTagPlace, planNativeTagRenameText } from "./tag-rename-text.ts";
 import type { NativeTagPlace } from "./tag-rename-text.ts";
 import { planNativeUntagText } from "./untag-text.ts";
@@ -388,9 +388,8 @@ function shotTargets(script: NativeEditingScript, ids: readonly string[]): reado
   const claims = script.reader.brollClaims();
   const sources = new Set(ids.flatMap(id => claims.get(id)?.source ?? []));
   if (!sources.size) return ids;
-  const living = [...claims].filter(([, claim]) => claim.state === "named" && sources.has(claim.source));
-  const matched = new Set(living.map(([, claim]) => claim.source));
-  return [...ids.filter(id => !matched.has(claims.get(id)?.source ?? "")), ...living.map(([id]) => id).sort()];
+  const members = nativeBrollMembers(claims), living = [...sources].flatMap(source => members.get(source) ?? []);
+  return [...ids.filter(id => !members.has(claims.get(id)?.source ?? "")), ...living.sort()];
 }
 
 function projectedTagIds(script: NativeEditingScript, document: DocumentShape): ReadonlySet<string> {
@@ -612,7 +611,7 @@ function planRuledRename(script: NativeEditingScript, id: string, fields: Fields
   }
   const stamp = encodeNativeEditStamp(attribution as NativeEditStamp | undefined);
   if (stamp === null) return refuseRecord("value");
-  writes.push(...text.writes);
+  writes.push(...planNativePropRenames(script, merged || mentioned ? text.steps : [...text.steps, { cat: String(cat), from: shown, to: next }]), ...text.writes);
   if (stamp) for (const row of text.rows) writes.push(() => writeNativeEditStamp(script, row, stamp));
   return { merged, renamed: Object.freeze({ updated: text.updated, steps: text.steps }) };
 }
@@ -653,9 +652,7 @@ function planMergedFields(script: NativeEditingScript, from: DocumentTag | undef
     for (const id of shot ? shotTargets(script, [shot.id]) : []) {
       const map = target(script.roots.shots, id);
       if (!(map instanceof Y.Map)) return map;
-      const list = prepareNativeShotProps(map, document.productionTags, ref => script.reader.tagGroup(ref));
-      if (list) list.replace(writes, change.props);
-      else writes.push(() => { map.set(NATIVE_SHOT_PROPS, newNativeShotProps(change.props)); });
+      replaceNativeShotProps(writes, map, document.productionTags, ref => script.reader.tagGroup(ref), change.props);
     }
   }
   return null;
@@ -723,6 +720,7 @@ function set(script: NativeEditingScript, collection: Collection, ids: readonly 
         const created = createMentioned(script, mentioned, entries);
         if (typeof created !== "string") return created;
         planCreatedTagFields(writes, script.roots.tags, created, owned);
+        if (rename) writes.push(...planNativePropRenames(script, [{ cat: mentioned.cat, from: mentioned.name, to: String(owned.name) }], created));
         continue;
       }
       const refusal = planTagFields(script, id, owned, false, document, writes);
@@ -738,10 +736,7 @@ function set(script: NativeEditingScript, collection: Collection, ids: readonly 
     const { props, ...ordinary } = owned;
     if (!planFields(writes, map, ordinary)) return refuseRecord("stored");
     if (props !== undefined) {
-      const list = prepareNativeShotProps(map, document.productionTags, id => script.reader.tagGroup(id));
-      const requested = props as BrollProp[];
-      if (list) list.replace(writes, requested);
-      else writes.push(() => { map.set(NATIVE_SHOT_PROPS, newNativeShotProps(requested)); });
+      replaceNativeShotProps(writes, map, document.productionTags, id => script.reader.tagGroup(id), props as BrollProp[]);
       if (map.has(OBSOLETE_SHOT_PROPS)) writes.push(() => { map.delete(OBSOLETE_SHOT_PROPS); });
     }
   }

@@ -272,7 +272,7 @@ export function cellFromClipboard(html: unknown, text: unknown, opts?: Clipboard
     pasted = autoLinkCell(pasted);
     if (opts.cleanLinks !== false) pasted = (ports as CellClipboardPorts).text.cleanPastedCell(pasted);
   }
-  return { ...content, cell: pasted, lines: content.text === null ? lines : null, media: media, lost: lost, attach: attach, fromCut: keptCut, comments: keptCut ? commentIds(pasted) : [] };
+  return { ...content, cell: pasted, linked, lines: content.text === null ? lines : null, media: media, lost: lost, attach: attach, fromCut: keptCut, comments: keptCut ? commentIds(pasted) : [] };
 }
 
 export function brollIdsTaken(state: BrollScope | null, rowId: PasteRequest["rowId"], field: PasteRequest["field"], rest: readonly Run[] | null, fromCut: boolean) {

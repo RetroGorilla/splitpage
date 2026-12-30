@@ -19,7 +19,7 @@ import { nativeMergedTagId } from "./tag-identity.ts";
 import { nativeRegistryProduction } from "./registry-projection.ts";
 import type { NativeEditingScript } from "./script.ts";
 import { prepareNativeShotProps } from "./shot-prop-commands.ts";
-import { NATIVE_SHOT_PROPS, newNativeShotProps } from "./shot-props.ts";
+import { NATIVE_SHOT_PROPS, newNativeShotProps, recordedShotProp } from "./shot-props.ts";
 import { NATIVE_TAG_FIELDS, nativeTagAlternativesKey, nativeTagCounter, nativeTagCounterKey, nativeTagFields, storedNativeTagAlternatives } from "./tag-fields.ts";
 import { mintNativeId, mintNativeTagId, encodeNativeValue, nativeFieldKey, sameNativeValue } from "./values.ts";
 import { nativeRankBetween } from "./rank.ts";
@@ -128,7 +128,7 @@ export function planNativeSavedRecords<Beat extends SavedCells & { readonly reco
     return fresh;
   }
 
-  const relabelled = new Map<string, DocumentTag>(), tags = new Map<string, string>();
+  const relabelled = new Map<string, DocumentTag>(), tags = new Map<string, BrollProp>();
   function shownTag(key: string): string | null {
     const id = document.productionTags.find(item => item && tagKey(item) === key)?.id;
     return id && isLive("tags", id) ? id : null;
@@ -150,9 +150,9 @@ export function planNativeSavedRecords<Beat extends SavedCells & { readonly reco
     if (!tag?.id || tags.has(tag.id)) return;
     const { id, cat, name } = tag, key = tagKey(tag);
     const shown = shownTag(key), current = movedTag(tag);
-    if (shown) { tags.set(id, shown); return; }
+    if (shown) { tags.set(id, { id: shown, name }); return; }
     if (current?.id && !kept.has(key)) {
-      tags.set(id, current.id);
+      tags.set(id, recordedShotProp(roots.tags, { id: current.id, name: current.name }));
       relabelled.set(key, current);
       return;
     }
@@ -169,7 +169,7 @@ export function planNativeSavedRecords<Beat extends SavedCells & { readonly reco
         const list = edits.flatMap(edit => edit.field === field ? [edit.value] : []);
         if (list.length) writes.push(() => { roots.tags.get(fresh)?.set(nativeTagAlternativesKey(field), list); });
       }
-      tags.set(id, fresh);
+      tags.set(id, { id: fresh, name });
       return;
     }
     restore(record, { cat, name });
@@ -191,7 +191,7 @@ export function planNativeSavedRecords<Beat extends SavedCells & { readonly reco
         record.set(nativeTagCounterKey(field), counter);
       });
     }
-    tags.set(id, id);
+    tags.set(id, { id, name });
   }
 
   for (const tag of records.tags) if (pointed.has(tagKey(tag))) bringTag(tag);
@@ -209,7 +209,8 @@ export function planNativeSavedRecords<Beat extends SavedCells & { readonly reco
     if (current) { shots.set(id, current.id); claimed.add(current.id); continue; }
     const placed = tagKey({ cat: "location", name: rest.location ?? "" });
     for (const tag of records.tags) if (tagKey(tag) === placed || props.some(prop => prop?.id === tag.id)) bringTag(tag);
-    const wanted: BrollProp[] = props.flatMap(prop => prop?.name ? [{ id: tags.get(prop.id ?? "") ?? prop.id ?? "", name: prop.name }] : []);
+    const wanted: BrollProp[] = props.flatMap(prop => prop?.name
+      ? [tags.get(prop.id ?? "") ?? recordedShotProp(roots.tags, { id: prop.id ?? "", name: prop.name })] : []);
     const place = relabelled.get(placed)?.name ?? rest.location ?? "";
     const fields: Record<string, unknown> = { ...newBrollShot(id, rest), owner: ownerOf(rest.owner), location: place };
     delete fields.id;

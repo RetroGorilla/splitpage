@@ -134,10 +134,10 @@ test("a write settles before each check, and stops before the next step when the
   const h = fakeHandle("a.md");
   let owned = true;
   const settled: string[] = [];
-  const written = await writeToHandle(h, "body", () => owned, async () => {
+  const written = await writeToHandle(h, "body", { stillSaving: () => owned, settle: async () => {
     settled.push(h.log.at(-1) ?? "");
     if (h.log.at(-1) === "write:body") owned = false;
-  });
+  } });
   assert.equal(written, null);
   assert.deepEqual(settled, ["createWritable", "write:body"]);
   assert.equal(h.log.includes("close"), false, "a write that stopped never closes");
@@ -152,7 +152,7 @@ test("a settle that throws once the writable is acquired aborts it and rejects, 
       abort: async () => { log.push("abort"); }
     })
   });
-  await assert.rejects(writeToHandle(handle, "body", () => true, async () => { throw new Error("owner stopped"); }), /owner stopped/);
+  await assert.rejects(writeToHandle(handle, "body", { stillSaving: () => true, settle: async () => { throw new Error("owner stopped"); } }), /owner stopped/);
   assert.deepEqual(log, ["abort"]);
 });
 

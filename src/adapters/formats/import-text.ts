@@ -1,6 +1,6 @@
 type ParsedImportTextRow = ReturnType<typeof parseAlternatingLines>[number];
 import type { LeftOutColumns } from "../../application/formats/import-formats.ts";
-import { MD_DATA_NOTE, MD_EXPORT_TAIL_RE, columnIndicesFromHeader, isMarkdownTableDivider, isStackedSectionHeading, markdownExportScript, parseMarkdownTable } from "./markdown-table.ts";
+import { MD_DATA_NOTE, MD_EXPORT_TAIL_RE, columnIndicesFromHeader, isMarkdownTableDivider, isStackedSectionHeading, markdownExportScript, parseMarkdownTable, tableColumns } from "./markdown-table.ts";
 import { leftOutColumns } from "./script-column.ts";
 import { unescapeMarkdownBlocks } from "./markdown-blocks.ts";
 import { MD_BEAT_MEDIA_RE, MD_VISUAL_LEAD_RE, signedAsStackedCommonMark, signedAsTableCommonMark } from "./stacked-markdown.ts";
@@ -220,14 +220,8 @@ function tabRows(text: string): string[][] {
 function parseTabDelimited(text: string, leftOut?: LeftOutColumns) {
   const rows = tabRows(text);
   if (!rows.length) return [];
-  let visualIdx = 0, audioIdx = 1, startIdx = 0;
   const header = (rows[0] as string[]).map(function (c) { return c.toLowerCase(); });
-  const idxs = columnIndicesFromHeader(header, rows.slice(1));
-  if (idxs.visualIdx !== -1 || idxs.audioIdx !== -1) {
-    startIdx = 1;
-    if (idxs.visualIdx !== -1) visualIdx = idxs.visualIdx;
-    if (idxs.audioIdx !== -1) audioIdx = idxs.audioIdx;
-  }
+  const { visualIdx, audioIdx, startIdx } = tableColumns(header, rows.slice(1));
   const lastField = Math.max(visualIdx, audioIdx);
   const restColumn = startIdx === 0 || !header.slice(lastField + 1).some(cell => cell.trim()) ? lastField : -1;
   if (startIdx && leftOut) {

@@ -23,7 +23,7 @@ import { renameRegistryTag } from "../../../../src/core/production/records.ts";
 import type { LiveRecords } from "../../../../src/core/production/records.ts";
 import { toHtml } from "../../../../src/core/text/html.ts";
 import { cells, convertedScript, edit, joinedScript } from "./helpers.ts";
-import { registryCopies, registryReload, registrySource, cellOf, labels, names, span, words } from "./registry-harness.ts";
+import { registryCopies, registryReload, registrySource, registryUndoCopies, cellOf, labels, names, span, words } from "./registry-harness.ts";
 
 const TIMEOUT = { timeout: 20000 };
 
@@ -924,6 +924,7 @@ test("a shot prop that points to an item's old id can be removed as the item it 
   const id = mintTagId("prop", "Rope");
   registryCopies((left, right, settle) => {
     written(rename(left, "t_rope", "Cord"));
+    left.roots.shots.get("bs1")?.set("props", newNativeShotProps([{ id, name: "Rope" }]));
     settle();
     const prop = (copy: NativeScript) => copy.reader.document().brollShots.find(shot => shot.id === "bs1")?.props ?? [];
     assert.deepEqual(prop(right), [{ id: "t_rope", name: "Cord" }]);
@@ -939,7 +940,6 @@ test("a shot prop that points to an item's old id can be removed as the item it 
     bothCopies(copy => { assert.deepEqual(prop(copy), []); }, left, right);
   }, seed => {
     for (const item of [id, "t_rope"]) seed.roots.tagKeys.set(item, registryKey("prop", "Rope"));
-    seed.roots.shots.get("bs1")?.set("props", newNativeShotProps([{ id, name: "Rope" }]));
   }, scriptSource(LATER_ROWS));
 });
 
@@ -994,4 +994,171 @@ for (const lower of ["first", "second"]) test("an old id leads to none of severa
       }, left, right);
     } finally { undo.destroy(); }
   }, NO_RECORD[0][1], scriptSource(LATER_ROWS), true);
+});
+
+const shotProps = (copy: NativeScript) => (copy.reader.document().brollShots[0]?.props ?? []).map(prop => prop?.name);
+const registry = (copy: NativeScript, change: NativeRegistryChange) => assert.equal(changeNativeRegistry(copy, change).kind, "written");
+const addItem = (copy: NativeScript, name: string) => registry(copy, { kind: "create", collection: "tags", fields: { cat: "prop", name } });
+const deleteItem = (copy: NativeScript, name: string) => registry(copy, { kind: "remove", collection: "tags", ids: [shownId(copy, name)] });
+
+for (const [why, id] of [["has an id of its own", "t_lamp"], ["has the id its name gives", mintTagId("prop", "Lamp")]] as const) {
+  for (const late of [false, true]) for (const used of [false, true]) {
+    const when = (late ? "after" : "beside") + " the delete" + (used ? " and given a note" : "");
+    for (const lower of [true, false]) test(`a shot keeps a renamed prop when its old name is added again, for an item that ${why}, tagged ${when}, renamed by the ${lower ? "lower" : "higher"} client`, TIMEOUT, () => {
+      registryCopies((one, two, settle) => {
+        const [left, right] = lower ? [one, two] : [two, one];
+        const undo = openNativeUndo(left);
+        const both = (name: string) => bothCopies(copy => {
+          assert.deepEqual(copy.reader.document().brollShots[0]?.props, [{ id: shownId(copy, name), name }]);
+        }, left, right);
+        try {
+          deleteItem(left, "Lamp");
+          if (late) settle();
+          assert.equal(edit(right, { beat: "R1", cell: "visual" }, 0, 0, cells(span("prop", "Lamp", "Lamp"))).kind, "written");
+          settle();
+          if (used) registry(right, { kind: "updateTags", tags: [{ cat: "prop", name: "Lamp" }], fields: { notes: "brass" } });
+          settle();
+          assert.deepEqual([shotProps(left), shotProps(right)], [["Lamp"], ["Lamp"]]);
+          written(rename(left, shownId(left, "Lamp"), "Torch"));
+          settle();
+          both("Torch");
+          addItem(right, "Lamp");
+          settle();
+          both("Torch");
+          written(rename(right, shownId(right, "Lamp"), "Lantern"));
+          settle();
+          both("Torch");
+          assert.equal(undo.undo().kind, "written");
+          settle();
+          assert.deepEqual([shotProps(left), shotProps(right)], [["Lamp"], ["Lamp"]]);
+          assert.equal(undo.redo().kind, "written");
+          settle();
+          both("Torch");
+        } finally { undo.destroy(); }
+      }, undefined, registrySource({
+        rows: [{ id: "R1", audioText: "Words", visualText: " on" }],
+        productionTags: [{ id, name: "Lamp", cat: "prop" }],
+        brollShots: [{ id: "bs1", name: "Wide", origin: "list", props: [{ id, name: "Lamp" }] }]
+      }), true);
+    });
+  }
+}
+
+test("a deleted prop that an inner rename renames in the text keeps its new name when the old one is added again", TIMEOUT, () => {
+  registryCopies((left, right, settle) => {
+    deleteItem(left, "Lamp stand");
+    settle();
+    written(rename(left, shownId(left, "Lamp"), "Torch"));
+    settle();
+    assert.ok(names(right).includes("prop:Torch stand"));
+    bothCopies(copy => { assert.deepEqual(shotProps(copy), ["Torch stand"]); }, left, right);
+    addItem(right, "Lamp stand");
+    settle();
+    bothCopies(copy => { assert.deepEqual(shotProps(copy), ["Torch stand"]); }, left, right);
+  }, undefined, registrySource({
+    rows: [{ id: "R1", audioText: "", visualText: span("prop", "Lamp stand", span("prop", "Lamp", "Lamp") + " stand") }],
+    productionTags: [{ id: "t_lamp", name: "Lamp", cat: "prop" }, { id: "t_stand", name: "Lamp stand", cat: "prop" }],
+    brollShots: [{ id: "bs1", name: "Wide", origin: "list", props: [{ id: "t_stand", name: "Lamp stand" }] }]
+  }));
+});
+
+for (const id of ["t_stand", mintTagId("prop", "Lamp stand")]) for (const lower of [true, false]) {
+  test(`a shot stays on an outer tag renamed from inside when its old words are tagged again, for the id ${id}, renamed by the ${lower ? "lower" : "higher"} client`, TIMEOUT, () => {
+    registryCopies((one, two, settle) => {
+      const [left, right] = lower ? [one, two] : [two, one];
+      const undo = openNativeUndo(left);
+      const both = (name: string) => bothCopies(copy => {
+        assert.deepEqual(copy.reader.document().brollShots[0]?.props, [{ id: shownId(copy, name), name }]);
+      }, left, right);
+      try {
+        deleteItem(left, "Lamp stand");
+        settle();
+        written(rename(left, shownId(left, "Lamp"), "Torch"));
+        settle();
+        both("Torch stand");
+        assert.equal(edit(right, { beat: "R2", cell: "visual" }, 0, 0, cells(span("prop", "Lamp stand", "Lamp stand"))).kind, "written");
+        settle();
+        both("Torch stand");
+        registry(right, { kind: "updateTags", tags: [{ cat: "prop", name: "Lamp stand" }], fields: { notes: "brass" } });
+        settle();
+        both("Torch stand");
+        assert.equal(undo.undo().kind, "written");
+        settle();
+        both("Lamp stand");
+        assert.equal(undo.redo().kind, "written");
+        settle();
+        both("Torch stand");
+        written(rename(right, shownId(right, "Torch stand"), "torch stand"));
+        settle();
+        both("torch stand");
+      } finally { undo.destroy(); }
+    }, undefined, registrySource({
+      rows: [{ id: "R1", audioText: "", visualText: span("prop", "Lamp stand", span("prop", "Lamp", "Lamp") + " stand") }, { id: "R2", audioText: "", visualText: " on" }],
+      productionTags: [{ id: "t_lamp", name: "Lamp", cat: "prop" }, { id, name: "Lamp stand", cat: "prop" }],
+      brollShots: [{ id: "bs1", name: "Wide", origin: "list", props: [{ id, name: "Lamp stand" }] }]
+    }), true);
+  });
+}
+
+test("a shot stays on the renamed item when a co-writer undoes deleting the first one", TIMEOUT, () => {
+  registryUndoCopies((left, right, settle) => {
+    const undo = openNativeUndo(right);
+    try {
+      deleteItem(right, "Lamp");
+      settle();
+      addItem(left, "Lamp");
+      written(rename(left, shownId(left, "Lamp"), "Torch"));
+      settle();
+      assert.equal(undo.undo().kind, "written");
+      settle();
+      bothCopies(copy => {
+        assert.deepEqual(shotProps(copy), ["Torch"]);
+        assert.ok(names(copy).includes("prop:Lamp") && names(copy).includes("prop:Torch"));
+      }, left, right);
+    } finally { undo.destroy(); }
+  });
+});
+
+for (const lower of [true, false]) test("a rename that moves a shot to the item added again keeps the prop a co-writer removes at the same moment, renamed by the " + (lower ? "lower" : "higher") + " client", TIMEOUT, () => {
+  registryCopies((one, two, settle) => {
+    const [left, right] = lower ? [one, two] : [two, one];
+    deleteItem(left, "Lamp");
+    addItem(left, "Lamp");
+    settle();
+    written(rename(left, shownId(left, "Lamp"), "Torch"));
+    registry(right, { kind: "removeProp", id: "bs1", prop: "t_lamp" });
+    settle();
+    bothCopies(copy => { assert.deepEqual(shotProps(copy), ["Torch"]); }, left, right);
+    registry(right, { kind: "removeProp", id: "bs1", prop: shownId(right, "Torch") });
+    settle();
+    bothCopies(copy => { assert.deepEqual(shotProps(copy), []); }, left, right);
+  });
+});
+
+test("a shot whose prop was deleted follows the new item of that name through a rename, beside what a co-writer does at once", TIMEOUT, () => {
+  registryCopies((left, right, settle) => {
+    const props = shotProps;
+    const both = (expected: readonly string[]) => { for (const copy of [left, right]) assert.deepEqual(props(copy), expected); };
+    const undo = openNativeUndo(left);
+    try {
+      assert.equal(changeNativeRegistry(left, { kind: "remove", collection: "tags", ids: ["t_lamp"] }).kind, "written");
+      settle();
+      assert.equal(changeNativeRegistry(right, { kind: "create", collection: "tags", fields: { cat: "prop", name: "Lamp" } }).kind, "written");
+      settle();
+      both(["Lamp"]);
+      const again = left.reader.document().productionTags.find(tag => tag?.name === "Lamp")?.id;
+      assert.ok(again && again !== "t_lamp");
+      written(rename(left, again, "Desk lamp"));
+      assert.equal(changeNativeRegistry(right, { kind: "addProp", id: "bs1", prop: "Rope" }).kind, "written");
+      settle();
+      both(["Desk lamp", "Rope"]);
+      assert.equal(undo.undo().kind, "written");
+      settle();
+      both(["Lamp", "Rope"]);
+      assert.equal(undo.redo().kind, "written");
+      assert.equal(changeNativeRegistry(right, { kind: "removeProp", id: "bs1", prop: "t_rope" }).kind, "written");
+      settle();
+      both(["Desk lamp"]);
+    } finally { undo.destroy(); }
+  }, undefined, undefined, true);
 });
