@@ -13,22 +13,19 @@ import { sceneBeforeBeat, sceneForBeat, scenesInOrder, storedSceneName } from ".
 import type { SceneDocument } from "../../core/document/scenes.ts";
 import { titleInsertion } from "../../core/document/file-title.ts";
 import { enterSharedDocument } from "../../core/migrate.ts";
-import { brollInCell, brollMarkerLines, brollNameJoins } from "../../core/production/broll.ts";
+import { brollMarkerLines, brollNameJoins } from "../../core/production/broll.ts";
 import { backspaceAt, beatPos, comparePos, deleteForwardAt, enterAt, enterInHeading, FLOW_REFUSALS, HEADING_MARKER, headingPos, inlineMarkdown, isCollapsed, joinWithPrevious, lineBreakAt, orderedRange, pasteText, replaceRange, SCENE_NAME_MAX, setMarkAcross, startsParagraph, withinOneBeat } from "../../core/flow/flow.ts";
 import type { FlowDoc, FlowOutcome, FlowPorts, FlowPos, FlowRange } from "../../core/flow/flow.ts";
 import { setVisualForRange } from "../../core/flow/visual.ts";
 import { cueShortcutRange } from "../../core/text/cues.ts";
 import { directionRangeAt, directionShortcut, directionShortcutAt, directionToggleRange } from "../../core/text/directions.ts";
-import { autoLinkBefore, autoLinkCell } from "../../core/text/links.ts";
-import { breakLine, clampRange, deleteRange, firstReplacementMarks, linkThroughout, markThroughout, replaceText, sliceCell, typingMarks, wholeTags } from "../../core/text/edits.ts";
-import { cellLength, cleanText, projection, sameCell, withTagStack } from "../../core/text/runs.ts";
+import { autoLinkBefore } from "../../core/text/links.ts";
+import { breakLine, clampRange, deleteRange, firstReplacementMarks, linkThroughout, markThroughout, sliceCell, typingMarks, wholeTags } from "../../core/text/edits.ts";
+import { cellLength, cleanText, projection, sameCell } from "../../core/text/runs.ts";
 import type { Marks, Run } from "../../core/text/runs.ts";
-import { brollSeedOf } from "../../application/production/broll-records.ts";
-import { newBrollShot } from "../../core/document/broll.ts";
 import { brollAnchoring } from "./ports/preferences.ts";
-import { text as portText, text as textServices } from "./ports/text.ts";
+import { text as textServices } from "./ports/text.ts";
 import type { DocumentShot, DocumentTag } from "../../core/document/validated.ts";
-import { tagsKeptAround } from "../../core/production/tag-word.ts";
 import type { NativePlainMark } from "../../adapters/collab/native/format-commands.ts";
 import { pasteBeatsAt } from "../../features/clipboard/beat-select.ts";
 import { copyFlowClipboard, hasFlowClipboardData } from "../../features/clipboard/flow-clip.ts";
@@ -50,7 +47,8 @@ import { migrateRows } from "../document-ports.ts";
 import { scriptCellOf } from "../richtext.ts";
 import type { NativeWriterEdit } from "../../adapters/collab/native/writer-edit.ts";
 import type { NativeEditorRecords } from "./native-shared-records.ts";
-import { htmlWithEmojiText, pasteSharedPictureCaption, readSharedCellPaste, separatePastedPlaces, sharedPastedRecords, writeSharedTextCopy, writeSharedTextCut, writeSharedWriterCut } from "./native-shared-clipboard.ts";
+import { htmlWithEmojiText, pasteSharedPictureCaption, prepareCellPaste, sharedPastedRecords, writeSharedTextCopy, writeSharedTextCut, writeSharedWriterCut } from "./native-shared-clipboard.ts";
+import type { InlinePaste, PreparedPaste } from "./native-shared-clipboard.ts";
 import { nativeAnchors } from "./native-anchors.ts";
 import { draftEndpoint, resolveDraftEndpoint } from "./native-draft-endpoints.ts";
 import type { SelectionCapture, TrackedPaint } from "./native-draft-endpoints.ts";
@@ -1592,12 +1590,10 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       warn: message => { notices.show(message, "warn"); }, inline: inlineText
     });
 
-  function inlineText(cell: Element, edit: { kind: "line" } | { kind: "cut"; data: DataTransfer } |
-    { kind: "paste"; text: string; html: string; pictures?: NativeWriterEdit["pastedPictures"]; videoFiles?: NativeWriterEdit["pastedVideoFiles"]; revision?: number; videoLinks?: boolean; drop?: boolean; unreadable?: string | undefined }): void {
+  function inlineText(cell: Element, edit: { kind: "line" } | { kind: "cut"; data: DataTransfer } | InlinePaste): void {
     const line = edit.kind === "line";
     const plain = edit.kind === "paste" && edit.videoLinks && !edit.html ? videoLinksInText(edit.text) : null;
     const text = line ? "\n" : edit.kind === "paste" ? plain?.text ?? edit.text : "";
-    let videos = plain?.links.length ? plain.links : undefined;
     if (stopped || draft?.composing) { beforePress(); return; }
     if (edit.kind === "cut" && document.getSelection()?.isCollapsed) return;
     if (!line && cleanText(text) !== text) { refuseCommand(UNSUPPORTED); return; }
@@ -1610,9 +1606,8 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       refuseCommand(STALE);
       return;
     }
-    const model = scriptCellOf(html ?? "");
+    const model = scriptCellOf(html ?? ""), field = before.target.cell === "visual" ? "visualText" : "audioText";
     let arm: { nonce: string | null } | false = false;
-    let consume = false, tags: readonly DocumentTag[] | undefined, brought: ReadonlySet<string> | undefined, untagged: string | null = null;
     if (edit.kind === "cut") {
       if (!range && !selected.joined) return;
       if (surface === writerNarration) {
@@ -1624,61 +1619,33 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         if (!arm) { refuseCommand(UNSUPPORTED); return; }
       }
     }
-    let insert: readonly Run[] = text ? [{ text, marks: {} }] : [];
-    let landing = offset + text.length;
-    if (edit.kind === "paste" && edit.html) {
-      const got = readSharedCellPaste(edit.html, text, cell, offset, endOffset, deleteRange(model, offset, endOffset),
-        before.target.cell === "visual" ? "visualText" : "audioText", beat, native.document, cutNonce,
-        { pictures: !!pictures, videoLinks: !!edit.videoLinks, drop: !!edit.drop, writer: surface === writerNarration });
-      if (!got) { refuseCommand(UNSUPPORTED); return; }
-      if (pictures?.length === 0 && !got.runs.length && !got.videos.length) return;
-      insert = got.runs;
-      brought = got.brought;
-      untagged = got.untagged;
+    let insert: readonly Run[] = [], landing = offset, pasted: PreparedPaste | null = null;
+    if (edit.kind === "paste") {
+      const got = prepareCellPaste({ paste: edit, text, links: plain?.links, cell, model, from: offset, to: endOffset, field, beat,
+        writer: surface === writerNarration, live: native.document, nonce: cutNonce, shared: !!sharedSession() });
+      if (got.kind === "unsupported") { refuseCommand(UNSUPPORTED); return; }
+      if (got.kind === "empty") return;
       landing = got.end;
-      consume = got.fromCut;
-      if (got.videos.length) videos = got.videos;
-    } else if (edit.kind !== "cut" && (line ? surface !== writerNarration || !(range || selected.joined) : !cell.closest("#writer"))) {
-      const broken = line ? breakLine(model, offset, endOffset) : null;
-      const next = broken?.cell ?? replaceText(model, offset, endOffset, text);
-      const added = cellLength(next) - cellLength(deleteRange(model, offset, endOffset));
-      insert = sliceCell(next, offset, offset + added);
-      if (!line && offset < endOffset) {
-        const kept = tagsKeptAround(model, offset, endOffset);
-        insert = insert.map(run => run.atom ? run : { ...run, marks: withTagStack(run.marks, kept) });
+      if (got.kind === "same") {
+        native.endTypingGroup();
+        const fresh = surface.cell(beat);
+        if (fresh) surface.place(fresh, beat, landing, landing, false);
+        return;
       }
-      landing = broken?.pos ?? offset + added;
+      insert = got.runs;
+      pasted = got;
+    } else if (line) {
+      const broken = surface !== writerNarration || !(range || selected.joined) ? breakLine(model, offset, endOffset) : null;
+      insert = broken ? sliceCell(broken.cell, offset, offset + cellLength(broken.cell) - cellLength(deleteRange(model, offset, endOffset))) : [{ text, marks: {} }];
+      landing = broken?.pos ?? offset + text.length;
     }
-    if (edit.kind === "paste" && !edit.html && insert.length) {
-      insert = autoLinkCell(insert);
-      if (!edit.drop && !cell.closest("#writer")) insert = portText.cleanPastedCell(insert);
-    }
-    // why: replacing identical runs would give them new identities and undo a peer's concurrent deletion.
-    if (edit.kind === "paste" && !pictures && !videos && !videoFiles && !consume && offset < endOffset &&
-      cellLength(insert) === endOffset - offset && sameCell(sliceCell(model, offset, endOffset), insert)) {
-      native.endTypingGroup();
-      const fresh = surface.cell(beat);
-      if (fresh) surface.place(fresh, beat, landing, landing, false);
-      return;
-    }
-    if (edit.kind === "paste" && !consume && insert.length) {
-      const placed = separatePastedPlaces(native.document(), deleteRange(model, offset, endOffset), offset, insert, brought);
-      if (placed) { insert = placed.runs; tags = placed.tags; }
-    }
-    let shots: DocumentShot[] | undefined;
-    if (!sharedSession() && edit.kind === "paste" && before.target.cell === "visual" && insert.some(run => run.atom === "broll")) {
-      const doc = native.document(), known = new Set(doc.brollShots.map(shot => shot.id));
-      const seed = brollSeedOf(doc.rows.find(row => row.id === beat), portText);
-      shots = brollInCell(insert).filter(shot => shot.id && shot.name && !known.has(shot.id))
-        .map(shot => newBrollShot(shot.id, { name: shot.name, desc: shot.desc, ...seed }));
-    }
+    const { videos, tags, shots, untagged, fromCut } = pasted ?? {};
     if (selected.joined || shots?.length || tags || pictures || videos || videoFiles || !sharedSession() && edit.kind === "paste" && insert.some(run => run.marks.tag)) {
-      const field = before.target.cell === "visual" ? "visualText" : "audioText";
       const original = selected.joined ?? backward ?? range ?? before;
       const reverse = selected.joined ? selected.joined.anchor !== before : !!backward;
       if (commitRowSplice({ beat, field, surface }, { from: offset, to: endOffset }, original, insert, landing, { pictures, videos, videoFiles, reverse, tags, shots, unreadable: edit.kind === "paste" ? edit.unreadable : undefined })) {
         if (arm) cutNonce = arm.nonce;
-        if (consume) cutNonce = null;
+        if (fromCut) cutNonce = null;
         if (untagged) notices.show(untagged, "warn");
       }
       if (videos) thumbnailsAfterNativePaste(beat, videos);
@@ -1690,7 +1657,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     if (step.result.kind === "recovery") { refuseCommand(step.result.reason); return; }
     if (step.result.kind === "unchanged") return;
     if (arm) cutNonce = arm.nonce;
-    if (consume) cutNonce = null;
+    if (fromCut) cutNonce = null;
     if (untagged) notices.show(untagged, "warn");
     if (!line && surface === writerNarration && offset < HEADING_MARKER.length) {
       headingCandidates.delete(beat);
