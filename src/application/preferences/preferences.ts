@@ -34,6 +34,7 @@ const KEYS = Object.freeze({
   prompterFlip: "splitpage-prompter-flip",
   prompterMirror: "splitpage-prompter-mirror",
   prompterSceneMode: "splitpage-prompter-scene-mode",
+  prompterUnderlines: "splitpage-prompter-underlines",
   rundownMin: "splitpage-rundown-min",
   scriptScale: "splitpage-script-scale",
   tagIcons: "splitpage-tag-icons",
@@ -56,7 +57,7 @@ export type PanelGroupingPreferences = Partial<Record<GroupingPanel, string>>;
 
 export type PreferenceName = keyof typeof KEYS;
 
-export type PrompterFlag = "prompterMirror" | "prompterFlip" | "prompterSceneMode";
+export type PrompterFlag = "prompterMirror" | "prompterFlip" | "prompterSceneMode" | "prompterUnderlines";
 
 export interface PreferenceChange {
   readonly key: string;
@@ -185,6 +186,7 @@ export function settingsAppData(): readonly AppDataPref[] {
     { name: "prompterMirror", key: KEYS.prompterMirror, valid: isFlag },
     { name: "prompterFlip", key: KEYS.prompterFlip, valid: isFlag },
     { name: "prompterSceneMode", key: KEYS.prompterSceneMode, valid: isFlag },
+    { name: "prompterUnderlines", key: KEYS.prompterUnderlines, valid: isFlag },
     { name: "prompterColor", key: KEYS.prompterColor, valid: isPrompterColor },
     { name: "rundownMin", key: KEYS.rundownMin, valid: isFlag },
     { name: "videoThumbs", key: KEYS.videoThumbs, valid: isFlag },
@@ -448,7 +450,9 @@ export function createPreferences(ports: PreferencePorts): Preferences {
     setPrompterColor: function (name: string): void {
       if (isPrompterColor(name)) announce(KEYS.prompterColor, name === "white" ? null : name);
     },
-    prompterFlag: function (name: PrompterFlag): boolean { return read(KEYS[name]) === "1"; },
+    prompterFlag: function (name: PrompterFlag): boolean {
+      return name === "prompterUnderlines" ? read(KEYS[name]) !== "0" : read(KEYS[name]) === "1";
+    },
     setPrompterFlag: function (name: PrompterFlag, on: boolean): void { announce(KEYS[name], on ? "1" : "0"); },
     desktopNoticeDismissed: function (): boolean { return read(KEYS.desktopNotice) === "1"; },
     dismissDesktopNotice: function (): void { announce(KEYS.desktopNotice, "1"); },

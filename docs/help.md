@@ -256,6 +256,8 @@ browser prompter while the desktop app listens.
 **Hide controls** (or <kbd>H</kbd>) gives the script the whole screen; the
 button in the corner, <kbd>H</kbd> or <kbd>Esc</kbd> brings them back. The
 controls also hide when **Follow My Voice** starts and come back when it stops.
+**Underlines** (or <kbd>U</kbd>) switches the underlines under commented and
+tagged words off and on; underlining of your own and links stay.
 
 ## Save, import and export
 

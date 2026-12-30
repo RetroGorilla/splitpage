@@ -135,6 +135,55 @@ test("prompter runtime uses fake document, preferences, panels and tag container
   }
 });
 
+test("Present marks resolved and missing comments, and follows a co-writer resolving or removing one", () => {
+  harness();
+  const comments = (resolved: string[], ids = ["c1", "c2"]) => ids.map((id) => ({ id, anchorId: id, resolved: resolved.includes(id), replies: [] }));
+  const script = (list: unknown[]) => migrateRows({ rows: [{ id: "a", audioText: "marked" }], comments: list }, fakeMigration().ports);
+  const h = fakePrompterPorts(script(comments(["c2"])));
+  const marked = (id: string): Run[] => [{ text: id, marks: { cmt: [id] } }];
+  let hear: SessionListener | null = null;
+  const runtime = startPrompter({ ...h.ports, text: { ...h.ports.text, cellOf: () => [...marked("c1"), { text: " ", marks: {} }, ...marked("c2"), { text: " ", marks: {} }, ...marked("c3")] },
+    document: { ...h.ports.document, onChange: (listener) => { hear = listener; return () => { hear = null; }; } } });
+  const shown = (): string[] => Array.from(document.querySelectorAll("#prompter-content .cmt-anchor"),
+    (mark) => mark.getAttribute("data-cmt") + (mark.classList.contains("resolved") ? " resolved" : mark.classList.contains("stray") ? " stray" : " open"));
+  const change = (list: unknown[]): void => {
+    h.reader.replace(script(list));
+    (hear as SessionListener | null)?.({ kind: "remote", epoch: 0, generation: 0, changes: { ...NO_CHANGES, docFields: ["comments"] } });
+  };
+  try {
+    runtime.openPrompter();
+    assert.deepEqual(shown(), ["c1 open", "c2 resolved", "c3 stray"]);
+    change(comments(["c1"]));
+    assert.deepEqual(shown(), ["c1 resolved", "c2 open", "c3 stray"]);
+    change(comments([], ["c2"]));
+    assert.deepEqual(shown(), ["c1 stray", "c2 open", "c3 stray"]);
+  } finally { runtime.closePrompter(); runtime.dispose(); }
+});
+
+test("Present draws underlines until they are switched off, and remembers the choice", () => {
+  const h = harness();
+  const runtime = startPrompter(h.ports);
+  const off = (): boolean | undefined => document.getElementById("prompter")?.classList.contains("pp-no-underlines");
+  const button = () => document.getElementById("pp-underlines") as HTMLElement;
+  try {
+    assert.equal(runtime.underlines(), true);
+    runtime.openPrompter();
+    assert.equal(off(), false);
+    assert.equal(button().getAttribute("aria-pressed"), "true");
+    runtime.setPrompterUnderlines(false);
+    assert.equal(h.flags.prompterUnderlines, false);
+    assert.equal(off(), true);
+    assert.equal(button().getAttribute("aria-pressed"), "false");
+    runtime.closePrompter();
+    runtime.openPrompter();
+    assert.equal(runtime.underlines(), false);
+    assert.equal(off(), true);
+    runtime.setPrompterUnderlines(true);
+    assert.equal(off(), false);
+    assert.equal(button().classList.contains("is-active"), true);
+  } finally { runtime.closePrompter(); runtime.dispose(); }
+});
+
 test("Present marks the page while it is open and while it reads, so the flow nav can stay and step aside", () => {
   const h = harness();
   const runtime = startPrompter(h.ports);

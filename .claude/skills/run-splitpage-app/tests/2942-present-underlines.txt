@@ -1,0 +1,75 @@
+# Present's Underlines switch (#2942): only open comments are underlined, the switch takes the comment and
+# tag underlines away and is remembered, and the writer's own underline and links stay as they are.
+#
+# Every `eval` is one physical line (the driver splits on newlines).
+
+open
+viewport 1440 900
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;const c=(id,words)=>'<span class="cmt-anchor" data-cmt="'+id+'">'+words+'</span>';const text='Read '+c('c1','these open words')+' then '+c('c2','these resolved words')+' and '+c('gone','these gone words')+' with <u>your own underline</u> and <a href="https://example.com" target="_blank" rel="noopener noreferrer">a link</a> past the <span class="tag-anchor" data-tag-cat="prop" data-tag-name="Camera" contenteditable="false">Camera</span>.';const note=(id,resolved)=>({id:id,rowId:'r1',field:'audioText',anchorId:id,body:'Note',quotedText:'words',author:'Ann',createdAt:'2026-12-10T10:00:00.000Z',resolved:resolved,replies:[]});F.openFile(new File([JSON.stringify({schema:2,title:'Present underlines',rows:[{id:'r1',audioText:text,visualText:''}],comments:[note('c1',false),note('c2',true)]})],'underlines.splitpage'));true
+wait F.state().title === 'Present underlines'
+eval window.Q=s=>document.querySelector(s);window.line=s=>Q('#prompter-content '+s);window.deco=el=>el?getComputedStyle(el).textDecorationLine:'none';window.mark=id=>deco(line('.cmt-anchor[data-cmt="'+id+'"]'));window.tagLine=()=>getComputedStyle(line('.tag-anchor')).boxShadow;window.on=()=>Q('#pp-underlines').getAttribute('aria-pressed');true
+
+jsclick #btn-present
+wait !Q('#prompter').hidden && line('.tag-anchor')
+expect on() === 'true'
+expect Q('#pp-underlines').classList.contains('is-active')
+expect mark('c1') === 'underline'
+expect mark('c2') === 'none'
+expect mark('gone') === 'none'
+expect tagLine() !== 'none'
+expect deco(line('u')) === 'underline' && deco(line('a')) === 'underline'
+eval document.querySelectorAll('#toast-host .toast').forEach(t=>t.dismiss());true
+wait !Q('#toast-host .toast')
+shot 2942-desktop-on
+
+click #pp-underlines
+wait on() === 'false'
+expect mark('c1') === 'none'
+expect tagLine() === 'none'
+expect getComputedStyle(line('.tag-anchor')).backgroundColor !== 'rgba(0, 0, 0, 0)'
+expect deco(line('u')) === 'underline' && deco(line('a')) === 'underline'
+mouse hover ({x:720,y:300})
+shot 2942-desktop-off
+
+# ===== remembered across a reload =================================================
+goto /index.html
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.Q=s=>document.querySelector(s);window.on=()=>Q('#pp-underlines').getAttribute('aria-pressed');true
+jsclick #btn-present
+wait !Q('#prompter').hidden
+expect on() === 'false'
+expect Q('#prompter').classList.contains('pp-no-underlines')
+
+# ===== U, also with the controls hidden ==========================================
+key KeyU
+wait on() === 'true'
+key KeyH
+wait Q('#prompter').classList.contains('pp-controls-hidden')
+key KeyU
+wait Q('#prompter').classList.contains('pp-no-underlines')
+key KeyU
+wait !Q('#prompter').classList.contains('pp-no-underlines')
+expect Q('#prompter').classList.contains('pp-controls-hidden')
+key KeyH
+wait !Q('#prompter').classList.contains('pp-controls-hidden')
+jsclick #pp-close
+
+# ===== a shared script, followed while Present is open ===========================
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;const c=(id,words)=>'<span class="cmt-anchor" data-cmt="'+id+'">'+words+'</span>';const note=id=>({id:id,rowId:'r1',field:'audioText',anchorId:id,body:'Note',quotedText:'words',author:'Ann',createdAt:'2026-12-10T10:00:00.000Z',resolved:false,replies:[]});F.openFile(new File([JSON.stringify({schema:2,title:'Shared underlines',rows:[{id:'r1',audioText:'Read '+c('c1','these words')+' and '+c('c3','those words')+'.',visualText:''}],comments:[note('c1'),note('c3')]})],'shared-underlines.splitpage'));true
+wait F.state().title === 'Shared underlines'
+eval S.enter()
+wait S.read().peer && JSON.stringify(S.read().app)===JSON.stringify(S.read().peer)
+eval window.line=s=>Q('#prompter-content '+s);window.mark=id=>{const el=line('.cmt-anchor[data-cmt="'+id+'"]');return el?getComputedStyle(el).textDecorationLine:'none'};true
+jsclick #btn-present
+wait !Q('#prompter').hidden && line('.cmt-anchor')
+expect mark('c1') === 'underline' && mark('c3') === 'underline'
+eval S.nativePeer.resolveComment('c1').kind
+wait mark('c1') === 'none'
+expect mark('c3') === 'underline'
+eval S.nativePeer.reopenComment('c1').kind
+wait mark('c1') === 'underline'
+eval S.nativePeer.removeComment('c3').kind
+wait mark('c3') === 'none'
+jsclick #pp-close
+eval S.leave()

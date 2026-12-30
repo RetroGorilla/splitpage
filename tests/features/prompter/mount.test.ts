@@ -110,6 +110,10 @@ const expected: readonly Registration[] = [
     "click"
   ],
   [
+    "pp-underlines",
+    "click"
+  ],
+  [
     "pp-scene-mode",
     "click"
   ],
@@ -185,6 +189,8 @@ export function setup() {
     updateBeatReadout: h.log("updateSceneReadout"),
     setPrompterMirror: h.log("setPrompterMirror"),
     setPrompterFlip: h.log("setPrompterFlip"),
+    setPrompterUnderlines: h.log("setPrompterUnderlines"),
+    underlines: () => true,
     setPrompterBeatMode: h.log("setPrompterSceneMode"),
     setPrompterControlsHidden: h.log("setPrompterControlsHidden"),
     seekBeat: h.log("seekBeat"),
@@ -444,12 +450,16 @@ test("prompter: editable exclusions, chord handling and scene keys retain their 
   h.fire(h.document.body, "keydown", { key: "ArrowDown" });
   h.fire(h.document.body, "keydown", { key: "m" });
   h.fire(h.document.body, "keydown", { key: "F" });
+  h.fire(h.document.body, "keydown", { key: "u", ctrlKey: true });
+  h.fire(h.document.body, "keydown", { key: "u" });
+  h.fire(h.el("pp-underlines"), "click");
   h.fire(h.document.body, "keydown", { key: "ArrowLeft" });
   h.fire(h.document.body, "keydown", { key: "ArrowRight" });
   h.fire(h.document.body, "keydown", { key: "Escape" });
   assert.deepEqual(h.calls, [
     { name: "setPrompterPlaying", args: [true] }, { name: "stepPrompterSpeed", args: [1] }, { name: "stepPrompterSpeed", args: [-1] },
     { name: "setPrompterMirror", args: [true] }, { name: "setPrompterFlip", args: [true] },
+    { name: "setPrompterUnderlines", args: [false] }, { name: "setPrompterUnderlines", args: [false] },
     { name: "stepScene", args: [-1] }, { name: "stepScene", args: [1] }, { name: "closePrompter", args: [] }
   ]);
   owner.dispose();

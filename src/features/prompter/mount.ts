@@ -164,6 +164,9 @@ export function mountPrompter(mount: { window: Window; ports: PrompterPorts }): 
   life.listen(element("pp-flip"), "click", function () {
     ports.setPrompterFlip(!ports.flip());
   });
+  life.listen(element("pp-underlines"), "click", function () {
+    ports.setPrompterUnderlines(!ports.underlines());
+  });
   life.listen(element("pp-scene-mode"), "click", function () { ports.setPrompterBeatMode(true); });
   life.listen(element("pp-scroll-mode"), "click", function () { ports.setPrompterBeatMode(false); });
   life.listen(window, "pointermove", function (e) {
@@ -214,6 +217,7 @@ export function mountPrompter(mount: { window: Window; ports: PrompterPorts }): 
     else if (!chord && (e.key === "m" || e.key === "M")) { e.preventDefault(); ports.setPrompterMirror(!ports.mirror()); }
     else if (!chord && (e.key === "f" || e.key === "F")) { e.preventDefault(); ports.setPrompterFlip(!ports.flip()); }
     else if (!chord && (e.key === "h" || e.key === "H")) { e.preventDefault(); ports.setPrompterControlsHidden(!ports.controlsHidden()); }
+    else if (!chord && (e.key === "u" || e.key === "U")) { e.preventDefault(); ports.setPrompterUnderlines(!ports.underlines()); }
     else if (e.key === "ArrowLeft") { if (!chord) e.preventDefault(); ports.stepBeat(-1); }
     else if (e.key === "ArrowRight") { if (!chord) e.preventDefault(); ports.stepBeat(1); }
   });

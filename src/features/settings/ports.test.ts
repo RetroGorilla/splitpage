@@ -49,6 +49,7 @@ function setup(microphones: SettingsPorts["microphones"] = { support: () => "bro
     prompter: {
       mirror: (value) => { calls.push(["mirror", value]); },
       flip: (value) => { calls.push(["flip", value]); },
+      underlines: (value) => { calls.push(["underlines", value]); },
       beatMode: (value) => { calls.push(["scene", value]); }
     },
     desktop: { running: () => false, renderNotice: () => { calls.push(["desktop"]); } }
@@ -237,14 +238,15 @@ test("settings routes controls to their existing owners and disposal permits a f
   change("settings-prompter-mirror", true);
   change("settings-prompter-flip", true);
   change("settings-prompter-scene", true);
+  change("settings-prompter-underlines", false);
   change("settings-writer-size", "25");
-  assert.deepEqual(h.calls, [["autosave", true], ["hide", true], ["mirror", true], ["flip", true], ["scene", true], ["writer", 25, true]]);
+  assert.deepEqual(h.calls, [["autosave", true], ["hide", true], ["mirror", true], ["flip", true], ["scene", true], ["underlines", false], ["writer", 25, true]]);
   const old = input("settings-autosave");
   h.mounted.dispose();
   assert.equal(h.hearing.size, 0);
   assert.equal(win.document.getElementById("settings-modal"), null);
   old.dispatchEvent(new win.Event("change", { bubbles: true }));
-  assert.equal(h.calls.length, 6);
+  assert.equal(h.calls.length, 7);
   const fresh: SettingsMount = mountSettings(h.ports);
   try {
     fresh.openSettings();
