@@ -1,7 +1,7 @@
 import "../../../src/test/_dom.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { holdsCellWords, lacksWords, losesPlainWords, losesSplitWords, visibleLinks } from "../../../src/features/clipboard/plain-words.ts";
+import { holdsCellWords, lacksWords, losesPlainWords, losesSplitWords, visibleLinks, withoutWordNotes } from "../../../src/features/clipboard/plain-words.ts";
 
 for (const [name, held, text, expected] of [
   ["the same words", "One two", "One\n\ntwo", false],
@@ -167,6 +167,31 @@ test("each list item is prepared once, however many lines match none", t => {
   const plain = Array.from({ length: 200 }, (_, at) => "- other " + at).join("\n");
   const prepared = t.mock.method(String.prototype, "normalize");
   assert.equal(lacksWords("Go", plain, items), true);
+  assert.ok(prepared.mock.callCount() < 1000, `${prepared.mock.callCount()} texts prepared`);
+});
+
+const comment = (inner: string) => {
+  const body = document.createElement("div");
+  body.innerHTML = `<p>Go</p><div style="mso-element:comment-list"><p>${inner}</p></div>`;
+  return body;
+};
+const boats = '<a href="https://example.com/b">Boats</a>';
+
+for (const [name, inner, plain, script] of [
+  ["a title, an address and both", `See ${boats}, ${boats}, ${boats}.`, "Go\n\nSee Boats, https://example.com/b, Boats (https://example.com/b).", "Go"],
+  ["the title's word in front of the link", `Boats ${boats}`, "Go\n\nBoats https://example.com/b", "Go"],
+  ["brackets of its own around the link", `See (${boats})`, "Go\n\nSee (https://example.com/b)", "Go"],
+  ["another word in front of the address", `See ${boats}`, "Go\n\nSee no https://example.com/b", "Go\n\nSee no https://example.com/b"],
+  ["a second copy of the address", `See ${boats}`, "Go\n\nSee https://example.com/b https://example.com/b", "Go\n\nSee https://example.com/b https://example.com/b"]
+] as const) {
+  test("a Word note written with " + name, () => { assert.equal(withoutWordNotes(comment(inner), plain).script, script); });
+}
+
+test("each title of a Word note is prepared once, however many links the note has", t => {
+  const links = Array.from({ length: 200 }, (_, at) => `<a href="https://example.com/p${at}">Page ${at}</a>`).join("<br>");
+  const plain = "Go\n" + Array.from({ length: 200 }, (_, at) => `https://example.com/p${at}`).join("\n");
+  const prepared = t.mock.method(String.prototype, "normalize");
+  assert.equal(withoutWordNotes(comment(links), plain).script, "Go");
   assert.ok(prepared.mock.callCount() < 1000, `${prepared.mock.callCount()} texts prepared`);
 });
 

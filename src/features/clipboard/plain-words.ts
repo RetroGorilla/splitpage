@@ -72,22 +72,36 @@ function romanNumber(label: string): number {
   return signs.reduce((sum, sign, at) => sum + (sign < (signs[at + 1] ?? 0) ? -sign : sign), 0);
 }
 
+function levelOf(list: Element | null): number {
+  const above = list?.parentElement?.closest("ul, ol");
+  return above ? levelOf(above) + 1 : 0;
+}
+
+// why: one letter reads as an initial, so only letters that run on are labels, also where a paragraph splits their list
+function runningLetters(found: ReadonlyMap<ListItem, string>): ReadonlySet<ListItem> {
+  const levels = new Map<number, [ListItem, string][]>();
+  for (const [item, label] of found) {
+    const level = levelOf(item.list), same = levels.get(level) ?? [];
+    if (label) same.push([item, label]);
+    levels.set(level, same);
+  }
+  const letter = (label: string) => /^[A-Za-z]$/.test(label) ? label.charCodeAt(0) : NaN;
+  const follows = (label = "1", before = "1") => [letter, romanNumber].some(read => read(label) === read(before) + 1);
+  return new Set(Array.from(levels.values()).flatMap(same => same.flatMap(([item, label], at) => {
+    return follows(label, same[at - 1]?.[1]) || follows(same[at + 1]?.[1], label) ? [item] : [];
+  })));
+}
+
 // why: labels are the list's own only when they count on through all of it; any other is a person's, as in J. Smith
-function countsOn(items: readonly ListItem[], found: ReadonlyMap<ListItem, string>): boolean {
-  if (items.some(item => item.forms.some(Boolean) && !found.has(item))) return false;
+function countsOn(items: readonly ListItem[], found: ReadonlyMap<ListItem, string>, running: ReadonlySet<ListItem>): boolean {
   const labels = items.flatMap(item => found.get(item) || []), numbered = !!items[0]?.label;
-  if (numbered && labels.every(label => label === "1")) return true;
-  const from = (read: (label: string) => number): number => {
-    const starts = new Set(items.flatMap(item => found.get(item) ? [read(found.get(item) ?? "") - item.position] : []));
-    return starts.size === 1 ? Array.from(starts)[0] ?? NaN : NaN;
-  };
+  if (items.every(item => !found.get(item) || running.has(item))) return true;
+  if (items.some(item => item.forms.some(Boolean) && !found.has(item))) return false;
+  if (numbered && labels.every(label => label === "1") || labels.length === 1 && /^[ai]$/.test(labels[0] ?? "")) return true;
   const outlines = new Set(labels.map(label => /^(?:\d+\.)*/.exec(label)?.[0]));
-  const number = outlines.size === 1 ? from(label => Number(/\d+$/.exec(label)?.[0] ?? NaN)) : NaN;
-  if (numbered ? !Number.isNaN(number) : number === 0 && outlines.has("")) return true;
-  // why: one capital letter reads as an initial, so only several in a row can be a list's labels
-  if (labels.length === 1 && /^[A-Z]/.test(labels[0] ?? "")) return false;
-  const letter = from(label => /^[A-Z]$/i.test(label) ? label.toLowerCase().charCodeAt(0) - 96 : NaN);
-  return [letter, from(romanNumber)].some(start => start === 0 || numbered && labels.length > 1 && !Number.isNaN(start));
+  const starts = new Set(items.flatMap(item => found.get(item) ? [Number(/\d+$/.exec(found.get(item) ?? "")?.[0] ?? NaN) - item.position] : []));
+  const start = outlines.size === 1 && starts.size === 1 ? Array.from(starts)[0] ?? NaN : NaN;
+  return numbered ? !Number.isNaN(start) : start === 0 && outlines.has("");
 }
 
 // why: each list item vouches for one line, in order, so it cannot excuse a second line's symbol
@@ -108,7 +122,8 @@ function withListLabels(items: readonly ListItem[], read: (listed: Listed) => st
   const lines = read(inOrder(items, (item, label) => { found.set(item, label); return true; }));
   if (!keepsLabels) return lines.join("\n");
   const differing = new Set(Array.from(found).flatMap(([item, label]) => label && label !== item.label ? [item.list] : []));
-  const written = new Set(Array.from(differing).filter(list => !countsOn(items.filter(item => item.list === list), found)));
+  const running = differing.size ? runningLetters(found) : new Set<ListItem>();
+  const written = new Set(Array.from(differing).filter(list => !countsOn(items.filter(item => item.list === list), found, running)));
   return (written.size ? read(inOrder(items, (item, label) => !label || label === item.label || !written.has(item.list))) : lines).join("\n");
 }
 
@@ -144,15 +159,33 @@ export function withoutWordNotes(body: Element, plain: string): { readonly scrip
   const script = unmarked(plain).split("\n"), beside = addressesBesideTitles();
   const held = beside.plain(unmarked(note.map(part => beside.body(part).textContent).join(" "))).replace(PLACES, "");
   note.forEach(part => { part.remove(); });
-  // why: the plain text can write a link in the note as its title, its address, or both with brackets
-  const letters = (text: string) => text.replace(/\s+/g, "").replace(/\((\uE000\d+\uE000)\)/g, "$1");
-  const longest = letters(held).length;
-  for (let at = script.length, tail = ""; letters(tail).length <= longest; tail = beside.plain(script[at] ?? "") + "\n" + tail) {
-    const wanted = withWrittenTitles(held, tail).replace(MARKS, mark => tail.includes(mark) ? mark : "");
-    if (letters(tail) === letters(wanted)) return { script: script.slice(0, at).join("\n").trimEnd(), byAddress: tail.includes("\uE000") };
-    if (--at < 0) break;
+  const lines = script.map(line => withoutSpaces(beside.plain(line))), written = lines.join("");
+  const starts = noteStarts(held, written);
+  let from = written.length;
+  for (let at = lines.length; at >= 0; from -= lines[--at]?.length ?? 0) {
+    if (starts.has(from)) return { script: script.slice(0, at).join("\n").trimEnd(), byAddress: written.includes("\uE000", from) };
   }
   return { script: script.join("\n"), byAddress: false };
+}
+
+function withoutSpaces(text: string): string {
+  return text.replace(/\s+/g, "");
+}
+
+// why: the plain text can write a link in the note as its title, its address, or both with brackets
+function noteStarts(held: string, written: string): ReadonlySet<number> {
+  let ends = new Set([written.length]);
+  const before = (part: string) => Array.from(ends).flatMap(end => written.endsWith(part, end) ? [end - part.length] : []);
+  const pieces = held.split(TITLED).map(withoutSpaces);
+  for (let at = pieces.length - 1; at >= 0; at -= 3) {
+    ends = new Set(before(pieces[at] ?? ""));
+    const title = pieces[at - 2], mark = pieces[at - 1];
+    if (title === undefined || mark === undefined) break;
+    const titled = before(title);
+    ends = new Set([...before(mark), ...before(`(${mark})`)]);
+    ends = new Set([...titled, ...ends, ...before(title)]);
+  }
+  return ends;
 }
 
 function sameAddress(address: string): string {
@@ -327,9 +360,16 @@ function lacksPlaced(held: string, written: string, shown: string): boolean {
 function standsIn(plain: string, pasted: string): boolean {
   const name = plain.trim(), words = (text: string) => text.toUpperCase().match(/[\p{L}\p{N}]+/gu) ?? [];
   if (/^[\uFFFC\s]+$/.test(name)) return !!joined(pasted);
-  if (!PICTURE_FILE.test(name) && (/[\s/\\]/.test(name) || !VIDEO_FILE_EXT.test(name))) return false;
+  if (/[@:]/.test(name) || linkSpans(name).length || !PICTURE_FILE.test(name) && (/[\s/\\]/.test(name) || !VIDEO_FILE_EXT.test(name))) return false;
   const named = new Set(words(name)), held = words(pasted);
   return held.length > 0 && !held.some(word => named.has(word));
+}
+
+function linksFile(body: Element, name: string): boolean {
+  return Array.from(body.querySelectorAll("a[href]"), link => link.getAttribute("href") ?? "").some(address => {
+    if (address.includes(name)) return true;
+    try { return decodeURIComponent(address).toLowerCase().includes(name.toLowerCase()); } catch { return false; }
+  });
 }
 
 function hidesAddress(plain: string, cell: readonly Run[]): boolean {
@@ -340,7 +380,7 @@ function hidesAddress(plain: string, cell: readonly Run[]): boolean {
 export function losesPlainWords(parse: () => Element, plain: string, cell: readonly Run[], keepsAll = false): boolean {
   const pasted = projection(cell);
   if (keepsAll && hidesAddress(plain, cell)) return true;
-  if (!lacksWords(pasted, plain) || standsIn(plain, pasted)) return false;
+  if (!lacksWords(pasted, plain) || standsIn(plain, pasted) && !linksFile(parse(), plain.trim())) return false;
   const beside = addressesBesideTitles(), linked = beside.cell(cell), written = beside.plain(plain);
   if (!lacksLines(withWrittenTitles(linked, written), written)) return false;
   const body = parse(), linkedBody = beside.body(body), items = drawnListItems(body, beside.mark);
