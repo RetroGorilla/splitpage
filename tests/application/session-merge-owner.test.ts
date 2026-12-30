@@ -62,7 +62,7 @@ function setup() {
     },
     writeOpenBoxes: () => writeBoxes(),
     settleInput: () => null,
-    recovery: { capture: () => ctx, stillOwns: () => owned },
+    recovery: { capture: () => owned ? ctx : { ...ctx, epoch: 2 } },
     saving: { changes: () => changes, confirmBaseline: (next) => { log.push("confirm"); return next; } },
     autoSave: { dueNow: () => { log.push("save"); } },
     location: { setHome: (kind, fields) => ({ kind: kind as "none", ...fields }) },

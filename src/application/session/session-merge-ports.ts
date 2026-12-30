@@ -55,7 +55,7 @@ export interface SessionMergeOwnerPorts {
   readonly identity: Pick<DocumentIdentityOwner, "noteMergedDocId"> & Pick<IdentityEntry, "adoptRestoredState">;
   readonly writeOpenBoxes: WriteOpenBoxes;
   readonly settleInput: () => string | null;
-  readonly recovery: Operations;
+  readonly recovery: Pick<Operations, "capture">;
   readonly saving: Pick<SaveCoordinator<unknown, ValidatedDocument>, "changes" | "confirmBaseline">;
   readonly autoSave: Pick<AutoSavePolicy, "dueNow">;
   readonly location: Pick<DocumentLocation, "setHome">;

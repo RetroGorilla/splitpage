@@ -1,7 +1,7 @@
 import type { SessionMergeOwner, SessionMergeOwnerPorts, SessionMergePorts, SnapshotRestoreRequest, SnapshotRestoreResult } from "./session-merge-ports.ts";
 import type { DocumentView } from "./document-session.ts";
 import type { ValidatedDocument } from "../../core/document/validated.ts";
-import type { OperationContext } from "./operation.ts";
+import { sameScript, type OperationContext } from "./operation.ts";
 import type { DestinationPort, DocumentDestination, HistoryPort } from "../transitions/ports.ts";
 type SessionMergeCallable = (...args: never[]) => unknown;
 import { STATE_FIELDS } from "../../core/merge/state-fields.ts";
@@ -25,7 +25,7 @@ function startSessionMerge(ports: SessionMergeOwnerPorts) {
   const { captureSnapshot, getHistorySnapshot, protectHistorySnapshot } = ports.history;
   const { adoptRestoredState, noteMergedDocId } = ports.identity;
   const captureRestore = ports.recovery.capture;
-  const stillRestoring = function (ctx: OperationContext) { return active && ports.recovery.stillOwns(ctx); };
+  const stillRestoring = function (ctx: OperationContext) { return active && sameScript(ports.recovery, ctx); };
   const saveChanges = ports.saving.changes;
   const confirmBaseline = ports.saving.confirmBaseline;
   const setHome = ports.location.setHome;
@@ -80,7 +80,9 @@ async function restoreSnapshot(id: string, opts?: SnapshotRestoreRequest): Promi
       if (!ports.writeOpenBoxes()) return "open-box";
       if (ports.settleInput()) return "editing";
       stored = !!(result && result.stored);
-      if (currentDocument() === stateAtCapture && saveChanges() === seqAtCapture) break;
+      // why: a Save As meanwhile gives the script a new id, and the backup must be in that id's Version history
+      const sameId = (currentDocument() as DocumentView).docId === ticket.docId;
+      if (sameId && currentDocument() === stateAtCapture && saveChanges() === seqAtCapture) break;
       if (opts.force && attempt + 1 === RESTORE_BACKUP_ATTEMPTS) return "editing";
       stored = false;
     }
