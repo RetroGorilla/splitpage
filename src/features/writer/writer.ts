@@ -50,6 +50,7 @@ let stopWriterLinks: (() => void) | null = null;
 
 let writerUndoMark = 0;
 let reopenOnRedo: WriterRedoBoundary | null = null;
+let openedFromScreen: string | null = null;
 
 export function renderWriter() {
   (paintGuard as WriterFeaturePorts["editing"]["paint"])().whilePainting(function () { paintWriterDraw(drawWriter()); });
@@ -203,13 +204,17 @@ export function openWriter(keepMark?: number | null) {
     ? (cell.getAttribute("data-field") === "audioText" && node ? domToPos(cell, node, selection?.focusOffset ?? 0) ?? 0 : 0)
     : (remembered?.field === "audioText" ? remembered.head : 0);
   const at = rowId ? caretAt(beatPos(rowId, offset)) : null;
+  const phone = !!window.matchMedia?.("(max-width: 760px)").matches;
+  // why: the script has to be measured before Write or a closing panel changes its layout
+  const seen = !at && phone ? beatOnScreen() : null;
+  openedFromScreen = null;
   const el = (document.getElementById("writer") as HTMLElement);
   writerUndoMark = keepMark == null ? (undoMark as WriterFeaturePorts["undo"]["mark"])() : keepMark;
   reopenOnRedo = null;
   const panels = (sidePanels as WriterFeaturePorts["panels"])();
   const sidekickOpen = ["beat-panel", "comments-panel"].some(id => document.getElementById(id)?.hidden === false);
   // why: a phone has no room beside the narration, so an open panel would cover the page being written
-  if (window.matchMedia?.("(max-width: 760px)").matches || !sidekickOpen) panels.closeAll();
+  if (phone || !sidekickOpen) panels.closeAll();
   if ((viewFlags as WriterFeaturePorts["view"])().findOpen()) (appActions as WriterFeaturePorts["actions"]).invoke("find", "button", "close");
   (document.getElementById("writer-title") as HTMLInputElement).value = ((currentDocument as WriterCurrentDocument)() as WriterDocument).title || "";
   applyWriterSize(readWriterSize(), false);
@@ -226,9 +231,36 @@ export function openWriter(keepMark?: number | null) {
     if (!(htmlToPlainText as WriterFeaturePorts["text"]["htmlToPlainText"])((rows[i] as WriterRow).audioText)) { blank = rows[i]; break; }
   }
   if (flowWriter && at) flowWriter.place(at, true);
+  else if (flowWriter && seen && rows.some(row => row.id === seen)) {
+    flowWriter.caret(seen, 0);
+    showAtTop(seen);
+    openedFromScreen = seen;
+  }
   else if (blank) flowWriter?.caret(blank.id, 0);
   else if (rows.length) flowWriter?.caret((rows[rows.length - 1] as WriterRow).id, "end");
   updateWriterFormatState();
+}
+
+function beatOnScreen(): string | null {
+  if (window.scrollY <= 0) return null;
+  const top = Math.max(0, document.querySelector(".topbar")?.getBoundingClientRect().bottom ?? 0) + 1;
+  const rows = Array.from(document.querySelectorAll("#rows > .row"));
+  const index = rows.findIndex(row => row.getBoundingClientRect().bottom > top);
+  if (index < 0) return null;
+  const box = (rows[index] as Element).getBoundingClientRect();
+  const next = rows[index + 1];
+  // why: a beat mostly scrolled past is not the one being read once the next one starts near the top
+  const passed = next && top - box.top > box.bottom - top
+    && next.getBoundingClientRect().top < top + (window.innerHeight - top) / 3;
+  return ((passed ? next : rows[index]) as Element).getAttribute("data-id");
+}
+
+function showAtTop(rowId: string): void {
+  const scroller = document.getElementById("writer-scroll") as HTMLElement;
+  const beat = scroller.querySelector('.wr-beat[data-id="' + cssAttr(rowId) + '"]');
+  if (!beat) return;
+  const room = parseFloat(getComputedStyle(scroller).paddingTop) || 0;
+  scroller.scrollTop += beat.getBoundingClientRect().top - scroller.getBoundingClientRect().top - room;
 }
 
 function attachFlowWriter() {
@@ -281,7 +313,11 @@ export function closeWriter() {
   const flow = flowWriter;
   if (flow?.settle && !flow.settle()) return;
   const wasStale = flowMaker?.splitReady() === false;
-  const at = flow?.finish()?.head;
+  const range = flow?.finish();
+  const at = range?.head;
+  // why: a caret this opening placed itself would outrank the screen next time and open the keyboard in Split
+  const untouched = openedFromScreen !== null
+    && [range?.anchor, at].every(end => end?.kind === "beat" && end.rowId === openedFromScreen && end.offset === 0);
   if (!detachFlowWriter()) return;
   if (el.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
   el.inert = true;
@@ -291,7 +327,7 @@ export function closeWriter() {
   (hideTagGhost as WriterFeaturePorts["dismissTagGhost"])();
   if (flow) {
     if (wasStale || !flowMaker?.splitReady()) return;
-    if (at?.kind === "beat") {
+    if (at?.kind === "beat" && !untouched) {
       const cell = document.querySelector<HTMLElement>('#rows .cell-editable[data-id="' + cssAttr(at.rowId) + '"][data-field="audioText"]');
       if (cell) {
         cell.focus({ preventScroll: true });
@@ -464,6 +500,7 @@ export function startWriter(given: WriterFeaturePorts) {
       writerUndoMark = 0;
       writerWordTotal = 0;
       reopenOnRedo = null;
+      openedFromScreen = null;
       lastRefusalAt = 0;
       currentDocument = null;
       editAllowed = null;

@@ -3,6 +3,7 @@ import type { LocalFileOpening } from "../../application/transitions/local-files
 import type { ImportDialogControls, ImportDialogOptions, ImportDialogPorts, ImportDialogSource } from "./ports.ts";
 import type { DocumentRow, ValidatedDocument } from "../../core/document/validated.ts";
 import { importRowsCommand } from "../../application/commands/import-rows.ts";
+import { leftOutNotice } from "../../application/effects/left-out-columns.ts";
 import { sameScript } from "../../application/session/operation.ts";
 import { truncateForPreview } from "../../core/document/text-policy.ts";
 import { fileKindFromName } from "../../../shared/file-names.ts";
@@ -89,6 +90,7 @@ function updateImportPreview() {
 
 let pendingFileRows: DocumentRow[] | null = null;
 let pendingFileName = "";
+let pendingFileLeftOut: readonly string[] = [];
 let importIntoNewDocument: ImportIntoNewDocument | null = null;
 let importModalEpoch = 0;
 let importDecodes = 0;
@@ -168,13 +170,15 @@ async function handleImportFile(file: LocalFileOpening["file"]) {
   }
   if (kind === "docx" || kind === "csv") {
     let rows;
+    const leftOut: string[] = [];
+    const noteLeftOut = (names: readonly string[]) => { leftOut.push(...names); };
     try {
       if (kind === "csv") {
         const text = await running().formats.text(file);
         if (!stillAsked(asked)) return;
-        rows = running().formats.csv(text);
+        rows = running().formats.csv(text, noteLeftOut);
       } else {
-        rows = (await running().formats.docx(file)).rows;
+        rows = (await running().formats.docx(file, undefined, noteLeftOut)).rows;
       }
     } catch (err) {
       if (stillAsked(asked)) running().notices.show(importFileErrorMessage(err), "error");
@@ -184,6 +188,7 @@ async function handleImportFile(file: LocalFileOpening["file"]) {
     if (!rows || !(rows as NonNullable<typeof rows>).length) { running().notices.show("No beats found in that file.", "warn"); return; }
     pendingFileRows = rows;
     pendingFileName = file.name;
+    pendingFileLeftOut = leftOut;
     ((document as Document).getElementById("import-textarea") as HTMLTextAreaElement).value = "";
     updateImportPreview();
     return;
@@ -212,11 +217,13 @@ function importFileErrorMessage(err: unknown) {
 
 function confirmImport() {
   let newRows;
+  const leftOut: string[] = [];
   if (pendingFileRows) {
     newRows = pendingFileRows;
+    leftOut.push(...pendingFileLeftOut);
   } else {
     const text = ((document as Document).getElementById("import-textarea") as HTMLTextAreaElement).value;
-    const rows = running().formats.parse(text, getImportMode());
+    const rows = running().formats.parse(text, getImportMode(), names => { leftOut.push(...names); });
     if (!(rows as NonNullable<typeof rows>).length) {
       running().notices.show("Paste or choose some text first.", "warn");
       return;
@@ -229,7 +236,7 @@ function confirmImport() {
     newRows.forEach(function (row) { running().stampRow(row); });
     importIntoNewDocument(newRows, function (doc) { found = scan(doc, doc.rows); });
     running().noteEdit();
-    finishImport(newRows.length, found);
+    finishImport(newRows.length, found, leftOut);
     return;
   }
   if (!importOperation || !sameScript(running().ownership, importOperation)) {
@@ -247,7 +254,7 @@ function confirmImport() {
     return;
   }
   const report = imported.report();
-  finishImport(report.count, report.found);
+  finishImport(report.count, report.found, leftOut);
 }
 
 const IMPORT_MOVED = "The script changed while the import was open, so nothing was imported. Open the import again to bring the text in.";
@@ -256,10 +263,11 @@ function hasRows(doc: Parameters<Parameters<ImportDialogPorts["document"]["read"
   return !!doc && doc.rows.length > 0;
 }
 
-function finishImport(count: number, found: string) {
+function finishImport(count: number, found: string, leftOut: readonly string[]) {
   closeImportModal();
+  const more = [found, leftOutNotice(leftOut)].filter(Boolean).join(" ");
   running().notices.show("Imported " + count + " beat" + (count === 1 ? "" : "s") + "." +
-    (found ? " " + found : ""), "ok");
+    (more ? " " + more : ""), "ok");
 }
 
 function extractGoogleDocId(input: string) {

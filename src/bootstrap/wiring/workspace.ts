@@ -142,7 +142,8 @@ export function mountWorkspaceFeature(): WorkspaceScreen {
       exportCsv: (kind, viewId) => { void localFileMenuControls().runExport(workspaceExport(kind, viewId)); },
       print: (kind, viewId) => {
         const job = workspacePrint(kind, viewId);
-        const onScreen = viewId === broll.id ? { brollView: { filter: "all", group: broll.grouping() } } : undefined;
+        const onScreen = viewId === broll.id
+          ? { brollView: { filter: "all", group: broll.grouping() }, brollShown: broll.printSelection() } : undefined;
         if ("action" in job) void localFileMenuControls().runExport(job.action, false, onScreen);
         else void localFileMenuControls().exportAs(job.exporter, { categories: job.categories });
       },
