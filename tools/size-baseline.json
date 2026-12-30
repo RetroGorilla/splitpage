@@ -73,7 +73,7 @@
 
     {"file":"src/features/broll/sheet-inspector.ts","function":"createBrollShotInspector","lines":532},
 
-    {"file":"src/features/broll/sheet.ts","function":"createBrollSheetView","lines":497},
+    {"file":"src/features/broll/sheet.ts","function":"createBrollSheetView","lines":490},
 
     {"file":"src/features/clipboard/beat-select.ts","lines":858},
 

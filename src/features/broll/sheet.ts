@@ -1,5 +1,6 @@
 import { isTableColumnLayoutCustom } from "../../application/preferences/table-column-layout.ts";
 import type { TableColumnDef, TableColumnLayout } from "../../application/preferences/table-column-layout.ts";
+import type { ShotListSelection } from "../../application/preferences/broll-view.ts";
 import { escapeHtml, typedText } from "../../core/document/text-policy.ts";
 import type { BrollEntry } from "../../core/production/broll.ts";
 import { brollGroups } from "../../core/production/broll-view.ts";
@@ -22,8 +23,8 @@ import { createBrollShotWriters } from "./sheet-writers.ts";
 import { draftBox, markUnsaved, mirrorNote, restoreDraft, shotSubmit, submitShotField } from "./shot-fields.ts";
 import { createTypedDrafts, heldWrite, isHeld, typedOrphansHtml } from "../common/typed-drafts.ts";
 import type { TypedDraft, TypedSave, TypedWrite } from "../common/typed-drafts.ts";
-import { inWorkspaceScope, scopeEmptyText } from "../common/workspace-scope.ts";
 import type { WorkspaceScope } from "../common/workspace-scope.ts";
+import { createShownShots, shotInScope } from "./sheet-shown.ts";
 import { plural } from "../../../shared/text.ts";
 
 export interface BrollSheetRenderContext {
@@ -55,6 +56,7 @@ export interface BrollSheetView {
   readonly renderBulkBar: (host: HTMLElement, ctx: { readonly exitSelect: () => void }) => void;
   readonly boxes: OpenBoxGroup;
   readonly grouping: SheetGrouping["current"];
+  readonly printSelection: () => ShotListSelection | undefined;
   readonly dispose: () => void;
 }
 
@@ -82,16 +84,10 @@ interface NoteFocus {
   end: number;
 }
 
-function emptyHtml(all: readonly BrollEntry[], scope: WorkspaceScope | null | undefined): string {
-  const text = scope && all.length ? scopeEmptyText(scope, "shots")
-    : all.length ? "No shots match this search." : "No B-roll shots yet. Write B-roll: in the script, or add one below.";
-  return '<p class="broll-sheet-empty broll-muted">' + escapeHtml(text) + '</p>';
-}
-
 export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
   const writers = createBrollShotWriters(ports);
   let ctx: BrollSheetRenderContext | null = null;
-  let shownIds: ReadonlySet<string> | null = null;
+  const onSheet = createShownShots(searchedText);
   const grouping = createSheetGrouping();
   let columns: TableColumnController | null = null;
   let listeners: (() => void)[] = [];
@@ -160,13 +156,10 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
     return drafts.draft(NOTES_BOX, e.id) ?? inspector.note.draft(e.id) ?? e.notes;
   }
 
-  function matches(e: BrollEntry, query: string): boolean {
-    const q = query.trim().toLowerCase();
-    if (!q) return true;
+  function searchedText(e: BrollEntry): string[] {
     return [e.shotNumber, e.name ?? "", e.desc, e.beatNumber, e.location, ...e.props.map(p => p.name), ownerName(e), e.audioRef, noteOf(e),
       // why: a note stored at a pause may stop matching the search while its writer is still typing in that row
-      taken?.id === e.id ? pausedNotes.before(e.id, e.notes) ?? "" : ""]
-      .some(text => text.toLowerCase().includes(q));
+      taken?.id === e.id ? pausedNotes.before(e.id, e.notes) ?? "" : ""];
   }
 
   function layout(): TableColumnLayout {
@@ -305,10 +298,6 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
           '<button type="button" class="btn-outline is-small broll-sheet-add-cancel">Cancel</button>' +
         '</form>'
       : '<button type="button" class="broll-sheet-add">+ Add B-roll shot</button>';
-  }
-
-  function inScope(e: BrollEntry, scope: WorkspaceScope | null | undefined): boolean {
-    return inWorkspaceScope(scope, [e.rowId]);
   }
 
   function toggleFilmed(id: string, filmed: boolean): void {
@@ -508,8 +497,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
     for (const id of [...selection]) if (!live.has(id)) selection.delete(id);
     const unsaved = [...wordsOfRemovedShots(drafts, live), ...inspector.unsaved(live)];
     stripBehind = false;
-    const shown = all.filter(e => inScope(e, c.scope) && matches(e, c.query));
-    shownIds = new Set(shown.map(e => e.id));
+    const shown = onSheet.pick(all, c.query, c.scope);
     const doc = ports.document.current();
     const table = {
       tableId: BROLL_SHEET_TABLE, columns: BROLL_SHEET_COLUMNS, order: layout().order, selectMode: c.selectMode, inspectedId: c.inspectedId, selection, ownerName,
@@ -519,7 +507,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
 
     const root = document.createElement("div");
     root.className = "broll-sheet";
-    root.innerHTML = subbarHtml(shown) + typedOrphansHtml(unsaved, unsavedLabel) + (shown.length ? sheetTableHtml(table) : emptyHtml(all, c.scope)) +
+    root.innerHTML = subbarHtml(shown) + typedOrphansHtml(unsaved, unsavedLabel) + (shown.length ? sheetTableHtml(table) : onSheet.emptyHtml(all)) +
       '<div class="broll-sheet-add-row">' + addHtml() + '</div>';
     host.append(root);
     drawn = root;
@@ -557,7 +545,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
     render,
     beforeRedraw,
     afterRedraw: settleNote,
-    hasItem: (id, scope) => writers.entries().some(e => e.id === id && inScope(e, scope)),
+    hasItem: (id, scope) => writers.entries().some(e => e.id === id && shotInScope(e, scope)),
     inspectItem: (host, id) => inspector.inspectItem(host, id),
     refreshInspector: (host, id) => inspector.refresh(host, id),
     inspectorRecord: id => writers.entry(id)?.id ?? null,
@@ -567,11 +555,12 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
     supportsSelect: true,
     onExitSelect: () => { selection.clear(); },
     renderBulkBar: (host, bulk) => renderSheetBulkBar(host, {
-      writers, notices: ports.notices, visible: shownIds, done: bulk.exitSelect, changed: () => ctx?.render(),
+      writers, notices: ports.notices, visible: onSheet.ids(), done: bulk.exitSelect, changed: () => ctx?.render(),
       chosen: () => writers.entries().filter(e => selection.has(e.id))
     }),
     boxes,
     grouping: grouping.current,
+    printSelection: () => onSheet.printed(writers.entries()),
     dispose: () => {
       settleNote();
       stopReplaced();
@@ -581,7 +570,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
       noteFocus = null;
       ctx = null;
       drawn = null;
-      shownIds = null;
+      onSheet.forget();
     }
   };
 }
