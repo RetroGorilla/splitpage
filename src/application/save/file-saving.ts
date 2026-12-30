@@ -459,7 +459,9 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
           }
           if (stampCheck && browserTarget) return (late.check = await stampCheck(early?.size)).ok;
           if (browserTarget && fingerprintAtPick !== null) {
-            pickedChanged = await pickedContentsChanged(handle, fingerprintAtPick);
+            const uncompared = () => displaced() && openInPicked() && openThere?.home !== writableHome();
+            // why: a file opened during the read still has to be compared, and the last thing before the close must be a read
+            while (!(pickedChanged = await pickedContentsChanged(handle, fingerprintAtPick)) && uncompared()) await settle();
           }
           return !pickedChanged;
         },
