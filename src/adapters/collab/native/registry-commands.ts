@@ -13,7 +13,7 @@ import { brollRename } from "../../../core/production/broll-rename.ts";
 import { planNativeBrollRename } from "./broll-rename-text.ts";
 import { NATIVE_BROLL_GAP, nativeCellView, nativeItemLength, nativeStoredOffset, nativeTextAllowed } from "./inline.ts";
 import type { NativeCellView, NativeDeltaItem } from "./inline.ts";
-import { NATIVE_BROLL_SOURCE, nativeBrollMarkerAt, nativeBrollSource, writeNativeBrollMarker } from "./broll-claims.ts";
+import { NATIVE_BROLL_SOURCE, nativeBrollMarkerAt, nativeBrollMembers, nativeBrollSource, writeNativeBrollMarker } from "./broll-claims.ts";
 import { compareNativeRankedIds, isValidNativeRank, nativeRankBetween } from "./rank.ts";
 import { writeAtomicNativeTagEntry, writeNativeTagEntries } from "./tag-entry-undo.ts";
 import { followShownTag, recordlessTag } from "./tag-identity.ts";
@@ -388,9 +388,8 @@ function shotTargets(script: NativeEditingScript, ids: readonly string[]): reado
   const claims = script.reader.brollClaims();
   const sources = new Set(ids.flatMap(id => claims.get(id)?.source ?? []));
   if (!sources.size) return ids;
-  const living = [...claims].filter(([, claim]) => claim.state === "named" && sources.has(claim.source));
-  const matched = new Set(living.map(([, claim]) => claim.source));
-  return [...ids.filter(id => !matched.has(claims.get(id)?.source ?? "")), ...living.map(([id]) => id).sort()];
+  const members = nativeBrollMembers(claims), living = [...sources].flatMap(source => members.get(source) ?? []);
+  return [...ids.filter(id => !members.has(claims.get(id)?.source ?? "")), ...living.sort()];
 }
 
 function projectedTagIds(script: NativeEditingScript, document: DocumentShape): ReadonlySet<string> {

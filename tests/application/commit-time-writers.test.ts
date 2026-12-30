@@ -331,7 +331,7 @@ const ENGINES: readonly Site[] = [
   ["adapters/collab/native/registry-commands.ts#closeNativeBroll", "planBrollAnchorsInState 1", "broll-key"],
   ["adapters/collab/native/registry-commands.ts#renameScriptShot", "planBrollAnchorsInState 1", "broll-key"],
   ["adapters/collab/native/registry-projection.ts#nativeShotLinePlan", "planBrollRecordsInState 1", "shot-from-line", "shot-name-from-line"],
-  ["adapters/collab/native/registry-projection.ts#projectNativeRegistries", "applyBrollRecords 1", "shot-from-line", "shot-name-from-line"],
+  ["adapters/collab/native/registry-projection.ts#projectNativeRegistries", "applyBrollRecords 2", "shot-from-line", "shot-name-from-line"],
   ["adapters/collab/native/saved-records.ts#heldShotIds", "planBrollAnchorsInState 1", "broll-key"],
   ["adapters/production/broll-anchors.ts#anchorBrollInGivenRows", "planBrollAnchorsInState 1", "broll-key"],
   ["adapters/production/broll-anchors.ts#anchorBrollInRows", "anchorBrollInGivenRows 1", "broll-key"],

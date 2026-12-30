@@ -13,7 +13,7 @@ import { RelayError } from "./config.ts";
 import { mayAccessScript } from "./policy.ts";
 import { managementAuthorizer } from "./management-auth.ts";
 import type { purgeDeletedScripts, PurgeSelection } from "./purge.ts";
-import { body, RequestError } from "./request-body.ts";
+import { body, readJsonBody, RequestError } from "./request-body.ts";
 import type { ownershipTransfers } from "./transfer.ts";
 
 type Commands = Pick<
@@ -38,10 +38,7 @@ type Commands = Pick<
 };
 
 async function readPurgeBody(request: IncomingMessage): Promise<{ selection: PurgeSelection; dryRun: boolean }> {
-  const raw = await body(request, 2048);
-  let payload: unknown;
-  try { payload = JSON.parse(raw.toString("utf8")); }
-  catch { throw new RequestError(400); }
+  const payload = await readJsonBody(request);
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new RequestError(400);
   const { script, olderThanDays, dryRun } = payload as Record<string, unknown>;
   if (Object.keys(payload).length !== 2 || typeof dryRun !== "boolean") throw new RequestError(400);
@@ -64,13 +61,7 @@ function checkState(bytes: Buffer): void {
   }
 }
 
-function parseIssuePayload(raw: Buffer): { role: InvitationRole; label: string } {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw.toString("utf8"));
-  } catch {
-    throw new RequestError(400);
-  }
+function parseIssuePayload(parsed: unknown): { role: InvitationRole; label: string } {
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new RequestError(400);
   const record = parsed as Record<string, unknown>;
   const keys = Object.keys(record);
@@ -94,10 +85,7 @@ function bearerToken(request: IncomingMessage): string | null {
 }
 
 async function readPasswordBody(request: IncomingMessage) {
-  const raw = await body(request, 2048);
-  let payload: { password?: unknown; requestToken?: unknown; displayName?: unknown } | null;
-  try { payload = JSON.parse(raw.toString("utf8")) as typeof payload; }
-  catch { throw new RequestError(400); }
+  const payload = await readJsonBody(request) as { password?: unknown; requestToken?: unknown; displayName?: unknown } | null;
   const value = payload?.password;
   if (value !== null && !validLinkPassword(value)) throw new RequestError(400);
   const { requestToken, displayName } = payload ?? {};
@@ -107,12 +95,6 @@ async function readPasswordBody(request: IncomingMessage) {
     throw new RequestError(400);
   }
   return { value, applicant: { token: requestToken, displayName: displayName.trim() } };
-}
-
-async function readJsonBody(request: IncomingMessage): Promise<unknown> {
-  const raw = await body(request, 2048);
-  try { return JSON.parse(raw.toString("utf8")); }
-  catch { throw new RequestError(400); }
 }
 
 function linkTokenOf(payload: unknown): string {
@@ -294,10 +276,8 @@ export function ownerRequests(secret: string | undefined, limit: number, command
         const token = ownerToken(name);
         if (method === "GET") reply(200, commands.sharingPeople(name));
         else {
-          const raw = await body(request, 2048);
+          const change = await readJsonBody(request);
           if (!request.complete || response.destroyed) return true;
-          let change: unknown;
-          try { change = JSON.parse(raw.toString("utf8")); } catch { throw new RequestError(400); }
           if (!isSharingChange(change)) throw new RequestError(400);
           if (!commands.changeSharing(name, token, change)) throw new RequestError(409);
           reply(200, commands.sharingPeople(name));
@@ -435,9 +415,9 @@ export function ownerRequests(secret: string | undefined, limit: number, command
       if (method === "GET" && path === "/api/scripts") {
         reply(200, commands.listScripts());
       } else if (script?.[1] && script[2] === "invitations" && method === "POST") {
-        const raw = await body(request, 2048);
+        const payload = await readJsonBody(request);
         if (!request.complete || response.destroyed) return true;
-        const { role, label } = parseIssuePayload(raw);
+        const { role, label } = parseIssuePayload(payload);
         reply(201, commands.issue(script[1], label, role));
       } else if (script?.[1] && script[2] === "invitations" && method === "GET") {
         const list = commands.list(script[1]);

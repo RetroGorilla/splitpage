@@ -2,7 +2,7 @@
   "entries": [
     {"file":"collab-server/access.ts","function":"scriptAccess","lines":656},
 
-    {"file":"collab-server/owner-http.ts","function":"ownerRequests","lines":308},
+    {"file":"collab-server/owner-http.ts","function":"ownerRequests","lines":306},
 
     {"file":"collab-server/relay.ts","function":"startRelay","lines":574},
 
@@ -15,7 +15,7 @@
     {"file":"desktop/drafts.ts","lines":841},
     {"file":"desktop/drafts.ts","function":"createDraftStore","lines":691},
 
-    {"file":"desktop/main.ts","lines":2654},
+    {"file":"desktop/main.ts","lines":2649},
 
     {"file":"desktop/prompter-share.ts","function":"createPrompterShare","lines":350},
 
@@ -44,7 +44,7 @@
 
     {"file":"src/adapters/formats/docx.ts","lines":1385},
 
-    {"file":"src/adapters/storage/history-backends.ts","function":"createHistoryBackends","lines":395},
+    {"file":"src/adapters/storage/history-backends.ts","function":"createHistoryBackends","lines":343},
 
     {"file":"src/application/editing/undo/history.ts","lines":1008},
     {"file":"src/application/editing/undo/history.ts","function":"createUndoHistory","lines":352},

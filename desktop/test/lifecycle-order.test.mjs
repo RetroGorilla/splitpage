@@ -796,6 +796,41 @@ for (const recordedThroughLink of [false, true]) {
   }, true);
 }
 
+for (const launch of [false, true]) {
+  const open = async (w, rec) => {
+    if (!launch) return w.main.routeOpenPath(w.existing, { fromWindowId: rec.id });
+    w.app.emit("second-instance", {}, ["electron", "app", w.existing], w.userData);
+    w.main.finishLaunchRestore();
+  };
+
+  test("a file a shared script is writing opens in no tab, launch " + launch, async w => {
+    const rec = w.window();
+    const blank = w.tab(rec, "T1");
+    blank.ready = true;
+    const asked = [];
+    w.main.fileCopies.reserved = file => { asked.push(file); return true; };
+    assert.equal(await open(w, rec) ?? null, null);
+    assert.deepEqual(asked, [w.existing]);
+    assert.equal(w.main.tabs.size, 1);
+    assert.deepEqual(blank.source, { kind: "blank" });
+  }, true);
+
+  test("opening a file whose tab is about to close calls that close off, launch " + launch, async w => {
+    const rec = w.window();
+    const holder = w.tab(rec, "T1", { file: w.existing });
+    const other = w.tab(rec, "T2");
+    w.main.activateTab(other.id);
+    holder.closeKeepingDraft = true;
+    rec.closeKeepingDrafts = true;
+    const answer = await open(w, rec);
+    if (!launch) assert.deepEqual(answer, { where: "other-tab", tabId: holder.id });
+    assert.deepEqual([holder.closeKeepingDraft, rec.closeKeepingDrafts], [false, false]);
+    assert.equal(rec.activeTabId, holder.id);
+    assert.equal(w.main.tabs.size, 2);
+    assert.deepEqual(other.source, { kind: "blank" });
+  });
+}
+
 test("a file another tab is still saving for the first time is refused with a notice, and opens once that save lets go", async (w) => {
   const holder = w.tab(w.window(), "T1");
   const rec = w.window();

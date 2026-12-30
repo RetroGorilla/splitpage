@@ -238,7 +238,7 @@ export function liveReader(s: Format4Session, isClosed: () => boolean, source?: 
       archivedCache = undefined;
     } else {
       if (registryLabels?.update(next, previous)) registryCache = undefined;
-      if (shotLines && previous && nativeShotLinesChanged(shotLines.seeded, previous, next, brollClaims())) {
+      if (previous && nativeShotLinesChanged(shotLines?.seeded, previous, next, brollClaims())) {
         registryCache = shotLines = undefined;
       }
     }
