@@ -10,10 +10,14 @@ human beat table stays unchanged. Plain Markdown exports can show headings.
 The scene commands run inside the document session. Rename and removal
 change only `sections`; a group move declares row order and scenes together.
 Deleting or individually moving an anchor advances its header to the first
-remaining beat in that group. An empty group loses its header, and does not
-come back when a header below it is removed; only Undo restores it. In a
-shared script, a beat a co-writer adds to that group at the same moment stays
-and joins the scene above. Inserting or
+remaining beat in that group. An empty group shows no header, and does not
+come back when a header below it is removed: those beats join the shown scene
+above. A deleted or archived beat that returns, by Undo, a restore or a put
+back, returns into its group. In Format 4 the hidden header stays in the
+script's order with its hidden beats. Removing the header below it moves them
+under the beats that joined the scene above, so the returning scene stands
+there and takes no beat that is not its own. In the old engine it stands above
+them and takes them. Undo of the removal puts the order back. Inserting or
 splitting a beat inherits membership from its position. Moving a header moves
 every beat in its group. Removing it joins its beats to the preceding group,
 or joins them to automatic, unnamed Scene A at the top.

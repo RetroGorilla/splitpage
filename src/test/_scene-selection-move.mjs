@@ -68,7 +68,7 @@ export function sceneMoveDriver({ currentDocument, cellEditing, breakUndoGroup }
   return driver;
 }
 
-export function sceneSelectionMoveTests(engine, { open, reopen, removeBeat, deleteSelectedBeats, removeHeader, archiveBeat, currentDocument, cellEditing, breakUndoGroup }) {
+export function sceneSelectionMoveTests(engine, { open, reopen, removeBeat, deleteSelectedBeats, removeHeader, archiveBeat, restoredRows, currentDocument, cellEditing, breakUndoGroup }) {
   const d = sceneMoveDriver({ currentDocument, cellEditing, breakUndoGroup });
 
   test(engine + ": Alt+Up on the selected only beat of a scene waits for a second press, then removes the header; one Undo restores it", async () => {
@@ -208,9 +208,20 @@ export function sceneSelectionMoveTests(engine, { open, reopen, removeBeat, dele
     d.undo();
     assert.equal(d.state(), archived);
   });
+
+  for (const reopened of [false, true]) test(engine + ": a scene's only beat restored from the archive after the header below was removed is back in its scene" + (reopened ? ", also after a reopen" : ""), async () => {
+    await open(fixture(4, THREE));
+    archiveBeat("r3");
+    removeHeader("SC");
+    const joined = d.view();
+    if (reopened) await reopen();
+    assert.deepEqual(d.view(), joined);
+    archiveBeat("r3", true);
+    assert.deepEqual(d.view(), { rows: restoredRows, scenes: ["Alpha:r1", "Bravo:r3"] });
+  });
 }
 
-export async function appSceneSelectionMoveTests(engine, filePrefix) {
+export async function appSceneSelectionMoveTests(engine, filePrefix, restoredRows) {
   const { migrateRows } = await import("../bootstrap/document-ports.ts");
   const { exportDocumentOf } = await import("../bootstrap/wiring/export-capture.ts");
   const { buildSplitpageFile } = await import("../adapters/formats/project-file.ts");
@@ -239,12 +250,12 @@ export async function appSceneSelectionMoveTests(engine, filePrefix) {
     assert.equal(liveSession().run(removeSceneCommand(id)).kind, "applied");
   }
 
-  function archiveBeat(id) {
-    assert.equal(liveSession().run(archiveBeatCommand(id)).kind, "applied");
+  function archiveBeat(id, restore = false) {
+    assert.equal(liveSession().run(archiveBeatCommand(id, restore)).kind, "applied");
   }
 
   sceneSelectionMoveTests(engine, {
-    open, reopen: () => open(JSON.parse(JSON.stringify(currentDocument()))), removeBeat, deleteSelectedBeats, removeHeader, archiveBeat,
+    open, reopen: () => open(JSON.parse(JSON.stringify(currentDocument()))), removeBeat, deleteSelectedBeats, removeHeader, archiveBeat, restoredRows,
     currentDocument, cellEditing, breakUndoGroup
   });
 }

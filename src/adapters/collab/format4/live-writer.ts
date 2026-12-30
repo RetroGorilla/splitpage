@@ -16,7 +16,7 @@ import { encodeNativeEditStamp, nativeFlowPieces, writeNativeEditStamp } from ".
 import type { NativeEditStamp } from "../native/text-commands.ts";
 import { nativeGalleryOf, nativeWellFormed } from "../native/values.ts";
 import type { NativeWriterEdit } from "../native/writer-edit.ts";
-import { allocate, beforeBlock, headingsEmptiedBy, hiddenHeadingsAbove } from "./commands.ts";
+import { aboveHiddenScenes, allocate, beforeBlock, lowerHiddenScenes } from "./commands.ts";
 import { replaceGallery } from "./live-fields.ts";
 import { beatKey, headingKey, orderEntry } from "./order.ts";
 import { visible } from "./reader.ts";
@@ -29,7 +29,24 @@ type Write = () => void;
 type Addition = NativeWriterEdit["create"][number];
 const blockKey = ({ kind, id }: NativeWriterEdit["order"][number]) => kind === "beat" ? beatKey(id) : headingKey(id);
 
-function plan(s: Format4Session, script: StrandEditingScript, edit: NativeWriterEdit, stamp: NativeEditStamp | undefined, body?: NativeCommentBodyPorts,
+// why: new beats put in place of a scene's last ones keep that scene, while a scene hidden before the edit takes none
+function refilledHeadings(s: Format4Session, order: readonly string[], additions: ReadonlyMap<string, Addition>, gone: ReadonlySet<string>) {
+  const emptied = new Set<string>(), refilled = new Set<string>();
+  let heading = "";
+  for (const key of s.order.ids()) {
+    if (!visible(s, key)) continue;
+    if (key.startsWith("h:")) heading = key;
+    else if (gone.has(key)) emptied.add(heading);
+  }
+  heading = "";
+  for (const key of order) {
+    if (key.startsWith("h:")) heading = key;
+    else if (additions.has(key) && emptied.has(heading)) refilled.add(heading);
+  }
+  return refilled;
+}
+
+function plan(s: Format4Session,script: StrandEditingScript, edit: NativeWriterEdit, stamp: NativeEditStamp | undefined, body?: NativeCommentBodyPorts,
   before: readonly Write[] = []) {
   const encoded = encodeNativeEditStamp(stamp);
   if (encoded === null) return null;
@@ -139,22 +156,21 @@ function plan(s: Format4Session, script: StrandEditingScript, edit: NativeWriter
       });
     }
   }
-  const headings = new Set(edit.removeHeadings.map(headingKey));
   for (const id of edit.removeHeadings) {
     if (!script.reader.showsHeading(id)) return null;
-    for (const key of hiddenHeadingsAbove(s, headingKey(id))) headings.add(key);
+    writes.push(() => roots.fields.set(headingKey(id) + "/removed", true));
   }
-  if (edit.removeBeats.length) {
-    const added = order.flatMap((key, i) => additions.has(key) ? [{ key, before: order.slice(i + 1).find(id => visible(s, id)) ?? null }] : []);
-    for (const key of headingsEmptiedBy(s, new Set([...edit.removeBeats.map(beatKey), ...headings]), added)) headings.add(key);
+  if (edit.removeHeadings.length) {
+    const gone = new Set(edit.removeBeats.map(beatKey));
+    writes.push(lowerHiddenScenes(s, new Set(edit.removeHeadings.map(headingKey)), gone, refilledHeadings(s, order, additions, gone)));
   }
-  for (const key of headings) writes.push(() => roots.fields.set(key + "/removed", true));
   for (const id of edit.removeComments) writes.push(() => roots.comments.get(id)?.set("removed", true));
+  const listed = new Set(order);
   for (const [i, key] of order.entries()) {
     const row = additions.get(key);
     if (!row) continue;
     const { id, name, fields } = row;
-    const before = order.slice(i + 1).find(id => visible(s, id)) ?? null;
+    const before = aboveHiddenScenes(s, order.slice(i + 1).find(id => visible(s, id)) ?? null, listed);
     const parent = row.parent ? s.order.winner.get(beatKey(row.parent)) : undefined;
     if (row.parent && (!parent || !boundaries.has(key))) return null;
     if (name !== undefined) {

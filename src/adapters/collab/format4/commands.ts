@@ -60,6 +60,19 @@ export function beforeBlock(s: Format4Session, before: string | null) {
   const rows = [...s.order.ids()].filter(key => visible(s, key));
   return insertion(s, rows, rows.indexOf(before));
 }
+// why: Write lists only the scenes it shows, so a beat it puts at a scene's end must not land in a hidden one below
+export function aboveHiddenScenes(s: Format4Session, before: string | null, listed: ReadonlySet<string>) {
+  if (before?.startsWith("b:")) return before;
+  const keys = [...s.order.ids()];
+  let target = before;
+  for (let i = (before === null ? keys.length : keys.indexOf(before)) - 1; i >= 0; i--) {
+    const key = keys[i] as string;
+    if (!visible(s, key)) continue;
+    if (key.startsWith("b:") || listed.has(key)) break;
+    target = key;
+  }
+  return target;
+}
 export function allocate(
   s: Format4Session,
   { index, preceding = [] }: { index: number; preceding?: string[] },
@@ -357,22 +370,6 @@ function headingsWithBeats(rows: readonly string[]) {
   return filled;
 }
 
-export function headingsEmptiedBy(s: Format4Session, gone: ReadonlySet<string>, added: readonly { key: string; before: string | null }[]) {
-  const rows = [...s.order.ids()].filter(key => visible(s, key, true));
-  const filled = headingsWithBeats(rows);
-  for (const { key, before } of added) rows.splice(before === null ? rows.length : rows.indexOf(before), 0, key);
-  const still = headingsWithBeats(rows.filter(key => !gone.has(key)));
-  return [...filled].filter(key => !still.has(key) && !gone.has(key));
-}
-
-// why: two people can each delete one of a scene's last beats, and archived beats keep theirs, so a heading can
-// stand hidden above the removed one and would take over its beats
-export function hiddenHeadingsAbove(s: Format4Session, heading: string) {
-  const rows = [...s.order.ids()].filter(key => visible(s, key)), above: string[] = [];
-  for (let i = rows.indexOf(heading) - 1; rows[i]?.startsWith("h:"); i--) above.push(rows[i] as string);
-  return above;
-}
-
 export function createBeat(s: Format4Session, id: string, target: Block | null = null) {
   const before = target === null ? null : blockKey(s, target);
   if (!freshId(s, id) || (before !== null && !visible(s, before))) return false;
@@ -397,9 +394,44 @@ function allocateHeading(s: Format4Session, id: string, name: string, index: num
 }
 export function removeHeading(s: Format4Session, id: string, firstBeat?: string) {
   if (!s.roots.headings.has(id) || !visible(s, headingKey(id))) return false;
-  const hidden = hiddenHeadingsAbove(s, headingKey(id));
+  const lower = lowerHiddenScenes(s, new Set([headingKey(id)]));
   return structure(s, () => {
     if (firstBeat) set(s, beatKey(firstBeat), "paraStart", true);
-    for (const key of [headingKey(id), ...hidden]) set(s, key, "removed", true);
+    lower();
+    set(s, headingKey(id), "removed", true);
   });
+}
+// why: a scene whose beats are deleted or archived keeps its hidden heading for their return, and would take the
+// beats of a heading removed below it, so it moves under those beats together with its own
+export function lowerHiddenScenes(s: Format4Session, removed: ReadonlySet<string>, gone: ReadonlySet<string> = new Set(),
+  filled: ReadonlySet<string> = new Set()) {
+  const moves: { keys: string[]; before: string | null }[] = [];
+  let run: string[] = [], end = 0, waiting: string[] | null = null;
+  for (const key of removed.size ? s.order.ids() : []) {
+    const shown = visible(s, key) && !gone.has(key);
+    if (removed.has(key)) {
+      if (run.length) end = run.length;
+      continue;
+    }
+    if (shown && key.startsWith("h:")) {
+      if (waiting) moves.push({ keys: waiting, before: key });
+      waiting = null;
+      if (end || filled.has(key)) run = [];
+      end = 0;
+      if (!filled.has(key)) run.push(key);
+    } else if (shown) {
+      if (end) waiting = run.slice(0, end);
+      run = [];
+      end = 0;
+    } else if (run.length) run.push(key);
+  }
+  if (waiting) moves.push({ keys: waiting, before: null });
+  return () => {
+    for (const { keys, before } of moves) {
+      const moving = new Set(keys), rows = [...s.order.ids()];
+      const { index, preceding } = insertion(s, rows, before === null ? rows.length : rows.indexOf(before), moving);
+      const moved = keys.map(key => orderEntry(key, (s.order.winner.get(key)?.count ?? 0) + 1, crypto.randomUUID()));
+      s.roots.order.insert(index, [...preceding, ...moved]);
+    }
+  };
 }

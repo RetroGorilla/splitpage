@@ -104,17 +104,39 @@ test("shared: removing a header puts its beats in the visible scene above, not i
   assert.deepEqual(await agree(), before);
 });
 
-test("shared: Undo of deleting a scene's only beat brings its scene back after a co-writer removed the header below", async t => {
+for (const [what, hide] of [["deleting", deleteBeatCommand], ["archiving", archiveBeatCommand]]) test("shared: Undo of " + what + " a scene's only beat brings its scene back after a co-writer removed the header below", async t => {
   const { peer, agree } = await shared(t);
   await agree();
-  assert.equal(liveSession().run(deleteBeatCommand("r3")).kind, "applied");
+  assert.equal(liveSession().run(hide("r3")).kind, "applied");
   await agree();
   assert.equal(peer.commands.removeHeading("SC").kind, "written");
   assert.deepEqual((await agree()).sections.map(scene => scene.name + ":" + scene.firstSceneId), ["Alpha:r1"]);
   d.undo();
   const restored = await agree();
-  assert.deepEqual(restored.rows.map(row => row[0]), ["r1", "r2", "r3", "r4"]);
+  assert.deepEqual(restored.rows.map(row => row[0]), ["r1", "r2", "r4", "r3"]);
   assert.deepEqual(restored.sections.map(scene => scene.name + ":" + scene.firstSceneId), ["Alpha:r1", "Bravo:r3"]);
+});
+
+test("shared: a scene keeps its name when a co-writer adds a beat to it while its only beat is deleted", async t => {
+  const { peer, agree } = await shared(t);
+  await agree();
+  const added = peer.commands.insertAdjacentBeat("r3", "below", undefined, undefined, "New words");
+  assert.equal(added.kind, "written");
+  assert.equal(liveSession().run(deleteBeatCommand("r3")).kind, "applied");
+  assert.deepEqual((await agree()).sections.map(scene => scene.name + ":" + scene.firstSceneId), ["Alpha:r1", "Bravo:" + added.created, "Charlie:r4"]);
+});
+
+test("shared: a deleted scene's beat put back from history returns to its scene after the header below was removed", async t => {
+  const { native, peer, agree } = await shared(t);
+  await agree();
+  const saved = native.historyOutline().find(entry => entry.beat?.id === "r3").beat;
+  assert.equal(liveSession().run(deleteBeatCommand("r3")).kind, "applied");
+  await agree();
+  assert.equal(peer.commands.removeHeading("SC").kind, "written");
+  await agree();
+  const back = native.commands.putBack(saved);
+  assert.equal(back.kind, "written");
+  assert.deepEqual((await agree()).sections.map(scene => scene.name + ":" + scene.firstSceneId), ["Alpha:r1", "Bravo:" + back.created]);
 });
 
 test("shared: a scene whose last two beats are deleted by two people at once does not come back when the header below goes", async t => {
