@@ -72,6 +72,17 @@ interface Started {
   ended: boolean;
   mergeBase: ValidatedDocument | null;
   documentLifetime: object;
+  readonly nextEpoch: (current: number) => number;
+}
+
+// why: a session put back keeps its number, so a new one counts from the highest any session has been given
+function epochNumbers(): (current: number) => number {
+  let highest = 0;
+  return current => (highest = Math.max(highest, current) + 1);
+}
+
+function countersFrom(old: CommonDocumentSession, nextEpoch: (current: number) => number): SessionCounters {
+  return { epoch: old.epoch(), generation: old.generation(), nextEpoch };
 }
 
 let started: Started | null = null;
@@ -318,7 +329,7 @@ function absorbSolo(kind: Exclude<AbsorbedKind, "adopt">, raw: unknown, overflow
   const attempted = next ? now.ports.openSolo?.(next, capability, true, "session", kind) : undefined;
   if (attempted === "opened") return ownerDocument();
   const old = now.current.session;
-  const legacy = createSession(now.ports, { epoch: old.epoch(), generation: old.generation() }, now.numbering, capability, kind);
+  const legacy = createSession(now.ports, countersFrom(old, now.nextEpoch), now.numbering, capability, kind);
   now.current = { kind: "standalone", engine: "legacy", session: legacy };
   carryListeners(old, legacy);
   old.dispose();
@@ -386,7 +397,8 @@ export function startSessionBridge(ports: SessionBridgePorts): () => void {
   if (started) throw new Error("The document session is already started; stop it first");
   const numbering = createNumberingReader();
   const capability = captureSessionCapabilities(ports.capability);
-  const mine: Started = { ports: ports, numbering, standaloneCapability: capability, capability, current: { kind: "standalone", engine: "legacy", session: createSession(ports, { epoch: 0, generation: 0 }, numbering, capability) }, ended: false, mergeBase: null, documentLifetime: {} };
+  const nextEpoch = epochNumbers();
+  const mine: Started = { ports: ports, numbering, standaloneCapability: capability, capability, current: { kind: "standalone", engine: "legacy", session: createSession(ports, { epoch: 0, generation: 0, nextEpoch }, numbering, capability) }, ended: false, mergeBase: null, documentLifetime: {}, nextEpoch };
   const releases: (() => void)[] = [];
   const release = (): void => {
     if (started === mine) started = null;
@@ -439,7 +451,7 @@ export function adoptReplacement(doc: ValidatedDocument, capability?: Capability
 
 export function adoptLegacyReplacement(doc: ValidatedDocument, nextCapability: CapabilityPort, reload = false): void {
   const now = running(), old = now.current.session;
-  const next = createSession(now.ports, { epoch: old.epoch(), generation: old.generation() }, now.numbering, nextCapability);
+  const next = createSession(now.ports, countersFrom(old, now.nextEpoch), now.numbering, nextCapability);
   now.current = { kind: "standalone", engine: "legacy", session: next };
   now.capability = nextCapability;
   now.standaloneCapability = nextCapability;
@@ -526,7 +538,7 @@ function adoptProjected(kind: Owner["kind"], build: (ports: SharedOwnerPorts) =>
   const hydrating = kind === "standalone" && options?.replacementKind === "document";
   const made = buildProjected(now, kind, build, {
     capability: nextCapability,
-    after: { epoch: old.epoch(), generation: old.generation() },
+    after: countersFrom(old, now.nextEpoch),
     entered, deferred: hydrating, replacementKind: options?.replacementKind
   });
   changeListeners.forEach(function (entry) { made.subscribe(hearing(entry)); });
@@ -558,7 +570,7 @@ export function landStandalone(doc: ValidatedDocument, capability: CapabilityPor
   if (now.current.kind !== "shared") throw new Error("Only a shared session lands a standalone copy");
   const previous = now.current, previousCapability = now.capability, previousStandaloneCapability = now.standaloneCapability, old = previous.session;
   const nextCapability = captureSessionCapabilities(capability);
-  const next = createSession(now.ports, { epoch: old.epoch(), generation: old.generation() }, now.numbering, nextCapability);
+  const next = createSession(now.ports, countersFrom(old, now.nextEpoch), now.numbering, nextCapability);
   const previousLifetime = now.documentLifetime;
   now.current = { kind: "standalone", engine: "legacy", session: next };
   now.capability = nextCapability;

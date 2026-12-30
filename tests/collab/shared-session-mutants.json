@@ -120,7 +120,7 @@
     {
       "label": "entering a shared session restarts the counters",
       "file": "src/bootstrap/wiring/session-owner.ts",
-      "find": "    after: { epoch: old.epoch(), generation: old.generation() },\n",
+      "find": "    after: countersFrom(old, now.nextEpoch),\n",
       "replace": "    after: { epoch: 0, generation: 0 },\n",
       "tests": [
         "tests/application/session/session-bridge-shared.test.ts"
