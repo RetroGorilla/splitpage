@@ -44,7 +44,7 @@
 
     {"file":"src/adapters/formats/docx.ts","lines":1385},
 
-    {"file":"src/adapters/storage/history-backends.ts","function":"createHistoryBackends","lines":395},
+    {"file":"src/adapters/storage/history-backends.ts","function":"createHistoryBackends","lines":343},
 
     {"file":"src/application/editing/undo/history.ts","lines":1008},
     {"file":"src/application/editing/undo/history.ts","function":"createUndoHistory","lines":352},
