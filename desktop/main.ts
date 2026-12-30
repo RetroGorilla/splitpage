@@ -304,6 +304,7 @@ if (startupHandoff) queuedHandoffs.push(startupHandoff);
 let launchRestored = false;
 const queuedOpenPaths: string[] = [];
 const pendingJoins = new WeakMap<DesktopMainTab, SharedScriptIdentity>();
+const takesFile = (tab: DesktopMainTab) => !tab.closeKeepingDraft && tab.source.kind === "blank" && tab.pristine && !(tab.view && handleReplica?.holds(tab.view.webContents));
 const pendingBeats = new WeakMap<DesktopMainTab, SharedBeatTarget>();
 
 if (TEST_MODE) {
@@ -1761,7 +1762,7 @@ function routeOpenPath(absPath: unknown, opts?: OpenPathOptions): OpenPathResult
   if (!w) return null;
   const from = tabs.get(o.fromTabId);
   const asked = from?.windowId === w.id ? from : tabs.get(w.activeTabId);
-  const target = asked && !asked.closeKeepingDraft && asked.source.kind === "blank" && asked.pristine && asked.ready ? asked : null;
+  const target = asked?.ready && takesFile(asked) ? asked : null;
   const saving = savePicks.savingTab(resolved, target?.id);
   if (saving) {
     noticeFileBeingSaved(w, path.basename(resolved), saving.tabId !== null && saving.tabId === o.fromTabId);
@@ -1905,7 +1906,7 @@ function routeLaunchFile(absPath: string, w = firstWindowRecord()) {
   if (resolved === null) return;
 
   const target = w ? tabs.get(w.activeTabId) : null;
-  if (target && !target.closeKeepingDraft && target.source.kind === "blank" && target.pristine && !target.pendingPayload && !draftsHasDraft(target.id)) {
+  if (target && takesFile(target) && !target.pendingPayload && !draftsHasDraft(target.id)) {
     target.source = { kind: "file", absPath: resolved };
     target.launchIntent = { type: "open-file" };
     target.pendingPayload = { kind: "open-file", absPath: resolved };
@@ -2288,8 +2289,7 @@ function routeDesktopHandoff(handoff: SharedScriptIdentity | SharedBeatTarget): 
     noteBeat(createTab(w.id, { source: { kind: "shared", deployment, script }, launchIntent: { type: "open-shared" } }));
   } else {
     const active = tabs.get(w.activeTabId);
-    const tab = active?.source.kind === "blank" && !active.closeKeepingDraft && !active.shared && active.pristine && !active.crashedNotReloaded && !pendingJoins.has(active)
-      ? active : createTab(w.id);
+    const tab = active && takesFile(active) && !active.shared && !active.crashedNotReloaded && !pendingJoins.has(active) ? active : createTab(w.id);
     if (tab) {
       pendingJoins.set(tab, identity);
       if (beat) pendingBeats.set(tab, beat);

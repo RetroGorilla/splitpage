@@ -22,6 +22,7 @@ const MEMBERSHIP_PREFIX = "\0";
 
 type RendererEndListener = {
   (event: "destroyed", listener: () => void): unknown;
+  (event: "did-navigate", listener: (event: Event, url: string) => void): unknown;
   (event: "render-process-gone", listener: (event: Event, details: RenderProcessGoneDetails) => void): unknown;
 };
 interface Renderer {
@@ -107,9 +108,11 @@ function createNativeReplicaIpc(userData: string, readNativeMembership: typeof R
     const disconnect = () => { void release(name, lease); };
     owner.once("destroyed", disconnect);
     owner.once("render-process-gone", disconnect);
+    owner.once("did-navigate", disconnect);
     lease.detach = () => {
       owner.removeListener("destroyed", disconnect);
       owner.removeListener("render-process-gone", disconnect);
+      owner.removeListener("did-navigate", disconnect);
     };
     try {
       await replica;
@@ -258,7 +261,10 @@ function createNativeReplicaIpc(userData: string, readNativeMembership: typeof R
     }
   }
 
-  return Object.assign(handle, { media });
+  // why: a tab building a shared script hears of a file only once it has joined, and the file would then end that session
+  const holds = (owner: Renderer) => [...leases.values()].some(lease => lease?.owner === owner && !lease.close);
+
+  return Object.assign(handle, { media, holds });
 }
 
 export type { createNativeReplicaIpc, LocalMediaAccess };
