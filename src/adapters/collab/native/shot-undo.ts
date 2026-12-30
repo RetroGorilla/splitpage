@@ -1,5 +1,5 @@
 import * as Y from "yjs";
-import { nativeBrollUndoFilter } from "./broll-claims.ts";
+import { nativeBrollClaims, nativeBrollUndoFilter } from "./broll-claims.ts";
 import type { NativeRoots } from "./roots.ts";
 import { nativeTagEntryUndoFilter } from "./tag-entry-undo.ts";
 import { sameNativeValue } from "./values.ts";
@@ -35,8 +35,15 @@ function writtenByAnother(type: Y.AbstractType<unknown>, own: ReadonlySet<number
   return false;
 }
 
+// why: when two people turned one line into a shot, the other's record carries on for the line
+function hasOtherShot(shots: Shots, id: string | null): boolean {
+  const claims = nativeBrollClaims(shots), source = claims.get(id ?? "")?.source;
+  return !!source && [...claims].some(([other, claim]) => other !== id && claim.source === source && claim.state === "named");
+}
+
 export function trackNativeChanges(doc: Y.Doc, shots: Shots, scope: ConstructorParameters<typeof Y.UndoManager>[0], origin: unknown): Y.UndoManager {
   const allowsBrollUndo = nativeBrollUndoFilter(doc), allowsTagUndo = nativeTagEntryUndoFilter(doc);
+  const answers = new Map<Y.Item, boolean>();
   let steps: Y.UndoManager["undoStack"] = [];
   const manager = new Y.UndoManager(scope, {
     trackedOrigins: new Set([origin]), captureTimeout: Infinity,
@@ -44,6 +51,7 @@ export function trackNativeChanges(doc: Y.Doc, shots: Shots, scope: ConstructorP
   });
   doc.on("beforeTransaction", transaction => {
     steps = transaction.origin === manager && manager.undoing ? [...manager.undoStack] : [];
+    if (steps.length) answers.clear();
   });
 
   function keepsShot(item: Y.Item): boolean {
@@ -51,9 +59,11 @@ export function trackNativeChanges(doc: Y.Doc, shots: Shots, scope: ConstructorP
     const step = steps[manager.undoStack.length], shot = step && shotItemOf(shots, item);
     if (!shot || !Y.isDeleted(step.insertions, shot.id) || !(shot.content instanceof Y.ContentType)) return false;
     const record = shot.content.type as Y.AbstractType<unknown>;
-    if (!writtenByAnother(record, new Set([shot.id.client, doc.clientID]))) return false;
-    keptShots.add(record);
-    return true;
+    // why: Yjs asks about each field before the shot itself, and deleting some fields must not change the answer
+    const keeps = answers.get(shot) ?? (writtenByAnother(record, new Set([shot.id.client, doc.clientID])) && !hasOtherShot(shots, shot.parentSub));
+    answers.set(shot, keeps);
+    if (keeps) keptShots.add(record);
+    return keeps;
   }
   return manager;
 }

@@ -4,6 +4,7 @@ import type { TestContext } from "node:test";
 import * as Y from "yjs";
 import { dom } from "../../../../src/test/_dom.mjs";
 import { documentToFormat4 } from "../../../../src/adapters/collab/format4/convert.ts";
+import { nativeBrollShotId } from "../../../../src/adapters/collab/native/broll-claims.ts";
 import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
 import { cells } from "./helpers.ts";
 import { anchor, open, receive, seed, written } from "./restore-harness.ts";
@@ -63,6 +64,7 @@ const only = (session: Session) => {
   return shot;
 };
 const words = (session: Session) => (session.readRow("A")?.visual ?? []).map(run => run.atom === "broll" ? "[" + run.text + "]" : run.text).join("").trim();
+const label = (session: Session) => session.readRow("A")?.visual.flatMap(run => run.atom === "broll" ? [run.id] : [])[0];
 const set = (session: Session, fields: Record<string, unknown>, ownerName?: string) =>
   written(session.commands.changeRegistry({ kind: "set", collection: "shots", ids: [only(session).id], fields, ...(ownerName && { ownerName }) }));
 
@@ -74,6 +76,13 @@ const DETAILS: readonly Detail[] = [
     shot => shot.props?.map(prop => prop?.name), ["Lamp"]],
   ["reshoot and a location", s => { set(s, { reshoot: true, location: "Pier" }); }, shot => [shot.reshoot, shot.location], [true, "Pier"]]
 ];
+
+test("a line's next shot id sorts before the kept ones of that line, whatever other ids share its source", () => {
+  const claim = { source: "7-c", state: "named" } as const;
+  assert.equal(nativeBrollShotId("7-c", "k-0", new Map([["bs-1", claim]])), "bs-visual-7-c-k-0");
+  const next = nativeBrollShotId("7-c", "k-0", new Map([["bs-1", claim], ["bs-visual-7-c-a-0", claim], ["bs-visual-7-c--a-0", claim]]));
+  assert.ok(next < "bs-visual-7-c--a-0" && next.endsWith("-k-0"), next);
+});
 
 for (const [storage, state] of Object.entries(STORAGE)) {
   for (const [what, change, read, wanted] of DETAILS) {
@@ -187,21 +196,44 @@ for (const [storage, state] of Object.entries(STORAGE)) {
     }
   });
 
-  test(`${storage}: two people close the same line offline, a third adds a note, and the first closer undoes: the note stays`, t => {
-    for (const [annId, benId] of IDS) {
-      const { ann, ben } = people(t, state(), annId, benId);
+  test(`${storage}: two people close the same line offline and one adds details: undoing either close leaves them on the shot the label names`, t => {
+    for (const [annId, benId] of IDS) for (const undoer of ["ann", "ben"] as const) {
+      const both = people(t, state(), annId, benId), { ann, ben } = both;
       type(ben);
       meet(ann, ben);
       written(ben.commands.closeBroll("A"));
-      const cy = open(ben.encodeState(), 5001);
-      t.after(cy.close);
       written(ann.commands.closeBroll("A"));
-      set(cy, { notes: "Dawn" });
-      meet(cy, ben);
       meet(ann, ben);
-      written(ben.commands.undo());
+      set(both[undoer === "ann" ? "ben" : "ann"], { notes: "Dawn" });
       meet(ann, ben);
-      assert.equal(only(ben).notes, "Dawn");
+      written(both[undoer].commands.undo());
+      meet(ann, ben);
+      assert.deepEqual([label(ben), only(ben).notes], [only(ben).id, "Dawn"]);
+    }
+  });
+
+  test(`${storage}: closing an undone line again, more than once, links the label to the shown shot with the details`, t => {
+    for (const [annId, benId] of IDS) {
+      const { ann, ben } = people(t, state(), annId, benId);
+      addLine(ben);
+      meet(ann, ben);
+      set(ann, { notes: "Dawn" });
+      meet(ann, ben);
+      let last = ben;
+      for (const closer of [ben, ann, ben]) {
+        written(last.commands.undo());
+        meet(ann, ben);
+        assert.deepEqual([label(ben), only(ben).notes], [undefined, "Dawn"]);
+        written(closer.commands.closeBroll("A"));
+        closer.stopCapturing();
+        meet(ann, ben);
+        assert.deepEqual([label(ben), only(ben).notes], [only(ben).id, "Dawn"]);
+        last = closer;
+      }
+      written(ann.commands.typeText(anchor(ann, " drone".length + 1, undefined, "A", "visual"), "s", {}));
+      set(ann, { status: "shot" });
+      meet(ann, ben);
+      assert.deepEqual([label(ben), only(ben).status, only(ben).notes], [only(ben).id, "shot", "Dawn"]);
     }
   });
 
