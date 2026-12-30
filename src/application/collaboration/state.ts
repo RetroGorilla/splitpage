@@ -80,7 +80,8 @@ export interface CollaborationState extends CollaborationReads {
 }
 
 export const VIEWER_READ_ONLY = "You have read-only access to this shared script.";
-export const ACCESS_CHANGED_REOPEN = "Your access changed. Reopen this script to use it.";
+export const OLDER_FORMAT_COPY = "This shared script uses an older format and is now read-only. Your copy on this device is kept. Export a copy to keep writing in an ordinary script.";
+export const ACCESS_CHANGED_REOPEN ="Your access changed. Reopen this script to use it.";
 
 export const PERMANENT_COLLABORATION_REFUSALS: readonly CollaborationPermanentRefusal[] = Object.freeze([
   "access-removed",

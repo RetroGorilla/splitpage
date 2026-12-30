@@ -16,11 +16,10 @@ import { documentToFormat4 } from "../../../../src/adapters/collab/format4/conve
 import { convertJoinHead } from "../../../../src/adapters/collab/native/convert-joins.ts";
 import { parseSplitpageFile } from "../../../../src/adapters/formats/splitpage-file.ts";
 import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
-import { fileDelivery } from "../../../../src/bootstrap/wiring/ports/files.ts";
 import { anchor, open, seed, written } from "./restore-harness.ts";
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
 import { StateFirstProvider } from "../../../../src/adapters/collab/native/state-first-provider.ts";
-import { localWriteErrorMessage, MERGE_TOO_LARGE_MESSAGE } from "../../../../src/application/collaboration/state.ts";
+import { localWriteErrorMessage, MERGE_TOO_LARGE_MESSAGE, OLDER_FORMAT_COPY } from "../../../../src/application/collaboration/state.ts";
 import { sharedSaveStatus } from "../../../../src/application/save/status.ts";
 import { openSettings } from "../../../../src/application/settings-actions.ts";
 import { addGalleryPicture, removeGallerySlot } from "../../../../src/core/document/gallery.ts";
@@ -35,7 +34,8 @@ import { autoSavePolicy } from "../../../../src/bootstrap/wiring/save-owners.ts"
 import { currentDocument, sharedSession } from "../../../../src/bootstrap/wiring/session-owner.ts";
 import { leaveRunningSharedSession } from "../../../../src/bootstrap/wiring/shared-session.ts";
 import { writerControls } from "../../../../src/bootstrap/wiring/writer.ts";
-import { capture, REPLICAS, seedSession, typeAt } from "./local-store-fixture.ts";
+import { createBrowserNativeLocalStore } from "../../../../src/adapters/collab/native/browser-local-store.ts";
+import { capture, REPLICAS, seedSession, STORE_OPTIONS, typeAt } from "./local-store-fixture.ts";
 import { cells, png } from "./helpers.ts";
 import { sharedHook as hook } from "./shared-hook.ts";
 import { eventResult } from "./indexeddb-fixture.ts";
@@ -84,7 +84,7 @@ after(async () => {
 
 test("relay join renders Saved to server on all surfaces, withholds it during picture upload, and hides file-only controls", { timeout: 20_000 }, async t => {
   const kit = serverHarness(t);
-  kit.seed();
+  kit.seedFormat4();
   const run = kit.launch();
   const port = await run.port();
   const token = kit.invitation().token;
@@ -154,7 +154,7 @@ test("relay join renders Saved to server on all surfaces, withholds it during pi
 for (const cause of ["old relay", "quarantined script", "pending barrier", "storage-unavailable"] as const) {
   test(`the app uses device-only wording with ${cause}`, { timeout: 20_000 }, async t => {
     const kit = serverHarness(t);
-    const state = kit.seed();
+    const state = kit.seedFormat4();
     kit.provision(NAME);
     using db = openWriter(kit.directory);
     if (cause === "quarantined script") {
@@ -218,12 +218,12 @@ for (const cause of ["old relay", "quarantined script", "pending barrier", "stor
 
 test("a real picture quota refusal withholds the server label before and after reconnect", { timeout: 20_000 }, async t => {
   const kit = serverHarness(t);
-  const state = kit.seed();
+  const state = kit.seedFormat4();
   kit.provision(NAME);
   {
     using db = openWriter(kit.directory);
     db.prepare("INSERT INTO script_pictures VALUES (?, ?, ?, ?)")
-      .run(NAME, "0".repeat(64), 200 * 1024 * 1024, "image/png");
+      .run(NAME, "0".repeat(64), 1024 * 1024 * 1024, "image/png");
   }
   const port = await kit.launch().port();
   const bridge = new RelayBridge(`ws://127.0.0.1:${port}`, new RelaySignals(t.signal), ORIGIN);
@@ -539,7 +539,7 @@ test("opening another script says the words are still being saved only until a w
 
 test("access removed stops syncing, shows banner inside Writer, keeps copy exportable, and Leave lands standalone", { timeout: 20_000 }, async t => {
   const kit = serverHarness(t);
-  kit.seed();
+  kit.seedFormat4();
   const run = kit.launch();
   const port = await run.port();
   const token = kit.invitation().token;
@@ -596,7 +596,7 @@ test("access removed stops syncing, shows banner inside Writer, keeps copy expor
 
 test("a removed member can export the local edit that the relay refused", { timeout: 20_000 }, async t => {
   const kit = serverHarness(t);
-  kit.seed();
+  kit.seedFormat4();
   const run = kit.launch();
   const owner = kit.invitation().token;
   const port = await run.port();
@@ -618,7 +618,8 @@ test("a removed member can export the local edit that the relay refused", { time
     invitation: { token }
   }), { ok: true });
   t.after(async () => { if (sharedSession()) await hook().leave(); });
-  await waitUntil(() => collaborationState().snapshot().relay.serverSaved && witness.text() === "word", t.signal);
+  await waitUntil(() => collaborationState().snapshot().relay.serverSaved && witness.relay.status().firstSyncDone, t.signal);
+  assert.equal(witness.text(), "word");
   run.send({ holdSyncType: messageYjsUpdate });
   await kit.until(() => run.messages.includes("traffic-armed") || undefined);
   const previousTitle = witness.session.document().title;
@@ -642,7 +643,7 @@ test("a removed member can export the local edit that the relay refused", { time
 
 test("merge over 15 MB limit via relay onStateless never shows offline or saved, clears picture counts, and opens banner", { timeout: 20_000 }, async t => {
   const kit = serverHarness(t);
-  kit.seed();
+  kit.seedFormat4();
   const run = kit.launch();
   const port = await run.port();
   const token = kit.invitation().token;
@@ -712,7 +713,7 @@ test("merge over 15 MB limit via relay onStateless never shows offline or saved,
 
 test("picture persist failure shows Could not save on this device, opens banner, and clears on Try again", { timeout: 20_000 }, async t => {
   const kit = serverHarness(t);
-  kit.seed();
+  kit.seedFormat4();
   const run = kit.launch();
   const port = await run.port();
   const token = kit.invitation().token;
@@ -929,7 +930,7 @@ test("session-replaced rebinds picture session so subsequent pictures keep uploa
   assert.deepEqual(collaborationState().snapshot().pictures, { checking: 0, uploading: 0, downloading: 0 });
 });
 
-for (const path of ["covered", "unsent", "invitation", "older-seed", "missing-picture"]) test(`retained device meets an upgraded relay via ${path}`, { timeout: 25_000 }, async t => {
+for (const path of ["covered", "unsent", "invitation", "older-seed", "missing-picture"]) test(`an older device copy stays whole and read-only beside an upgraded relay via ${path}`, { timeout: 25_000 }, async t => {
   const kit = serverHarness(t), deployment = "return-joined-" + path;
   const localOnly = path !== "covered";
   const source = open(seed({ rows: [{ id: "A", audioText: "ab" }, { id: "B", audioText: "cd" }] }));
@@ -956,54 +957,36 @@ for (const path of ["covered", "unsent", "invitation", "older-seed", "missing-pi
     db.prepare("INSERT INTO documents(name,state) VALUES (?,?)").run(NAME, converted.state);
   }
   const run = kit.launch(), relayUrl = "ws://127.0.0.1:" + await run.port(), token = kit.invitation().token;
-  const files: string[] = [];
-  let notice = "";
-  t.mock.method(fileDelivery, "deliver", async (name: string, data: unknown, options: { savedMsg: string }) => {
-    notice = options.savedMsg;
-    assert.equal(name, "Recovered script.splitpage");
-    assert.equal(typeof data, "string");
-    files.push(String(data));
-    return true;
-  });
+  const words = localOnly ? "Xab / cd" : "ab / cd";
   t.after(async () => { if (sharedSession()) await hook().leave(); });
-  const opened = capture();
-  assert.deepEqual(await hook().enterRetained({
-    deployment, script: NAME, invitation: { token, state }, connect: opened.connect
-  }), { ok: true });
-  assert.equal((await opened.replica().flush()).kind, "stored");
-  const original = opened.replica().session.encodeState();
-  assert.deepEqual(leaveRunningSharedSession(false), { ok: true });
-  assert.deepEqual(await hook().enterRetained({
-    deployment, script: NAME, relayUrl, ...(path === "invitation" && { invitation: { token } }),
-    ...(path === "older-seed" && { invitation: { token, state: seedBeforeUpgrade } })
-  }), { ok: true });
-  if (localOnly) {
-    await waitUntil(() => el("collab-size-text").textContent?.includes("separate recovery copy") === true, t.signal);
-    assert.equal(files.length, 1);
-    const file = files[0];
-    assert.ok(file);
-    const recovered = migrateRows(parseSplitpageFile(file));
-    assert.equal(recovered.rows[0]?.audioText, "Xab / cd");
-    assert.deepEqual(recovered.rows[0]?.imageRef, expectedPicture);
-    if (path === "missing-picture") assert.match(notice, /missing picture/i);
-    else assert.ok(file.includes(Buffer.from(png).toString("base64")));
-    assert.match(notice, /check your downloads/i);
-    assert.deepEqual(uploads, []);
-    assert.notEqual(recovered.docId, currentDocument()?.docId);
-    assert.equal(collaborationState().snapshot().relay.serverSaved, false);
-    assert.equal(currentDocument()?.rows[0]?.audioText, "Xab / cd");
-    assert.deepEqual(leaveRunningSharedSession(false), { ok: true });
-    const next = capture();
-    assert.deepEqual(await hook().enterRetained({ deployment, script: NAME, connect: next.connect }), { ok: true });
-    assert.deepEqual(next.replica().session.encodeState(), original);
-  } else {
-    await waitUntil(() => collaborationState().snapshot().relay.serverSaved, t.signal);
-    assert.equal(files.length, 0);
-    assert.equal(currentDocument()?.rows[0]?.audioText, "ab / cd");
-    assert.deepEqual(leaveRunningSharedSession(false), { ok: true });
-    const next = capture();
-    assert.deepEqual(await hook().enterRetained({ deployment, script: NAME, connect: next.connect }), { ok: true });
-    assert.equal(next.replica().session.ydoc.getMap("meta").get("format"), 3);
-    assert.equal(currentDocument()?.rows[0]?.audioText, "ab / cd");
+  const copy = await createBrowserNativeLocalStore().open(deployment + "/" + NAME, STORE_OPTIONS);
+  assert.equal(copy.kind, "opened");
+  assert.equal(copy.seed(state), true);
+  await copy.membership?.join(token);
+  assert.equal((await copy.flush()).kind, "stored");
+  const original = copy.session.encodeState();
+  copy.session.close();
+  await copy.closed;
+  if (path === "invitation" || path === "older-seed") {
+    assert.deepEqual(await hook().enterRetained({ deployment, script: NAME, relayUrl,
+      invitation: { token, ...(path === "older-seed" && { state: seedBeforeUpgrade }) } }), { ok: false, reason: "older-format" });
+    assert.equal(sharedSession(), false);
   }
+  assert.deepEqual(await hook().enterRetained({ deployment, script: NAME, relayUrl }), { ok: true });
+  assert.equal(el("collab-access-text").textContent, OLDER_FORMAT_COPY);
+  assert.equal(el("collab-access-banner").hidden, false);
+  assert.equal(currentDocument()?.rows[0]?.audioText, words);
+  assert.equal(collaborationState().snapshot().relay.connected, false);
+  assert.equal(collaborationState().snapshot().relay.serverSaved, false);
+  const exported = await localFileMenuControls().buildFileData("splitpage", "Older copy");
+  const file = String(exported.data), saved = migrateRows(parseSplitpageFile(file));
+  assert.equal(saved.rows[0]?.audioText, words);
+  if (localOnly) assert.deepEqual(saved.rows[0]?.imageRef, expectedPicture);
+  if (path === "missing-picture") assert.match(exported.warnings.join(" "), /picture/i);
+  else if (localOnly) assert.ok(file.includes(Buffer.from(png).toString("base64")));
+  assert.deepEqual(uploads, []);
+  assert.deepEqual(leaveRunningSharedSession(false), { ok: true });
+  const next = capture();
+  assert.deepEqual(await hook().enterRetained({ deployment, script: NAME, connect: next.connect }), { ok: true });
+  assert.deepEqual(next.replica().session.encodeState(), original);
 });

@@ -18,7 +18,7 @@ import { pictureArrivals, pictures } from "../../src/bootstrap/wiring/ports/pict
 import { image } from "../../src/test/golden-helpers.mjs";
 import { installRealHistoryWorker } from "../adapters/collab/native/history-worker-harness.ts";
 import { anchor, open, seed, written } from "../adapters/collab/native/restore-harness.ts";
-import { seedSession } from "../adapters/collab/native/local-store-fixture.ts";
+import { seedOlderSession } from "../adapters/collab/native/local-store-fixture.ts";
 import { fakeNotices } from "../features/fakes.ts";
 
 function flush() {
@@ -34,7 +34,7 @@ function responseBytes(bytes: Uint8Array) {
 }
 
 function openReply(title: string): HistoryWorkerReply {
-  const session = seedSession({ A: title });
+  const session = seedOlderSession({ A: title });
   const existing = session.document().title;
   const range = session.commands.anchorText({ beat: "", cell: "title" }, 0, existing.length);
   assert.equal(range.kind, "anchored");
@@ -404,7 +404,7 @@ test("the worker prepares a Format 4 restore without changing its generation", a
 
 test("snapshot-to-legacy boundary compares cleanly across a need-base worker retry", async t => {
   installRealHistoryWorker(t);
-  const session = seedSession({ A: "legacy line" });
+  const session = seedOlderSession({ A: "legacy line" });
   const legacyBytes = session.encodeState();
   const range = session.commands.anchorText({ beat: "A", cell: "narration" }, 11);
   assert.equal(range.kind, "anchored");
@@ -451,7 +451,7 @@ for (const alreadyJoined of [false, true]) test(`comparison follows a surviving 
     else send();
   });
 
-  const session = seedSession({ A: "alpha", B: "seed" });
+  const session = seedOlderSession({ A: "alpha", B: "seed" });
   t.after(() => session.close());
   session.ydoc.gc = false;
   const href = "https://example.com/same";

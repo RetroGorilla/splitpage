@@ -28,8 +28,7 @@ import { enterCreatedSharedScript } from "../../../../src/bootstrap/wiring/share
 import type { SharedSwitchOutcome } from "../../../../src/bootstrap/wiring/shared-session.ts";
 import { enterSharedDocument } from "../../../../src/core/migrate.ts";
 import { bootApp, closeApp } from "../../../../src/test/_app-boot.mjs";
-import { seedRelaySession } from "./relay-harness.ts";
-import { appendText, contentHash, ORIGIN, serverHarness, storedText } from "./server-harness.ts";
+import { appendText, contentHash, ORIGIN, seedFormat4Session, serverHarness, storedText } from "./server-harness.ts";
 import type { CreatedScript } from "../../../../collab-server/access.ts";
 import { DB_NAME } from "../../../../collab-server/storage.ts";
 import { desktopTestCipher, replicasAt } from "./desktop-local-store-fixture.ts";
@@ -273,7 +272,7 @@ async function fixture(t: TestContext, enter?: ShareAttemptPorts["enter"]) {
     pending: { creationId: string; contentHash: string; replica?: string }[]; abandon: Record<string, string[]>;
   };
   const replicaStore = () => replicasAt(directory, undefined, keystore).window().store;
-  const source = seedRelaySession();
+  const source = seedFormat4Session();
   t.after(() => source.close());
   let epoch = 1, generation = 0, held = false;
   let entered = 0, refuseEntry = false;
@@ -466,7 +465,7 @@ for (const touched of [false, true]) test("lost reply then edit shares revised b
   const first = f.creates[0];
   assert.ok(first);
   if (touched) {
-    const visitor = f.relay.copy(f.port, undefined, first.scriptId, first.guest);
+    const visitor = f.relay.copy(f.port, { kind: "state", state: f.source.encodeState() }, first.scriptId, first.guest);
     await f.relay.until(() => visitor.relay.status().firstSyncDone ? true : undefined);
     visitor.close();
   }
@@ -569,7 +568,7 @@ test("a restart during an upload abandons the id recorded before sending the req
 });
 
 test("a snapshot over one relay transfer is refused before hashing or uploading", async t => {
-  const source = seedRelaySession();
+  const source = seedFormat4Session();
   t.after(source.close);
   const operations = createOperations({
     session: { epoch: () => 1, generation: () => 1 },

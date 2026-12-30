@@ -6,7 +6,6 @@ import { after, before, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { DB_NAME, MAX_DEVICE_CREDENTIALS_PER_SCRIPT } from "../../../../collab-server/storage.ts";
 import { createBrowserNativeLocalStore } from "../../../../src/adapters/collab/native/browser-local-store.ts";
-import { applyNativePeerUpdate } from "../../../../src/adapters/collab/native/peer-update.ts";
 import { collaborationSnapshot } from "../../../../src/bootstrap/wiring/collaboration-owner.ts";
 import { sharedSession } from "../../../../src/bootstrap/wiring/session-owner.ts";
 import { sharedHook } from "./shared-hook.ts";
@@ -30,7 +29,7 @@ for (const reopen of [false, true]) {
     { timeout: 30_000 }, async t => {
       const kit = serverHarness(t, 29_000);
       const run = kit.launch();
-      const state = kit.seed();
+      const state = kit.seedFormat4();
       const { scriptId, guest, owner } = await run.createScriptWithCredentials(randomUUID(), state);
       assert.ok(guest && owner);
       const scope = `scripts/${scriptId}/sharing-people`;
@@ -123,7 +122,7 @@ for (const reopen of [false, true]) {
         assert.equal(collaborationSnapshot().refusal, null);
         assert.equal(controls().role, "guest");
         assert.equal(app.read().app?.title, unsent);
-        const ownerCopy = kit.copy(await run.port(), undefined, scriptId, owner.token);
+        const ownerCopy = kit.copy(await run.port(), { kind: "state", state }, scriptId, owner.token);
         await kit.until(() => ownerCopy.session.document().title === unsent || undefined);
         assert.deepEqual(await app.leave(), { ok: true });
       } finally {
@@ -141,7 +140,7 @@ for (const reopen of [false, true]) {
 test("an approved request token is used after a failed credential write once the request expires", { timeout: 20_000 }, async t => {
   const kit = serverHarness(t, 19_000);
   const run = kit.launch();
-  const state = kit.seed();
+  const state = kit.seedFormat4();
   const { scriptId, guest, owner } = await run.createScriptWithCredentials(randomUUID(), state);
   assert.ok(guest && owner);
   const scope = `scripts/${scriptId}/sharing-people`;
@@ -210,7 +209,7 @@ for (const [scenario, title] of [
   test(title, { timeout: 25_000 }, async t => {
     const relay = serverHarness(t);
     const run = relay.launch();
-    const state = relay.seed();
+    const state = relay.seedFormat4();
     const password = "Guest link password";
     const recoveryPassword = scenario === "changed" ? "Changed guest link password" : password;
     const { scriptId, guest, owner } = await run.createScriptWithCredentials(randomUUID(), state, undefined, password);
@@ -230,7 +229,7 @@ for (const [scenario, title] of [
     assert.equal(copy.kind, "opened");
     assert.ok(copy.membership);
     try {
-      assert.equal(applyNativePeerUpdate(copy.session, state), true);
+      assert.equal(copy.seed(state), true);
       assert.equal((await copy.flush()).kind, "stored");
       await copy.membership.join({ role: "guest", token, guestLinkToken });
     } finally {

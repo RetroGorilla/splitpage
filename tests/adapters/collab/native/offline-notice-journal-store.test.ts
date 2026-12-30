@@ -14,7 +14,7 @@ import { applyNativePeerUpdate } from "../../../../src/adapters/collab/native/pe
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
 import { desktopFixture, desktopTestCipher, replicasAt } from "./desktop-local-store-fixture.ts";
 import { eventResult, failNextIdbWrite, idbDone, idbResult } from "./indexeddb-fixture.ts";
-import { DB_NAME, REPLICAS, STORE_OPTIONS, fixture, seedReplica, seedSession, stored, typeAt } from "./local-store-fixture.ts";
+import { DB_NAME, REPLICAS, STORE_OPTIONS, fixture, seedReplica, seedOlderSession, stored, typeAt } from "./local-store-fixture.ts";
 
 globalThis.IDBKeyRange = IDBKeyRange;
 
@@ -118,7 +118,7 @@ test("pending edits journal codec writes versioned bytes and rejects unsupported
 });
 
 test("a journal entry edited again after a peer update decodes to what the session wrote", t => {
-  const source = seedSession({ A: "abc", B: "def" });
+  const source = seedOlderSession({ A: "abc", B: "def" });
   const session = openNativeSession({ kind: "state", state: source.encodeState() }, JOURNAL_OPTIONS);
   source.close();
   t.after(() => session.close());
@@ -138,7 +138,7 @@ for (const oldVersion of [1, 2] as const) {
   test(`browser store upgrades pre-journal v${oldVersion} database without losing replica data`, async () => {
     const factory = new IDBFactory();
     const name = `deployment/pre-journal-v${oldVersion}`;
-    const source = seedSession({ A: "existing narration", B: "second beat" });
+    const source = seedOlderSession({ A: "existing narration", B: "second beat" });
     const bytes = source.encodeState();
     source.close();
 
@@ -192,7 +192,7 @@ for (const oldVersion of [1, 2] as const) {
 test("desktop store reads pre-journal v1 records without data loss and persists later journal updates", async t => {
   const { first, restart } = await desktopFixture(t);
   const name = "deployment/pre-journal-desktop";
-  const source = seedSession({ A: "existing desktop", B: "second beat" });
+  const source = seedOlderSession({ A: "existing desktop", B: "second beat" });
   const initialBytes = source.encodeState();
   source.close();
 

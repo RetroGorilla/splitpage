@@ -4,7 +4,7 @@ import { IDBObjectStore } from "fake-indexeddb";
 import { openNativeRelay } from "../../../../src/adapters/collab/native/relay.ts";
 import type { NativeRelayEvent } from "../../../../src/adapters/collab/native/relay.ts";
 import { eventResult, failNextIdbWrite, holdComplete, idbResult } from "./indexeddb-fixture.ts";
-import { DB_NAME, fixture, seedReplica, seedSession, STORE_OPTIONS, stored, typeAt } from "./local-store-fixture.ts";
+import { DB_NAME, fixture, seedReplica, seedOlderSession, STORE_OPTIONS, stored, typeAt } from "./local-store-fixture.ts";
 import { openRelayFixture } from "./relay-harness.ts";
 
 function holdCheckpoint(t: TestContext): Promise<() => boolean> {
@@ -66,7 +66,7 @@ test("the relay replacement keeps the writer lease and writes to the same journa
     assert.equal(relay.session(), original);
     assert.equal(relay.status().connected, false);
     assert.ok(events.slice(handoverStart).some(event => event.kind === "status" && !event.status.connected));
-    const unrelated = seedSession({ A: "different" });
+    const unrelated = seedOlderSession({ A: "different" });
     try { await assert.rejects(replica.reopen(unrelated), /no handover/); }
     finally { unrelated.close(); }
     assert.equal(replica.reopen(original), replica.reopen(original));
