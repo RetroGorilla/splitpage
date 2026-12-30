@@ -49,7 +49,8 @@ test("one throwing disposer does not stop the rest: every other mount is release
     "#rows dragstart/B": 1,
     "#rows dragend/B": 1,
     "document mouseup/B": 1,
-    "window dragover/B": 1
+    "window dragover/B": 1,
+    "document keydown/C": 1
   }, "only the listeners of the disposer that threw survive");
 
   const wiring = await rewireApp();
@@ -93,6 +94,7 @@ test("two throwing disposers are both reported, each cuts only its own feature s
     "#rows dragend/B": 1,
     "document mouseup/B": 1,
     "window dragover/B": 1,
+    "document keydown/C": 1,
     "#doc-title input/B": 1,
     "#writer-title input/B": 1,
     "#doc-title keydown/B": 1,
