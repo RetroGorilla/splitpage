@@ -1458,7 +1458,9 @@ the tracked origin (section 2).
   left to undo, the press ends there with the notice for a used-up step, as it does for a kept shot.
   - Exception (Owner, 2026-11-09): the same value set by two people at the same time is one change that either of them
     can undo; the other's later Undo changes nothing and is used up. "At the same time" means that both replaced the same
-    stored value. An equal value set after seeing the other's, or a different one, belongs to its writer and stays.
+    stored value. An equal value set after seeing the other's, or a different one, belongs to its writer and stays. A
+    step that also wrote something nobody else has, such as putting back a beat, is not an identical change: each of the
+    two beats needs the shots and items it brought back.
   - How: `ignoreRemoteMapChanges` lets Yjs bring back every value a step replaced. Before a press, `others-values.ts`
     reads the values written after each one and takes it out of the step's `deletions` when someone else's change shows.
     A cleared key does not name who cleared it, so the module remembers, in memory, which values one's own presses

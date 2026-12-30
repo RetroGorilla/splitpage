@@ -29,15 +29,27 @@ export function keepOthersValues(doc: Y.Doc, manager: Y.UndoManager): (transacti
     return last;
   }
 
-  // why: identical changes made at the same time are one change that either person can undo (Owner, 2026-11-09)
-  function sameChangeByAnother(replaced: Y.Item, value: Y.Item, step: Step): boolean {
-    const replacedTheSame = !!value.origin && Y.compareIDs(value.origin, replaced.lastId);
-    return manager.undoing && replacedTheSame && value.content instanceof Y.ContentAny
-      && sameNativeValue(value.content.getContent()[0], lastValueOfStep(replaced, step));
+  // why: two people who put back the same beat each make a beat of their own, and both need the records it uses
+  function wroteWhereNobodyElseHas(transaction: Y.Transaction, { insertions }: Step): boolean {
+    let found = false;
+    Y.iterateDeletedStructs(transaction, insertions, item => {
+      if (found || !(item instanceof Y.Item) || item.parentSub === null) return;
+      let value = (item.parent as Y.AbstractType<unknown>)._map.get(item.parentSub) ?? null;
+      while (value && ownIds.has(value.id.client)) value = value.left;
+      found = !value;
+    });
+    return found;
   }
 
-  function othersChangeShows(replaced: Y.Item, step: Step): boolean {
-    const ofStep = (value: Y.Item) => Y.isDeleted(step.insertions, value.id) || sameChangeByAnother(replaced, value, step);
+  // why: identical changes made at the same time are one change that either person can undo (Owner, 2026-11-09)
+  function sameChangeByAnother(transaction: Y.Transaction, replaced: Y.Item, value: Y.Item, step: Step): boolean {
+    const replacedTheSame = !!value.origin && Y.compareIDs(value.origin, replaced.lastId);
+    return manager.undoing && replacedTheSame && value.content instanceof Y.ContentAny
+      && sameNativeValue(value.content.getContent()[0], lastValueOfStep(replaced, step)) && !wroteWhereNobodyElseHas(transaction, step);
+  }
+
+  function othersChangeShows(transaction: Y.Transaction, replaced: Y.Item, step: Step): boolean {
+    const ofStep = (value: Y.Item) => Y.isDeleted(step.insertions, value.id) || sameChangeByAnother(transaction, replaced, value, step);
     for (let next = replaced.right; next; next = next.right) {
       const written = next, countsAsStep = ofStep(written);
       if (!countsAsStep && !ownIds.has(written.id.client)) return true;
@@ -62,7 +74,7 @@ export function keepOthersValues(doc: Y.Doc, manager: Y.UndoManager): (transacti
     Y.iterateDeletedStructs(transaction, step.deletions, item => {
       const { id: { client, clock }, length: len } = item;
       const singleValue = item instanceof Y.Item && item.parentSub !== null && !Y.isDeleted(step.insertions, item.id);
-      if (singleValue && othersChangeShows(item, step)) {
+      if (singleValue && othersChangeShows(transaction, item, step)) {
         left = true;
         return;
       }

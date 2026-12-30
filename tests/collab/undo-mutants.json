@@ -48,7 +48,7 @@
     {
       "label": "Undo brings back an older value over one someone else wrote",
       "file": "src/adapters/collab/native/others-values.ts",
-      "find": "if (singleValue && othersChangeShows(item, step)) {",
+      "find": "if (singleValue && othersChangeShows(transaction, item, step)) {",
       "replace": "if (singleValue && !doc) {",
       "tests": [
         "tests/adapters/collab/native/own-undo-histories.test.ts"
@@ -97,6 +97,15 @@
       "replace": "const replacedTheSame = !!value.origin;",
       "tests": [
         "tests/adapters/collab/native/identical-changes-undo.test.ts"
+      ]
+    },
+    {
+      "label": "undoing one of two put-backs at the same time empties the records of the other",
+      "file": "src/adapters/collab/native/others-values.ts",
+      "find": " && !wroteWhereNobodyElseHas(transaction, step);",
+      "replace": ";",
+      "tests": [
+        "tests/adapters/collab/format4/put-back-records.test.ts"
       ]
     }
   ]
