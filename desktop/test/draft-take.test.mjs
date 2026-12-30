@@ -36,6 +36,7 @@ function harness(t, canAttachFile) {
     return made;
   };
   const handlers = new Map();
+  const detached = [];
   const makeStore = () => createDraftStore({ dir: path.join(dir, "drafts"), fs, fsp, path, crypto });
   let store = {
     take: async () => ({ header: { origin: { kind: "file", filePath: file } }, stateJson: "{}" }),
@@ -50,19 +51,40 @@ function harness(t, canAttachFile) {
     flushPendingPayload() {}, deliverPendingJoin() {}, deliverMenuCommand() {}, restoreNotice: { isFor: () => false, deliver() {} },
     routeOpenPath: () => null, routeSharedRecent: () => null, nativeReplicaForDevice: async () => null,
     draftStore: () => store,
-    draftFiniteNumber: () => null, draftBodyTooLarge: () => false, buildDraftHeader: () => ({}),
+    detachSharedTab: owner => { detached.push(owner.id); },
+    draftFiniteNumber: value => Number.isFinite(value) ? value : null, draftBodyTooLarge: () => false, buildDraftHeader: () => ({}),
     pendingDraftFlushes: new Map()
   });
   const register = (name, handler) => handlers.set(name, handler);
   registerDocumentIpc({ ipcHandle: register, ipcOn: register });
   const send = (owner, name, ...args) => handlers.get(`splitpage:${name}`)({ tab: owner }, ...args);
   return {
-    reg, file, tab, makeStore,
+    reg, file, tab, makeStore, detached,
     useStore: next => { store = next; },
+    write: owner => send(owner, "draft-write", { seq: 1, stateJson: "{}", baseJson: "null" }),
     take: owner => send(owner, "draft-take"),
     report: (owner, fileId = null) => send(owner, "set-document-state", { dirty: true, fileId }),
     done: (owner, outcome) => send(owner, "draft-restore-done", { outcome })
   };
+}
+
+for (const [name, sharedAttached, answer, detached] of [
+  ["a stored draft ends the tab's hold on the shared script it left", true, { ok: true, seq: 1, bytes: 2 }, [T1]],
+  ["a refused draft leaves the tab on its shared script", true, { ok: false, code: "ENOSPC" }, []],
+  ["a stored draft of an ordinary script detaches nothing", false, { ok: true, seq: 1, bytes: 2 }, []]
+]) {
+  test(name, async t => {
+    const h = harness(t);
+    const owner = Object.assign(h.tab(T1, sharedAttached ? { kind: "shared", deployment: "crash", script: "left" } : { kind: "blank" }), { sharedAttached });
+    const stored = Promise.withResolvers();
+    h.useStore({ write: () => stored.promise });
+    const writing = h.write(owner);
+    await nextTurn();
+    assert.deepEqual(h.detached, [], "nothing changes before the store answers");
+    stored.resolve(answer);
+    assert.deepEqual(await writing, answer);
+    assert.deepEqual(h.detached, detached);
+  });
 }
 
 test("draft take keeps the draft without reattaching a shared copy", async t => {

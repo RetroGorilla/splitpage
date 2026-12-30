@@ -54,7 +54,7 @@ export function mountLeaveDialog(ports: LeaveDialogPorts) {
       status.textContent = "Leaving shared script…";
       const outcome = await ports.leave();
       if (outcome === true) dialog.dispose();
-      else status.textContent = outcome === "cancelled" ? "" : "Could not remove the shared copy. Try again.";
+      else status.textContent = outcome === "cancelled" ? "" : "Could not leave the shared script. Try again.";
     } catch {
       status.textContent = "Could not complete the request. Try again.";
     } finally {
