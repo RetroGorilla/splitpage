@@ -1,14 +1,16 @@
 import assert from "node:assert/strict";
 import { after } from "node:test";
 import { bootApp, closeApp, until } from "./_app-boot.mjs";
-import { openSoloDocument, testOnBothEditors } from "./_m4-solo.mjs";
+import { openSoloDocument, replaceNarration, testOnBothEditors } from "./_m4-solo.mjs";
 import { createHeldFetch, createHeldFileHandle, createHeldImageDecode, pngDataUrl } from "./_m4-matrix.mjs";
 import { holdSaveToNewFile, SAVES } from "./_save-lands.mjs";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { setHome, currentHome } from "../bootstrap/wiring/location-owner.ts";
-import { requestSave, fileConflicts } from "../bootstrap/wiring/save-owners.ts";
+import { requestSave, fileConflicts, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
+import { historyOwner } from "../bootstrap/wiring/history.ts";
+import { restoreMergeSnapshot } from "../bootstrap/wiring/session-merge.ts";
 import { rowSlots } from "../core/document/gallery.ts";
 
 await bootApp(undefined, { onboarded: true });
@@ -23,7 +25,7 @@ after(() => {
   closeApp();
 });
 
-const { documentTransitions } = await import("../bootstrap/wiring/transition-owners.ts");
+const { documentTransitions, keepSnapshot } = await import("../bootstrap/wiring/transition-owners.ts");
 const { showFlowStep } = await import("../bootstrap/wiring/flow.ts");
 const { openAnnotator, closeAnnotator } = await import("../features/gallery/annotate.ts");
 const { openGalleryOverlay, closeGalleryOverlay } = await import("../features/gallery/overlay.ts");
@@ -282,6 +284,75 @@ waits("a picture for a comment", async (t, { prepare, kept, told }) => {
   decode.releaseDecode();
   await settle();
   assert.equal(!!find("#comment-body-editable img"), kept, told());
+});
+
+const BACKUP = "Before restoring an earlier version";
+const backupsOf = async (docId) => {
+  const { entries } = await historyOwner().listDocHistory(docId);
+  const stored = await Promise.all(entries.filter((entry) => entry.label === BACKUP).map((entry) => historyOwner().getHistorySnapshot({ docId, id: entry.id })));
+  return stored.map((snapshot) => JSON.parse(snapshot.stateJson).rows[0].audioText);
+};
+
+for (const step of ["read", "backed up"]) {
+  waits("a version being restored, while it is " + step + ",", async (t, { prepare, kept, told }) => {
+    const docId = currentDocument().docId;
+    const earlier = keepSnapshot("Earlier", { ...structuredClone(currentDocument()), title: "Earlier" });
+    assert.equal((await earlier.done).stored, true);
+    replaceNarration("Newer.");
+    const meanwhile = await prepare();
+    const arrived = Promise.withResolvers(), gate = Promise.withResolvers();
+    t.after(gate.resolve);
+    const hold = async (answer) => { const value = await answer; arrived.resolve(); await gate.promise; return value; };
+    const owner = historyOwner();
+    const { getHistorySnapshot, captureSnapshot } = owner;
+    if (step === "read") t.mock.method(owner, "getHistorySnapshot", (query) => hold(getHistorySnapshot(query)), { times: 1 });
+    else t.mock.method(owner, "captureSnapshot", (...args) => {
+      const ticket = captureSnapshot(...args);
+      return args[0] === BACKUP ? { ...ticket, done: hold(ticket.done) } : ticket;
+    });
+    // why: with no copy of the old history, only a backup under the script's new id can bring the words back
+    t.mock.method(owner, "copyHistory", async () => ({ ok: false, copied: 0, code: "io" }));
+    const restoring = restoreMergeSnapshot(earlier.id, { local: true });
+    await arrived.promise;
+    await meanwhile();
+    if (kept) replaceNarration("Typed meanwhile.", 1);
+    const saved = { docId: currentDocument().docId, home: currentHome().handle };
+    gate.resolve();
+    assert.equal(await restoring, kept ? "restored" : "changed", told());
+    assert.equal(currentDocument().title, kept ? "Earlier" : "Another");
+    assert.deepEqual({ docId: currentDocument().docId, home: currentHome().handle }, saved, "the script keeps the id and the file it has now");
+    if (!kept) return;
+    assert.equal(currentDocument().rows[0].audioText, "One.");
+    assert.equal(unsavedChanges(), true, "the restored version is not in the file yet");
+    assert.equal((await backupsOf(saved.docId)).at(0), "Newer.");
+    const { entries } = await owner.listDocHistory(saved.docId);
+    const latest = await owner.getHistorySnapshot({ docId: saved.docId, id: entries.find((entry) => entry.label === BACKUP).id });
+    assert.equal(JSON.parse(latest.stateJson).rows[1].audioText, "Typed meanwhile.");
+    if (docId !== saved.docId) assert.equal(JSON.parse(latest.stateJson).docId, saved.docId);
+  });
+}
+
+testOnBothEditors("a restore whose backup went under the id before a Save As stores it under the new one too", async (t) => {
+  openSoloDocument(migrateRows(fixture()));
+  const before = currentDocument().docId;
+  const earlier = keepSnapshot("Earlier", { ...structuredClone(currentDocument()), title: "Earlier" });
+  await earlier.done;
+  replaceNarration("Newer.");
+  const land = await holdSaveToNewFile(t, "saveAs");
+  const owner = historyOwner();
+  const { captureSnapshot } = owner;
+  t.mock.method(owner, "copyHistory", async () => ({ ok: false, copied: 0, code: "io" }));
+  let landed = false;
+  t.mock.method(owner, "captureSnapshot", (...args) => {
+    const ticket = captureSnapshot(...args);
+    if (args[0] !== BACKUP || landed) return ticket;
+    landed = true;
+    return { ...ticket, done: ticket.done.then(async (result) => { await land(); return result; }) };
+  });
+  assert.equal(await restoreMergeSnapshot(earlier.id, { local: true }), "restored");
+  assert.notEqual(currentDocument().docId, before, "setup: Save As gave the script a new id");
+  assert.equal(currentDocument().title, "Earlier");
+  assert.deepEqual(await backupsOf(currentDocument().docId), ["Newer."]);
 });
 
 // why: the conflict window is for an imported file, so a save has to be on its way already when the window opens
