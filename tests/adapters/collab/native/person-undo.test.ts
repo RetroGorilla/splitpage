@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import type { TestContext } from "node:test";
 import { dom } from "../../../../src/test/_dom.mjs";
+import { prng } from "../../../../src/test/_paste-gen.mjs";
 import { documentToFormat4 } from "../../../../src/adapters/collab/format4/convert.ts";
 import type { NativeRegistryChange } from "../../../../src/adapters/collab/native/registry-commands.ts";
 import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
@@ -22,6 +23,7 @@ const STORAGE: Record<string, () => Uint8Array> = {
   "older storage": () => seed(FIELDS)
 };
 const IDS = [[2001, 3001], [3001, 2001]] as const;
+const RUNS = 40;
 
 function people(t: TestContext, state: Uint8Array, annId = 2001, benId = 3001) {
   const ann = open(state, annId), ben = open(state, benId);
@@ -175,7 +177,7 @@ for (const [storage, state] of Object.entries(STORAGE)) {
   });
 
   test(`${storage}: an owner a co-writer cleared and brought back with Undo is still the new owner's own work`, t => {
-    for (const [annId, benId] of IDS) for (const annFirst of [true, false]) for (const [collection, id, name, before] of [["tags", "t_rope", "Rope", "Jo"], ["shots", "bs1", "pier", ""]] as const) {
+    for (const [annId, benId] of IDS) for (const annFirst of [true, false]) for (const [collection, id, name] of [["tags", "t_rope", "Rope"], ["shots", "bs1", "pier"]] as const) {
       const { ann, ben } = people(t, state(), annId, benId);
       written(ann.commands.typeText(anchor(ann, 5), "s", {}));
       ann.stopCapturing();
@@ -187,7 +189,7 @@ for (const [storage, state] of Object.entries(STORAGE)) {
       assert.equal(owners(ann)[name], "Cy");
       ann.commands.undo();
       meet(ann, ben, annFirst);
-      assert.deepEqual([names(ann), owners(ann)[name], ann.document().rows[0]?.audioText], [["Jo"], "", "alphas"], before);
+      assert.deepEqual([names(ann), owners(ann)[name], ann.document().rows[0]?.audioText], [["Jo"], "", "alphas"]);
       written(ann.commands.redo());
       meet(ann, ben, annFirst);
       assert.deepEqual([names(ann), owners(ann)[name]], [["Jo", "Cy"], "Cy"]);
@@ -226,6 +228,40 @@ for (const [storage, state] of Object.entries(STORAGE)) {
     change(ann, { kind: "create", collection: "tags", fields: { cat: "prop", name: "Net", owner: cy } });
     for (let press = 0; press < 4; press++) ann.commands.undo();
     assert.deepEqual([names(ann), owners(ann)], [["Jo"], { Rope: "Jo", Lamp: "", Mast: "Jo", Net: "", pier: "" }]);
+  });
+
+  test(`${storage}: in random turns, also changing the other's owner and undoing that, a new owner goes unless a co-writer gave them work`, t => {
+    for (let run = 1; run <= RUNS; run++) {
+      const rand = prng(run), pick = (count: number) => Math.floor(rand() * count), trail: string[] = [];
+      const [annId, benId] = IDS[run % 2] ?? IDS[0];
+      const { ann, ben } = people(t, state(), annId, benId);
+      const cy = newOwner(ann), sync = () => { if (pick(3)) meet(ann, ben, !!pick(2)); };
+      const rope = (session: Session) => session.document().productionTags.find(tag => tag?.id === "t_rope")?.owner;
+      meet(ann, ben);
+      for (let turn = 0; turn < 8; turn++) {
+        const owner = ["", "p1", cy][pick(3)] ?? "", action = pick(4);
+        trail.push(action + ":" + owner);
+        if (action === 0) {
+          if ((ben.document().productionTags.find(tag => tag?.id === "t_lamp")?.owner ?? "") !== owner) own(ben, "tags", "t_lamp", owner);
+        } else if (action === 3) {
+          change(ann, { kind: "create", collection: "tags", fields: { cat: "prop", name: "Net " + turn, owner } });
+        } else {
+          const who = action === 1 ? ben : ann;
+          if (rope(who) === "p1") continue;
+          own(who, "tags", "t_rope", "p1");
+          if (who === ben) sync();
+          who.commands.undo();
+        }
+        sync();
+      }
+      meet(ann, ben);
+      const used = owners(ann).Lamp === "Cy";
+      for (let press = 0; press < 12; press++) ann.commands.undo();
+      meet(ann, ben);
+      assert.deepEqual([names(ann), owners(ann).Lamp === "Cy"], [used ? ["Jo", "Cy"] : ["Jo"], used], run + ": " + trail.join(", "));
+      ann.close();
+      ben.close();
+    }
   });
 
   test(`${storage}: an owner still on its way when the new owner is undone reads as nobody until Redo, and the copies agree`, t => {
