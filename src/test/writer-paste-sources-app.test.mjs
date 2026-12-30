@@ -17,6 +17,9 @@ const page = body => `<html>\r\n<body>\r\n<!--StartFragment-->${body}<!--EndFrag
 const word = body => `<html xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta name=Generator content="Microsoft Word 15"></head><body>${body}</body></html>`;
 const reviewed = `<p class=MsoNormal>Do <b>go</b><a style='mso-comment-reference:AS_1' href="#_msocom_1">[AS1]</a></p>` +
   `<div style='mso-element:comment-list'><p class=MsoCommentText>Ask Ann first</p></div>`;
+const labelled = `<p class=MsoNormal>Do <b>go</b><span class=MsoCommentReference><a class=msocomanchor href="#_msocom_1">[AS1]</a></span></p>` +
+  `<div style='mso-element:comment-list'><div style='mso-element:comment'><p class=MsoCommentText><span class=MsoCommentReference>` +
+  `<a class=msocomoff href="#_msoanchor_1">[AS1]</a></span>Ask Ann first</p></div></div>`;
 
 const kept = {
   "a link whose plain text is its address": [TIDES, copied("Tide tables"), link("Tide tables")],
@@ -49,7 +52,11 @@ const kept = {
   "words with blank plain text": ["  ", "before <b>and</b> after", "before <strong>and</strong> after"],
   "words beside a picture the plain text names": ["Desk image.png", '<b>Desk</b> <img src="https://example.com/image.png" alt="image.png">', "<strong>Desk</strong>"],
   "words with a Word review note in the plain text": ["Do go[AS1]\nAsk Ann first", word(reviewed), "Do <strong>go</strong>"],
-  "words with a Word review note only in the HTML": ["Do go", word(reviewed), "Do <strong>go</strong>"]
+  "words with a Word review note only in the HTML": ["Do go", word(reviewed), "Do <strong>go</strong>"],
+  "words with a Word review note labelled in both": ["Do go[AS1]\n\n[AS1]Ask Ann first", word(labelled), "Do <strong>go</strong>"],
+  "words with a Word review note labelled only in the HTML": ["Do go[AS1]\n\nAsk Ann first", word(labelled), "Do <strong>go</strong>"],
+  "words with a Word review note labelled only in the plain text": ["Do go[AS1]\n\n[AS1] Ask Ann first", word(reviewed.replace("Ask", "[AS1]Ask")), "Do <strong>go</strong>"],
+  "words with a Word review note and no mark in the plain text": ["Do go\n\nAsk Ann first", word(labelled), "Do <strong>go</strong>"]
 };
 
 const lost = {
@@ -61,7 +68,9 @@ const lost = {
   "the place of a link in a sentence": [`Go ${TIDES} now`, `Go <b>now</b> ${copied("Tides")}`, `Go ${link(TIDES)} now`],
   "the address of a link with no words": [`Read ${TIDES}`, `<b>Read</b> ${copied("")}`, `Read ${link(TIDES)}`],
   "the address of a blank link": [`Read ${TIDES}`, `<b>Read</b>${copied(" ")}`, `Read ${link(TIDES)}`],
-  "a word beside a Word review note": ["Do not go[AS1]", word(reviewed), "Do not go[AS1]"]
+  "a word beside a Word review note": ["Do not go[AS1]", word(reviewed), "Do not go[AS1]"],
+  "a word beside a labelled Word review note": ["Do not go[AS1]\n\nAsk Ann first", word(labelled), "Do not go[AS1]", "Ask Ann first"],
+  "a word in a Word review note": ["Do go[AS1]\n\nDo not ask Ann first", word(labelled), "Do go[AS1]", "Do not ask Ann first"]
 };
 
 // why: Write may paste these as Markdown or as formatting, but it must never lose a word of them

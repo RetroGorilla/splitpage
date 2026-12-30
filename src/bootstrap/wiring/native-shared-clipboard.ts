@@ -22,7 +22,7 @@ import { inheritOpenedTags } from "../../features/common/clipboard-tags.ts";
 import type { NativeWriterEdit } from "../../adapters/collab/native/writer-edit.ts";
 import type { NativeEditorRecords } from "./native-shared-records.ts";
 import { inertBody, scriptCellOf } from "../richtext.ts";
-import { losesPlainWords } from "../../features/clipboard/plain-words.ts";
+import { losesPlainWords, withoutNoteMarks } from "../../features/clipboard/plain-words.ts";
 import { pastedParagraphs } from "./pasted-paragraphs.ts";
 
 export const PICTURE_NOT_ADDED_AFTER_SWITCH = "The picture finished loading after the script changed, so it was not added.";
@@ -218,7 +218,9 @@ export function readSharedCellPaste(html: string, plain: string, cell: Element |
   });
   // why: words that only the plain text holds must reach the script, even without their formatting
   const compared = () => unnumberedCell(html, plain, { extractMedia: false, cleanLinks: false }, pasted.linked);
-  if (options.writer && pasted.text === null && losesPlainWords(() => inertBody(html), plain, compared())) {
+  const losesNoted = (body: Element) => losesPlainWords(() => body, withoutNoteMarks(body, plain), compared());
+  if (options.writer && pasted.text === null && losesPlainWords(() => inertBody(html), plain, compared())
+    && (!html.includes("#_msocom_") || losesNoted(inertBody(html)))) {
     pasted = readCellPaste("", plain, null, target, { extractMedia: false, cleanLinks: false });
   }
   const videos = pasted.attach.flatMap(item => item.kind === "video" ? [item.href] : []);

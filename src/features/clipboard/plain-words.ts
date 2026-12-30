@@ -88,6 +88,14 @@ function wordsOf(body: Element): string {
   return body.textContent;
 }
 
+// why: Word can join a review note's mark to a word in the HTML and leave it out of the plain text
+export function withoutNoteMarks(body: Element, plain: string): string {
+  const marks = Array.from(body.querySelectorAll('a[href^="#_msocom_"], a[href^="#_msoanchor_"]'));
+  const names = new Set(marks.map(mark => mark.textContent.trim()).filter(name => /^\[\S+\]$/.test(name)));
+  marks.forEach(mark => mark.replaceWith(" "));
+  return [...names].reduce((text, name) => text.replaceAll(name, " "), plain);
+}
+
 function sameAddress(address: string): string {
   try { return new URL(address).href.replace(/\/$/, ""); } catch { return address; }
 }
