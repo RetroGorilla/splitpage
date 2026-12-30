@@ -342,21 +342,25 @@ test("opening an associated file takes a fresh slot when recovery releases the p
   assert.deepEqual(world.main.fileCopies.forPath(world.existing), record);
 }, true);
 
-for (const [state, takes] of [["is joining a shared script", false], ["has let the shared script go", true]]) for (const via of ["a second launch", "Open"]) {
+for (const [state, takes] of [["is joining a shared script", false], ["has let the shared script go", true], ["reloads while it joins", true]]) for (const via of ["a second launch", "a launch that is still restoring", "Open", "its own Open"]) {
   test(`a file opened through ${via} ${takes ? "takes the blank tab" : "gets its own tab"} when the blank tab ${state}`, async world => {
     const window = world.window(), blank = world.tab(window, "T1"), contents = blank.view.webContents;
     contents.removeListener = () => {};
-    world.main.finishLaunchRestore();
-    blank.ready = true;
+    if (via !== "a launch that is still restoring") world.main.finishLaunchRestore();
     const opened = await world.send(blank, "native-replica", ["open", "relay/script"]);
     assert.equal(opened.kind, "opened");
-    if (takes) assert.equal((await world.send(blank, "native-replica", ["close", "relay/script", opened.lease])).kind, "stored");
-    if (via === "Open") await world.main.routeOpenPath(world.existing, { fromWindowId: window.id });
-    else world.app.emit("second-instance", {}, ["electron", "app", world.existing], world.userData);
+    if (state.startsWith("reloads")) contents.emit("did-navigate");
+    else if (takes) assert.equal((await world.send(blank, "native-replica", ["close", "relay/script", opened.lease])).kind, "stored");
+    blank.ready = true;
+    if (via.endsWith("Open")) {
+      const answer = await world.main.routeOpenPath(world.existing, { fromWindowId: window.id, ...(via === "its own Open" && { fromTabId: blank.id }) });
+      assert.equal(answer.where, takes ? "this-tab" : "new-tab");
+    } else world.app.emit("second-instance", {}, ["electron", "app", world.existing], world.userData);
+    if (via === "a launch that is still restoring") world.main.finishLaunchRestore();
     await wait(50);
     const [first, second] = window.tabIds.map(id => world.main.tabs.get(id));
     assert.deepEqual([first.source, second?.source], takes ? [{ kind: "file", absPath: world.existing }, undefined] : [{ kind: "blank" }, { kind: "file", absPath: world.existing }]);
-    assert.equal(world.sent.some(sent => sent.contents === contents && sent.channel === "splitpage:open-file-started"), takes);
+    assert.equal(world.sent.some(sent => sent.contents === contents && sent.channel === "splitpage:open-file-started"), takes && via !== "its own Open");
   }, true);
 }
 
