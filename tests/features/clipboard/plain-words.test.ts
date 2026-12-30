@@ -85,7 +85,21 @@ for (const [name, html, plain, lost] of [
   ["a ticked box before a code span", ITEMS, "* [x] Buy `milk`\nGo on", false],
   ["a plus bullet", ITEMS, "+ Buy milk\nGo on", false],
   ["a fence with a range and a path", CODE, fence("```ts {1,3} src/app.ts"), false],
-  ["a fence with a quoted title", CODE, fence('~~~ py title="my app.py"').replace("\n```", "\n~~~"), false],
+  ["a fence with a quoted title", CODE, fence('~~~py title="app.py"').replace("\n```", "\n~~~"), false],
+  ["words in a fence's title", CODE, fence('```js title="Do not run this"'), true],
+  ["words in a fence's braces", CODE, fence("```js {do not run}"), true],
+  ["dotted words on a fence line", CODE, fence("``` Stop.Now Wait.There"), true],
+  ["a second marker behind a bullet", ITEMS, "- J. Buy milk\nGo on", true],
+  ["a second marker behind a plus", ITEMS, "+ 5. Buy milk\nGo on", true],
+  ["a second marker behind a box", ITEMS, "- [x] J. Buy milk\nGo on", true],
+  ["a plus before the start of a longer item", "<p>2 is four</p> <ul><li>2 is four too</li></ul>", "+ 2 is four\n- 2 is four too", true],
+  ["a plus after its item is taken", ITEMS + " <p>Buy milk</p>", "- Buy milk\n+ Buy milk\nGo on", true],
+  ["an underline under other words", "<h1>Shop</h1> <p>x y</p>", "Shop\n\nx\n==\ny", true],
+  ["a description its picture's lacks", SIGN, "![Do not enter](https://example.com/sign.png)\nGo on", true],
+  ["a title beside a picture", SIGN, '![Boat](https://example.com/sign.png "Never leave")\nGo on', true],
+  ["a picture with no address", '<img alt="Boat"> <p>Go on</p>', "![Never leave]()\nGo on", true],
+  ["a description the text holds", '<img src="https://example.com/sign.png"> <p>Do not enter</p>', "![Do not enter](https://example.com/sign.png)", false],
+  ["a line only a picture's description repeats", SIGN, "![Boat](https://example.com/sign.png)\nBoat\nGo on", true],
   ["a heading's underline", "<h1>Go on</h1>", "Go on\n=====", false],
   ["a picture by its address", SIGN, "![image.png](https://example.com/sign.png)\nGo on", false],
   ["a picture by its description", SIGN, '![Boat](attachment:12 "Boat")\nGo on', false],
@@ -123,7 +137,10 @@ for (const [name, held, plain, expected] of [
   ["a letter no line of the HTML starts", "Go.", "I. Go.", true],
   ["the letter o", "Go.", "o Go.", true],
   ["a numbered line the HTML numbers differently", "1. Go.", "5. Go.", false],
-  ["a numbered line the HTML bullets", "• Go.", "a) Go.", false]
+  ["a numbered line the HTML bullets", "• Go.", "a) Go.", false],
+  ["a letter behind a bullet", "• Smith enters", "- J. Smith enters", true],
+  ["a number behind a bullet", "• Stop there", "- 5. Stop there", true],
+  ["an outline number", "1. Two", "1.1. Two", true]
 ] as const) {
   test("a line's marker: " + name, () => { assert.equal(lacksWords(held, plain), expected); });
 }

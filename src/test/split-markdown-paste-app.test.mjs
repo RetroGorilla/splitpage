@@ -37,7 +37,12 @@ const lost = {
   "a leading plus": ["+ two more", "<p><b>two more</b></p>"],
   "a leading dash sentence": ["- never stop\nGo", "<p><b>Go</b></p>"],
   "a leading number": ["5. Let him go.", "<b>Let him go.</b>"],
-  "a leading letter": ["A. Let him go.", "<b>Let him go.</b>"]
+  "a leading letter": ["A. Let him go.", "<b>Let him go.</b>"],
+  "an initial behind a bullet": ["- J. Smith enters\n- He sits", "<ul><li><b>Smith</b> enters</li><li>He sits</li></ul>"],
+  "a number behind a bullet": ["- 5. Stop there\n- He sits", "<ul><li><b>Stop</b> there</li><li>He sits</li></ul>"],
+  "a picture's description": [`Go on\n![Do not enter](${PICTURE})\nStop`, `<p>Go <b>on</b></p><img src="${PICTURE}" alt="Do enter"><p>Stop</p>`],
+  "a picture's title": [`Go on\n![Boat](${PICTURE} "Never leave")\nStop`, `<p>Go <b>on</b></p><img src="${PICTURE}" alt="Boat"><p>Stop</p>`],
+  "a plus in a sum": ["2\n+ 2 is four\n- 2 is four too", "<p><b>2</b></p><p>2 is four</p><ul><li>2 is four too</li></ul>"]
 };
 
 const rows = () => [
@@ -68,7 +73,7 @@ for (const mode of ["legacy", "native", "shared"]) {
     for (const [name, [plain, html]] of Object.entries(lost)) {
       test(`${mode} ${field}: ${name} that the HTML lacks is kept`, async t => {
         const text = await pasteIntoSplit(t, field, plain, html);
-        assert.equal(text.replaceAll("<br>", "\n"), plain);
+        assert.equal(text.replace(/<a [^>]*>|<\/a>/g, "").replaceAll("<br>", "\n"), plain);
       });
     }
   }
@@ -79,6 +84,8 @@ for (const mode of ["native", "shared"]) {
     ["a one-word sentence", "No. Go.", "<b>Go.</b>", "Start: No. Go."],
     ["a leading number", "5. Go.", "<b>Go.</b>", "Start: 5. Go."],
     ["a leading letter", "I. Go.", "<b>Go.</b>", "Start: I. Go."],
+    ["an initial behind a bullet", "- J. Go.", "<ul><li><b>Go.</b></li></ul>", "Start: - J. Go."],
+    ["an outline number", "1. One\n1.1. Two", "<ol><li><b>One</b><ol><li>Two</li></ol></li></ol>", "Start: 1. One"],
     ["no list's numbers", "1. One\n2. Two", "<ol><li><b>One</b></li><li>Two</li></ol>", null]
   ]) {
     test(`${mode} Writer: a paste keeps ${name}`, async t => {
