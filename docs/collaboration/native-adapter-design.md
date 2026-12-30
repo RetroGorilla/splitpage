@@ -1147,7 +1147,9 @@ rolling back the directory could discard work. Preserve both states for reconcil
 
 #### Returning writers and old versions
 
-The app no longer connects a format 1, 2 or 3 copy, so the upgrade of a returning writer below is history.
+The app no longer connects a format 1, 2 or 3 copy or restores a version into one, and the code that did is
+removed. The upgrade of a returning writer and the restore across conversion below are history. The relay still
+names the upgrade to an older app.
 
 The converter saves the original snapshot in `meta.galleryBaseline` alongside the upgraded head.
 Conversion removes the old gallery keys, so comparing a returning copy only with the new head can

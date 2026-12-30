@@ -50,10 +50,11 @@ function atCut<T>(source: Y.Doc, marker: Y.Snapshot, read: (doc: Y.Doc, roots: N
   } finally { cut.destroy(); }
 }
 
-export function upgradeNativeJoins(doc: Y.Doc, baseline = Y.encodeSnapshotV2(Y.snapshot(doc)), generation: string = crypto.randomUUID()) {
+function upgradeNativeJoins(doc: Y.Doc) {
+  const baseline = Y.encodeSnapshotV2(Y.snapshot(doc)), generation = crypto.randomUUID();
   const roots = declareNativeRoots(doc), format = roots.meta.get("format");
   if ((format !== 1 && format !== 2) || roots.meta.has("joinBaseline") || roots.meta.has("joinSourceFormat") ||
-      roots.meta.has("joinGeneration") || !joinGeneration(generation)) {
+      roots.meta.has("joinGeneration")) {
     throw new Error("Expected a previous script format");
   }
   const before = project(roots);
@@ -159,16 +160,6 @@ export function convertJoinHead(bytes: Uint8Array, markers: Iterable<Uint8Array>
 
 export function sameBytes(left: Uint8Array, right: Uint8Array) {
   return left.length === right.length && left.every((byte, index) => byte === right[index]);
-}
-
-export function validateJoinedSeed(state: Uint8Array) {
-  const doc = new Y.Doc({ gc: false });
-  try {
-    const roots = load(doc, state);
-    if (roots.meta.get("format") !== NATIVE_JOIN_FORMAT || !joinGeneration(roots.meta.get("joinGeneration")) ||
-        !(roots.meta.get("joinBaseline") instanceof Uint8Array)) throw new Error("Expected a converted script");
-    project(roots);
-  } finally { doc.destroy(); }
 }
 
 export function returningJoinCopy(converted: Uint8Array, device: Uint8Array) {

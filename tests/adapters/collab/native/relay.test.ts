@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { HocuspocusProvider } from "@hocuspocus/provider";
 import { messageYjsSyncStep1, messageYjsSyncStep2, messageYjsUpdate } from "y-protocols/sync";
-import { openNativeRelay } from "../../../../src/adapters/collab/native/relay.ts";
+import { openFormat4Relay } from "../../../../src/adapters/collab/format4/relay.ts";
 import { openRelayFixture, relayFrameType, seedRelaySession } from "./relay-harness.ts";
 import { RELAY_FRAME_WINDOW_MS, RELAY_HEARTBEAT_MS } from "../../../../shared/collaboration-transfer.ts";
 import { FIRST_LOAD_INTERRUPTED_MESSAGE } from "../../../../src/application/collaboration/state.ts";
@@ -23,10 +23,10 @@ test("a closing or closed session is refused before constructing a provider", as
   };
   session.close();
   assert.equal(session.ydoc.isDestroyed, false);
-  assert.throws(() => openNativeRelay(session, options), /closing or closed/);
+  assert.throws(() => openFormat4Relay(session, options), /closing or closed/);
   await Promise.resolve();
   assert.equal(session.ydoc.isDestroyed, true);
-  assert.throws(() => openNativeRelay(session, options), /closing or closed/);
+  assert.throws(() => openFormat4Relay(session, options), /closing or closed/);
   assert.equal(attach.mock.callCount(), 0);
 });
 

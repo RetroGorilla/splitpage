@@ -84,7 +84,7 @@ after(async () => {
 
 test("relay join renders Saved to server on all surfaces, withholds it during picture upload, and hides file-only controls", { timeout: 20_000 }, async t => {
   const kit = serverHarness(t);
-  kit.seedFormat4();
+  kit.seed();
   const run = kit.launch();
   const port = await run.port();
   const token = kit.invitation().token;
@@ -154,7 +154,7 @@ test("relay join renders Saved to server on all surfaces, withholds it during pi
 for (const cause of ["old relay", "quarantined script", "pending barrier", "storage-unavailable"] as const) {
   test(`the app uses device-only wording with ${cause}`, { timeout: 20_000 }, async t => {
     const kit = serverHarness(t);
-    const state = kit.seedFormat4();
+    const state = kit.seed();
     kit.provision(NAME);
     using db = openWriter(kit.directory);
     if (cause === "quarantined script") {
@@ -218,7 +218,7 @@ for (const cause of ["old relay", "quarantined script", "pending barrier", "stor
 
 test("a real picture quota refusal withholds the server label before and after reconnect", { timeout: 20_000 }, async t => {
   const kit = serverHarness(t);
-  const state = kit.seedFormat4();
+  const state = kit.seed();
   kit.provision(NAME);
   {
     using db = openWriter(kit.directory);
@@ -539,7 +539,7 @@ test("opening another script says the words are still being saved only until a w
 
 test("access removed stops syncing, shows banner inside Writer, keeps copy exportable, and Leave lands standalone", { timeout: 20_000 }, async t => {
   const kit = serverHarness(t);
-  kit.seedFormat4();
+  kit.seed();
   const run = kit.launch();
   const port = await run.port();
   const token = kit.invitation().token;
@@ -596,7 +596,7 @@ test("access removed stops syncing, shows banner inside Writer, keeps copy expor
 
 test("a removed member can export the local edit that the relay refused", { timeout: 20_000 }, async t => {
   const kit = serverHarness(t);
-  kit.seedFormat4();
+  kit.seed();
   const run = kit.launch();
   const owner = kit.invitation().token;
   const port = await run.port();
@@ -643,7 +643,7 @@ test("a removed member can export the local edit that the relay refused", { time
 
 test("merge over 15 MB limit via relay onStateless never shows offline or saved, clears picture counts, and opens banner", { timeout: 20_000 }, async t => {
   const kit = serverHarness(t);
-  kit.seedFormat4();
+  kit.seed();
   const run = kit.launch();
   const port = await run.port();
   const token = kit.invitation().token;
@@ -713,7 +713,7 @@ test("merge over 15 MB limit via relay onStateless never shows offline or saved,
 
 test("picture persist failure shows Could not save on this device, opens banner, and clears on Try again", { timeout: 20_000 }, async t => {
   const kit = serverHarness(t);
-  kit.seedFormat4();
+  kit.seed();
   const run = kit.launch();
   const port = await run.port();
   const token = kit.invitation().token;

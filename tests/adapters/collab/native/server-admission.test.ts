@@ -1,4 +1,3 @@
-import { COLLABORATION_SCHEMA } from "../../../../shared/collaboration-schema.ts";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { randomBytes } from "node:crypto";
@@ -19,6 +18,7 @@ import { readInvitationSnapshot } from "../../../../src/adapters/collab/native/i
 import { RELAY_MAX_PAYLOAD_BYTES } from "../../../../shared/collaboration-transfer.ts";
 import { NAME, ORIGIN, serverHarness, storedState } from "./server-harness.ts";
 import type { RelayRun } from "./server-harness.ts";
+import { RELAY_QUERY } from "./shared-seed.ts";
 
 const MAIN = new URL("../../../../collab-server/main.ts", import.meta.url);
 
@@ -33,7 +33,7 @@ function provider(t: TestContext, url: string, token: string, doc = new Doc(), p
   const events = new EventTarget();
   let closeReason: string | undefined;
   const client = new HocuspocusProvider({
-    url: url + "?wire=1&schema=" + COLLABORATION_SCHEMA, name: NAME, token, document: doc, ...(presence ? {} : { awareness: null }),
+    url: `${url}?${RELAY_QUERY}`, name: NAME, token, document: doc, ...(presence ? {} : { awareness: null }),
     onAuthenticated() { events.dispatchEvent(new Event("change")); },
     onSynced() { events.dispatchEvent(new Event("change")); },
     onUnsyncedChanges() { events.dispatchEvent(new Event("change")); },
@@ -464,7 +464,7 @@ test("synthetic beforeHandleMessage throw resets the connection, preserves multi
     const port = await run.port();
     const url = `ws://127.0.0.1:${port}`;
 
-    const sharedSocket = new HocuspocusProviderWebsocket({ url: `${url}?wire=1&schema=${COLLABORATION_SCHEMA}` });
+    const sharedSocket = new HocuspocusProviderWebsocket({ url: `${url}?${RELAY_QUERY}` });
     const events = new EventTarget();
     let senderCloseReason: string | undefined;
     let siblingClosed = false;
@@ -581,7 +581,7 @@ for (const mode of ["update", "returning-sync"] as const) {
       }
 
       const sender: HocuspocusProvider = new HocuspocusProvider({
-        url: `${url}?wire=1&schema=${COLLABORATION_SCHEMA}`, name: NAME, token: failing.token, document: senderDoc, awareness: null,
+        url: `${url}?${RELAY_QUERY}`, name: NAME, token: failing.token, document: senderDoc, awareness: null,
         onSynced() { events.dispatchEvent(new Event("change")); },
         onClose({ event }) {
           senderCloseReason = event.reason;

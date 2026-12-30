@@ -2,9 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { isDeepStrictEqual } from "node:util";
 import * as Y from "yjs";
-import { buildNativeRestoreUpdate } from "../../../../src/adapters/collab/native/restore.ts";
 import { toPlainText } from "../../../../src/core/text/projections.ts";
-import { anchor, open, receive, seed, view, written } from "./restore-harness.ts";
+import { anchor, historyMarker, open, receive, relaySeed, restoreUpdate, view, written } from "./restore-harness.ts";
 import type { RestoreTestSession } from "./restore-harness.ts";
 
 const writerId = 1201;
@@ -46,7 +45,7 @@ function move(session: RestoreTestSession, id: string, before: string) {
 }
 
 function trialVersion(): { old: Uint8Array; shots: readonly string[] } {
-  const base = open(seed({
+  const base = open(relaySeed({
     rows: [
       { id: "A", audioText: "abcdefghijklmnop", visualText: "visual" },
       { id: "B", audioText: "qrstuvwxyz", visualText: "camera" },
@@ -212,7 +211,7 @@ function runTrial(old: Uint8Array, commands: TrialCommands, sawHead: boolean, la
       const edit = Y.encodeStateAsUpdate(guest.ydoc, guestBefore);
       if (!removed) commands.editGuest(oracle, false);
       const intended = view(oracle);
-      const restore = buildNativeRestoreUpdate(live.ydoc, old);
+      const restore = restoreUpdate(live.ydoc, historyMarker(old));
       assert.equal(restore === null, noop, `${label}, wrong restore/no-op decision`);
       const restores = restore ? [restore] : [];
       for (const update of [...restores, edit]) receive(live, update);

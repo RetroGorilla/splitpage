@@ -32,8 +32,8 @@
 
     {"file":"src/adapters/collab/native/registry-commands.ts","lines":1060},
 
-    {"file":"src/adapters/collab/native/relay.ts","function":"openEditingRelay","lines":515},
-    {"file":"src/adapters/collab/native/relay.ts","function":"openEditingRelay > attach","lines":375},
+    {"file":"src/adapters/collab/native/relay.ts","function":"openEditingRelay","lines":471},
+    {"file":"src/adapters/collab/native/relay.ts","function":"openEditingRelay > attach","lines":340},
 
     {"file":"src/adapters/collab/native/text-commands.ts","lines":1096},
 
@@ -61,9 +61,9 @@
     {"file":"src/bootstrap/wiring/native-shared-input.ts","function":"mountNativeSharedInput","lines":2773},
     {"file":"src/bootstrap/wiring/native-shared-input.ts","function":"mountNativeSharedInput > intercept","lines":466},
 
-    {"file":"src/bootstrap/wiring/retained-shared-script.ts","lines":1109},
-    {"file":"src/bootstrap/wiring/retained-shared-script.ts","function":"enterRetainedSharedScript","lines":805},
-    {"file":"src/bootstrap/wiring/retained-shared-script.ts","function":"enterRetainedSharedScript > outcome > (callback of enterSharedSession)","lines":573},
+    {"file":"src/bootstrap/wiring/retained-shared-script.ts","lines":1097},
+    {"file":"src/bootstrap/wiring/retained-shared-script.ts","function":"enterRetainedSharedScript","lines":794},
+    {"file":"src/bootstrap/wiring/retained-shared-script.ts","function":"enterRetainedSharedScript > outcome > (callback of enterSharedSession)","lines":562},
 
     {"file":"src/core/document/gallery.ts","lines":1110},
 

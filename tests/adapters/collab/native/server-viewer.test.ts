@@ -1,4 +1,3 @@
-import { COLLABORATION_SCHEMA } from "../../../../shared/collaboration-schema.ts";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
@@ -13,6 +12,7 @@ import { DB_NAME, verifyDatabase } from "../../../../collab-server/storage.ts";
 import { readInvitationSeed } from "../../../../src/adapters/collab/native/invitation-snapshot.ts";
 import { eventResult } from "./indexeddb-fixture.ts";
 import { appendText, contentHash, ORIGIN, removeAccountSchema, serverHarness, storedText } from "./server-harness.ts";
+import { RELAY_QUERY } from "./shared-seed.ts";
 
 const ACTIONS = [
   "connect", "write", "history:read", "history:name", "history:restore", "pictures:read", "pictures:upload",
@@ -103,7 +103,7 @@ test("old clients can sync as owner or editor, and a viewer's live and reconnect
   assert.ok(owner && guest);
   const { token } = await run.inviteViewer(scriptId);
   const url = `ws://127.0.0.1:${await run.port()}`;
-  const legacy = url + "?wire=1&schema=" + COLLABORATION_SCHEMA;
+  const legacy = `${url}?${RELAY_QUERY}`;
   const modern = legacy + "&roles=1";
   const refused = eventResult<string>();
   const pending = new HocuspocusProvider({

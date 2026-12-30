@@ -1,26 +1,19 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { messageYjsSyncStep2, messageYjsUpdate } from "y-protocols/sync";
-import { openNativeRelay } from "../../../../src/adapters/collab/native/relay.ts";
+import { openFormat4Relay } from "../../../../src/adapters/collab/format4/relay.ts";
 import type { NativeRelayEvent } from "../../../../src/adapters/collab/native/relay.ts";
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
 import { desktopFixture } from "./desktop-local-store-fixture.ts";
-import { cells } from "./helpers.ts";
 import { STORE_OPTIONS, fixture as browserFixture, typeAt } from "./local-store-fixture.ts";
-import { AT } from "./record-harness.ts";
 import { openRelayFixture, relayFrameType } from "./relay-harness.ts";
+import { EMPTY_COPY, sharedSeed } from "./shared-seed.ts";
 import { structureScript } from "./structure-harness.ts";
 
 const JOURNAL_OPTIONS = { ...STORE_OPTIONS, noticeJournal: true as const };
 
 function seedTwoBeats(): Uint8Array {
-  const seed = openNativeSession({
-    kind: "document",
-    document: structureScript({ A: "alpha", B: "beta", C: "gamma" }),
-    conversion: { cells, creation: "seed", at: AT, by: "writer" }
-  }, STORE_OPTIONS);
-  try { return seed.encodeState(); }
-  finally { seed.close(); }
+  return sharedSeed(structureScript({ A: "alpha", B: "beta", C: "gamma" }));
 }
 
 async function createStorePair(t: TestContext, backend: "browser" | "desktop") {
@@ -47,7 +40,8 @@ for (const backend of ["browser", "desktop"] as const) {
 
         const initial = await stores.open(scriptScope);
         assert.equal(initial.kind, "opened");
-        const initialRelay = openNativeRelay(initial.session, {
+        assert.equal(initial.seed(state), true);
+        const initialRelay = openFormat4Relay(initial.session, {
           url, name: "relay-script", token: "test-token", sessionOptions: JOURNAL_OPTIONS,
           reopen: initial.reopen,
           onEvent() { signals.notify(); }
@@ -80,7 +74,7 @@ for (const backend of ["browser", "desktop"] as const) {
         const returned = await stores.open(scriptScope);
         assert.equal(returned.kind, "opened");
         returned.session.subscribe(() => signals.notify());
-        const returnedRelay = openNativeRelay(returned.session, {
+        const returnedRelay = openFormat4Relay(returned.session, {
           url, name: "relay-script", token: "test-token", sessionOptions: JOURNAL_OPTIONS,
           reopen: returned.reopen,
           onEvent() { signals.notify(); }
@@ -100,10 +94,10 @@ for (const backend of ["browser", "desktop"] as const) {
           assert.equal(clashes[0]?.mine?.fields.status, "ready");
           assert.equal(clashes[0]?.merged?.fields.status, "shot");
         } else {
-          assert.equal(clashes[0]?.possibleRemoval, true);
-          assert.equal(clashes[0]?.merged, null);
-          assert.ok(clashes[0]?.kinds.includes("narration"));
-          assert.ok(clashes[0]?.kinds.includes("record"));
+          assert.equal(clashes[0]?.possibleRemoval, false);
+          assert.equal(clashes[0]?.merged?.narration.map(run => run.text).join(""), "local ");
+          assert.equal(clashes[0]?.merged?.fields.status, "ready");
+          assert.deepEqual(clashes[0]?.kinds, ["narration"]);
           assert.equal(clashes[0]?.mine?.narration.map(run => run.text).join(""), "local beta");
         }
         assert.equal((await returned.flush()).kind, "stored");
@@ -120,11 +114,11 @@ test("reconnect does not clear offline edits even when onUnsyncedChanges hits ze
     const { signals } = kit;
 
     const peer = kit.copy();
-    const writer = openNativeSession({ kind: "empty" }, JOURNAL_OPTIONS);
+    const writer = openNativeSession(EMPTY_COPY, JOURNAL_OPTIONS);
     writer.subscribe(() => signals.notify());
     writer.pendingEdits?.subscribe(() => signals.notify());
     const events: NativeRelayEvent[] = [];
-    const relay = openNativeRelay(writer, {
+    const relay = openFormat4Relay(writer, {
       url: address, name: "relay-script", token: "test-token", sessionOptions: JOURNAL_OPTIONS,
       onEvent(event) { events.push(event); signals.notify(); }
     });
@@ -137,7 +131,7 @@ test("reconnect does not clear offline edits even when onUnsyncedChanges hits ze
     firstLink.cut();
     await signals.until(() => !relay.status().connected || undefined);
 
-    typeAt(writer, 0, "offline ", "B");
+    assert.equal(writer.commands.setField({ kind: "beat", id: "B", field: "status" }, "ready").kind, "written");
     assert.equal(writer.pendingEdits?.data().entries.length, 1);
 
     assert.equal(peer.session.commands.removeRows(["B"]).kind, "written");
@@ -173,7 +167,7 @@ test("reconnect does not clear offline edits even when onUnsyncedChanges hits ze
     writer.pendingEdits?.clearThrough(1);
     assert.deepEqual(writer.offlineNotice("returning"), []);
     typeAt(writer, 0, "clean ", "A");
-    await signals.until(() => peer.session.document().rows.some(row => row.id === "A" && row.audioText === "clean alphaoffline ")
+    await signals.until(() => peer.session.document().rows.some(row => row.id === "A" && row.audioText === "clean alpha")
       && relay.status().pendingChangeCount === 0 || undefined);
     await signals.until(() => writer.pendingEdits?.data().entries.length === 0 || undefined);
     assert.deepEqual(writer.pendingEdits?.data().entries, []);
@@ -190,9 +184,10 @@ test("connected sends clear confirmed journal entries on applied confirmation an
     const peer = kit.copy();
     const replica = await store.open(scriptScope, JOURNAL_OPTIONS);
     assert.equal(replica.kind, "opened");
+    assert.equal(replica.seed(state), true);
     replica.session.subscribe(() => signals.notify());
     replica.session.pendingEdits?.subscribe(() => signals.notify());
-    const relay = openNativeRelay(replica.session, {
+    const relay = openFormat4Relay(replica.session, {
       url, name: "relay-script", token: "test-token", sessionOptions: JOURNAL_OPTIONS,
       reopen: replica.reopen,
       onEvent() { signals.notify(); }
@@ -237,10 +232,10 @@ test("an online send dropped on a dead socket stays in the journal and clashes a
     const { signals } = kit;
 
     const peer = kit.copy();
-    const writer = openNativeSession({ kind: "empty" }, JOURNAL_OPTIONS);
+    const writer = openNativeSession(EMPTY_COPY, JOURNAL_OPTIONS);
     writer.subscribe(() => signals.notify());
     writer.pendingEdits?.subscribe(() => signals.notify());
-    const relay = openNativeRelay(writer, {
+    const relay = openFormat4Relay(writer, {
       url: address, name: "relay-script", token: "test-token", sessionOptions: JOURNAL_OPTIONS,
       onEvent() { signals.notify(); }
     });
@@ -254,7 +249,7 @@ test("an online send dropped on a dead socket stays in the journal and clashes a
       if (relayFrameType(frame) === messageYjsUpdate) firstLink.dropped.push(frame);
       else forward();
     };
-    typeAt(writer, 0, "unconfirmed ", "B");
+    assert.equal(writer.commands.setField({ kind: "beat", id: "B", field: "status" }, "ready").kind, "written");
     await signals.until(() => firstLink.dropped.length > 0 || undefined);
     assert.equal(relay.status().connected, true);
     assert.equal(writer.pendingEdits?.data().entries.length, 1);
@@ -269,7 +264,7 @@ test("an online send dropped on a dead socket stays in the journal and clashes a
     assert.equal(clashes.length, 1);
     assert.equal(clashes[0]?.id, "B");
     assert.equal(clashes[0]?.possibleRemoval, true);
-    assert.equal(clashes[0]?.mine?.narration.map(run => run.text).join(""), "unconfirmed beta");
+    assert.equal(clashes[0]?.mine?.fields.status, "ready");
   });
 
 test("a read-only SyncStatus(0) refusal does not clear the pending journal entry", { timeout: 20_000 }, async t => {
@@ -279,8 +274,8 @@ test("a read-only SyncStatus(0) refusal does not clear the pending journal entry
     async onAuthenticate({ connectionConfig }) { connectionConfig.readOnly = true; }
   });
   const { signals, url } = kit;
-  const writer = openNativeSession({ kind: "empty" }, JOURNAL_OPTIONS);
-  const relay = openNativeRelay(writer, {
+  const writer = openNativeSession(EMPTY_COPY, JOURNAL_OPTIONS);
+  const relay = openFormat4Relay(writer, {
     url, name: "relay-script", token: "test-token", sessionOptions: JOURNAL_OPTIONS,
     onEvent() { signals.notify(); }
   });
@@ -307,10 +302,10 @@ test("a refused reconnect reply keeps its offline entries until a later reply is
 
   const writer = openNativeSession({ kind: "state", state }, JOURNAL_OPTIONS);
   writer.subscribe(() => signals.notify());
-  typeAt(writer, 0, "offline ", "B");
+  assert.equal(writer.commands.setField({ kind: "beat", id: "B", field: "status" }, "ready").kind, "written");
   assert.deepEqual(writer.pendingEdits?.data().entries.map(entry => entry.id), ["B"]);
   const notices: ReturnType<typeof writer.offlineNotice>[] = [];
-  const relay = openNativeRelay(writer, {
+  const relay = openFormat4Relay(writer, {
     url: address, name: "relay-script", token: "test-token", sessionOptions: JOURNAL_OPTIONS,
     onEvent(event) {
       if (event.kind === "synced") {
@@ -335,7 +330,7 @@ test("a refused reconnect reply keeps its offline entries until a later reply is
   const clashes = notices[1] ?? [];
   assert.deepEqual(clashes.map(clash => clash.id), ["B"]);
   assert.equal(clashes[0]?.possibleRemoval, true);
-  assert.equal(clashes[0]?.mine?.narration.map(run => run.text).join(""), "offline beta");
+  assert.equal(clashes[0]?.mine?.fields.status, "ready");
   assert.equal(writer.pendingEdits?.hasPending(), false);
 });
 
@@ -346,7 +341,7 @@ test("a known viewer sends neither retained edits nor new local changes over its
   const { signals } = kit;
   const viewer = openNativeSession({ kind: "state", state }, JOURNAL_OPTIONS);
   typeAt(viewer, 0, "retained ", "B");
-  const relay = openNativeRelay(viewer, {
+  const relay = openFormat4Relay(viewer, {
     url: await bridge.listen(), name: "relay-script", token: "test-token", readOnly: true, sessionOptions: JOURNAL_OPTIONS,
     onEvent() { signals.notify(); }
   });
@@ -370,9 +365,9 @@ test("relay session replacement preserves the pending edits journal without a lo
   const state = seedTwoBeats();
   const kit = await openRelayFixture(t, { async onLoadDocument() { return state; } });
   const { signals, url } = kit;
-  const writer = openNativeSession({ kind: "empty" }, JOURNAL_OPTIONS);
+  const writer = openNativeSession(EMPTY_COPY, JOURNAL_OPTIONS);
   const events: NativeRelayEvent[] = [];
-  const relay = openNativeRelay(writer, {
+  const relay = openFormat4Relay(writer, {
     url, name: "relay-script", token: "test-token", sessionOptions: JOURNAL_OPTIONS,
     onEvent(event) { events.push(event); signals.notify(); }
   });
@@ -396,8 +391,8 @@ test("releaseOfflineGate retains online acks until offline notice runs and then 
   typeAt(writer, 0, "offline ", "A");
   assert.equal(writer.pendingEdits?.through(), 1);
 
-  const peer = openNativeSession({ kind: "empty" }, JOURNAL_OPTIONS);
-  const peerRelay = openNativeRelay(peer, {
+  const peer = openNativeSession(EMPTY_COPY, JOURNAL_OPTIONS);
+  const peerRelay = openFormat4Relay(peer, {
     url, name: "relay-script", token: "test-token", sessionOptions: JOURNAL_OPTIONS,
     onEvent() { signals.notify(); }
   });
@@ -407,7 +402,7 @@ test("releaseOfflineGate retains online acks until offline notice runs and then 
   await signals.until(() => peerRelay.status().pendingChangeCount === 0 || undefined);
 
   const events: NativeRelayEvent[] = [];
-  const relay = openNativeRelay(writer, {
+  const relay = openFormat4Relay(writer, {
     url, name: "relay-script", token: "test-token", sessionOptions: JOURNAL_OPTIONS,
     onEvent(event) { events.push(event); signals.notify(); }
   });
@@ -430,9 +425,9 @@ test("undo and redo press updates ack through relay and throwing commands do not
   const state = seedTwoBeats();
   const kit = await openRelayFixture(t, { async onLoadDocument() { return state; } });
   const { signals, url } = kit;
-  const writer = openNativeSession({ kind: "empty" }, JOURNAL_OPTIONS);
+  const writer = openNativeSession(EMPTY_COPY, JOURNAL_OPTIONS);
   const events: NativeRelayEvent[] = [];
-  const relay = openNativeRelay(writer, {
+  const relay = openFormat4Relay(writer, {
     url, name: "relay-script", token: "test-token", sessionOptions: JOURNAL_OPTIONS,
     onEvent(event) { events.push(event); signals.notify(); }
   });

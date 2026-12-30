@@ -29,7 +29,7 @@ for (const reopen of [false, true]) {
     { timeout: 30_000 }, async t => {
       const kit = serverHarness(t, 29_000);
       const run = kit.launch();
-      const state = kit.seedFormat4();
+      const state = kit.seed();
       const { scriptId, guest, owner } = await run.createScriptWithCredentials(randomUUID(), state);
       assert.ok(guest && owner);
       const scope = `scripts/${scriptId}/sharing-people`;
@@ -140,7 +140,7 @@ for (const reopen of [false, true]) {
 test("an approved request token is used after a failed credential write once the request expires", { timeout: 20_000 }, async t => {
   const kit = serverHarness(t, 19_000);
   const run = kit.launch();
-  const state = kit.seedFormat4();
+  const state = kit.seed();
   const { scriptId, guest, owner } = await run.createScriptWithCredentials(randomUUID(), state);
   assert.ok(guest && owner);
   const scope = `scripts/${scriptId}/sharing-people`;
@@ -209,7 +209,7 @@ for (const [scenario, title] of [
   test(title, { timeout: 25_000 }, async t => {
     const relay = serverHarness(t);
     const run = relay.launch();
-    const state = relay.seedFormat4();
+    const state = relay.seed();
     const password = "Guest link password";
     const recoveryPassword = scenario === "changed" ? "Changed guest link password" : password;
     const { scriptId, guest, owner } = await run.createScriptWithCredentials(randomUUID(), state, undefined, password);

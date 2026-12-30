@@ -7,8 +7,6 @@ import { test } from "node:test";
 import * as Y from "yjs";
 import { convertGalleryHead } from "../../../../src/adapters/collab/native/convert-gallery.ts";
 import { convertJoinHead, returningJoinCopy } from "../../../../src/adapters/collab/native/convert-joins.ts";
-import { openNativeRelay } from "../../../../src/adapters/collab/native/relay.ts";
-import { prepareNativeHistoryRestore } from "../../../../src/adapters/collab/native/restore.ts";
 import { declareNativeRoots } from "../../../../src/adapters/collab/native/roots.ts";
 import { parseSplitpageFile } from "../../../../src/adapters/formats/splitpage-file.ts";
 import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
@@ -23,17 +21,10 @@ function rows(session: RestoreTestSession) {
   return session.document().rows.map(row => row.audioText);
 }
 
-function restore(session: RestoreTestSession, snapshot: Uint8Array) {
-  const { update } = prepareNativeHistoryRestore(session.encodeState(), snapshot);
-  assert(update);
-  receive(session, update);
-  assert.equal(session.ydoc.getMap("meta").get("format"), 3);
-}
-
 const picture = { sha256: "1".repeat(64), width: 1, height: 1, mime: "image/png" };
 for (const format of [1, 2]) {
   for (const glue of ["", " ", " / ", "\u{1f3a5}"]) {
-    test(`format ${format} preserves joined text, pictures and history through a new saved format with ${JSON.stringify(glue)}`, t => {
+    test(`format ${format} preserves joined text and pictures through a new saved format with ${JSON.stringify(glue)}`, t => {
       const bytes = seed({ rows: [
         { id: "A", audioText: "<strong>ab</strong>", visualText: "Desk", imageRef: picture },
         { id: "B", audioText: "cd", visualText: "Window" }
@@ -54,12 +45,7 @@ for (const format of [1, 2]) {
       assert.equal(returningJoinCopy(result.state, input).kind, "covered");
       assert.equal(returningJoinCopy(result.state, bytes).kind, "covered");
       written(upgraded.commands.replaceText(anchor(upgraded, 1), [{ text: "X", marks: {} }]));
-      const later = cut(upgraded), edited = view(upgraded);
-      restore(upgraded, cut(source));
-      assert.deepEqual(view(upgraded), view(source));
-      restore(upgraded, cut(base));
-      assert.deepEqual(view(upgraded), view(base));
-      restore(upgraded, later);
+      const edited = view(upgraded);
       const reopened = open(upgraded.encodeState(), 1105);
       t.after(() => reopened.close());
       assert.deepEqual(view(reopened), edited);
@@ -145,18 +131,14 @@ for (const edit of ["insert", "delete", "missing baseline"]) {
   });
 }
 
-test("foreign history, incompatible copies, partial inputs and live connections fail closed", t => {
-  const bytes = seed(), upgraded = convertJoinHead(bytes), other = open(seed({}, 1234)), local = open(upgraded.state);
-  t.after(() => { other.close(); local.close(); });
+test("foreign history, incompatible copies and partial inputs fail closed", t => {
+  const bytes = seed(), upgraded = convertJoinHead(bytes), other = open(seed({}, 1234));
+  t.after(() => other.close());
   assert.throws(() => convertJoinHead(bytes, [cut(other)]), /outside/);
   assert.throws(() => convertJoinHead(upgraded.state), /previous/);
   assert.throws(() => convertJoinHead(bytes.slice(0, -3)));
   assert.throws(() => returningJoinCopy(upgraded.state, other.encodeState()), /Different/);
   assert.throws(() => returningJoinCopy(upgraded.state, seed({ docId: "other" })), /Different/);
-  assert.throws(() => openNativeRelay(local, {
-    url: "ws://127.0.0.1:1", name: "script", token: "",
-    sessionOptions: { actor: "writer", sanitize: () => "" }, onEvent: () => undefined
-  }), /offline only/);
 });
 
 test("the offline tool creates a new directory, preserves inputs and recovers later devices separately", t => {

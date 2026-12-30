@@ -15,8 +15,7 @@ import type { createRelayOwner as RelayOwner, createShareCreations as ShareCreat
 import type { createNativeReplicaFiles as ReplicaFiles } from "../../../../desktop/native-replica-files.ts";
 import { createShareAttempt } from "../../../../src/application/collaboration/share.ts";
 import type { ShareAttemptPorts } from "../../../../src/application/collaboration/share.ts";
-import { readNativeOnce } from "../../../../src/adapters/collab/native/reader.ts";
-import { declareNativeRoots } from "../../../../src/adapters/collab/native/roots.ts";
+import { declareHistoryRoots, readHistoryCut } from "../../../../src/adapters/collab/native/history-reader.ts";
 import { sharedHistoryHttp } from "../../../../src/adapters/collab/native/version-http.ts";
 import { buildSplitpageFile } from "../../../../src/adapters/formats/project-file.ts";
 import { parseSplitpageFile } from "../../../../src/adapters/formats/splitpage-file.ts";
@@ -28,7 +27,8 @@ import { enterCreatedSharedScript } from "../../../../src/bootstrap/wiring/share
 import type { SharedSwitchOutcome } from "../../../../src/bootstrap/wiring/shared-session.ts";
 import { enterSharedDocument } from "../../../../src/core/migrate.ts";
 import { bootApp, closeApp } from "../../../../src/test/_app-boot.mjs";
-import { appendText, contentHash, ORIGIN, seedFormat4Session, serverHarness, storedText } from "./server-harness.ts";
+import { seedRelaySession } from "./relay-harness.ts";
+import { appendText, contentHash, ORIGIN, serverHarness, storedText } from "./server-harness.ts";
 import type { CreatedScript } from "../../../../collab-server/access.ts";
 import { DB_NAME } from "../../../../collab-server/storage.ts";
 import { desktopTestCipher, replicasAt } from "./desktop-local-store-fixture.ts";
@@ -155,7 +155,8 @@ test("hosted creations serialize the last slot and recover lost responses at cap
   const snapshot = createDocFromSnapshot(copy.session.ydoc, decodeSnapshotV2(marker));
   try {
     await bootApp();
-    const state = readNativeOnce(declareNativeRoots(snapshot), reader => reader.document());
+    declareHistoryRoots(snapshot);
+    const state = readHistoryCut(snapshot, reader => reader.document());
     const exported = parseSplitpageFile(buildSplitpageFile(exportDocumentOf(state)));
     assert.equal(enterSharedDocument(exported).rows[0]?.audioText, editedText);
   } finally {
@@ -272,7 +273,7 @@ async function fixture(t: TestContext, enter?: ShareAttemptPorts["enter"]) {
     pending: { creationId: string; contentHash: string; replica?: string }[]; abandon: Record<string, string[]>;
   };
   const replicaStore = () => replicasAt(directory, undefined, keystore).window().store;
-  const source = seedFormat4Session();
+  const source = seedRelaySession();
   t.after(() => source.close());
   let epoch = 1, generation = 0, held = false;
   let entered = 0, refuseEntry = false;
@@ -568,7 +569,7 @@ test("a restart during an upload abandons the id recorded before sending the req
 });
 
 test("a snapshot over one relay transfer is refused before hashing or uploading", async t => {
-  const source = seedFormat4Session();
+  const source = seedRelaySession();
   t.after(source.close);
   const operations = createOperations({
     session: { epoch: () => 1, generation: () => 1 },
