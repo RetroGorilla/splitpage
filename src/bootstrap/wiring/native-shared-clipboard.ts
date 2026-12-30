@@ -138,14 +138,33 @@ export function sharedPastedRecords(doc: DocumentView, next: NonNullable<FlowEdi
   };
 }
 
+const PASTED_REGISTRIES = ["people", "productionTags", "brollShots"] as const;
+
 export function readSharedWriterPaste(doc: DocumentView, range: FlowRange, data: DataTransfer, ports: FlowPorts,
-  stageRecords: (save: () => void) => void, hasBeat: (id: string) => boolean) {
+  stageRecords: (save: () => void) => void, hasBeat: (id: string) => boolean): FlowOutcome | undefined {
   const pending: (() => void)[] = [];
   const stage = (save: () => void) => { pending.push(save); };
-  const pasted = pasteFlowClipboard(doc, range, data, ports, inertBody, raw => migrateRows(raw, undefined, undefined, stage),
-    stage, true, { hasBeat, stageMove: stage });
-  if (pasted && "rows" in pasted && pasted.clipboard) stageRecords(() => { for (const save of pending) save(); });
-  return pasted;
+  const migrated = new Map<string, { readonly count: number; readonly json: string }>();
+  const pasted = pasteFlowClipboard(doc, range, data, ports, inertBody, raw => {
+    const state = migrateRows(raw, undefined, undefined, stage);
+    for (const field of PASTED_REGISTRIES) migrated.set(field, { count: state[field].length, json: JSON.stringify(state[field]) });
+    return state;
+  }, stage, true, { hasBeat, stageMove: stage });
+  if (!pasted || !("rows" in pasted) || !pasted.clipboard) return pasted;
+  stageRecords(() => { for (const save of pending) save(); });
+  const next = pasted.clipboard;
+  // why: a shot's stored words trail its line until a load refreshes them; that refresh is not the paste's change
+  const withoutRefresh = <T>(field: typeof PASTED_REGISTRIES[number], live: readonly T[], after: T[]): T[] => {
+    const before = migrated.get(field);
+    return before && JSON.stringify(after.slice(0, before.count)) === before.json ? [...live, ...after.slice(before.count)] : after;
+  };
+  const live = doc as unknown as DocumentShape;
+  return { ...pasted, clipboard: {
+    comments: next.comments,
+    people: withoutRefresh("people", live.people, next.people),
+    productionTags: withoutRefresh("productionTags", live.productionTags, next.productionTags),
+    brollShots: withoutRefresh("brollShots", live.brollShots, next.brollShots)
+  } };
 }
 
 export function writeSharedWriterCut(data: DataTransfer, doc: DocumentView, beat: string, from: number, to: number, ports: FlowPorts) {
