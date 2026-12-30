@@ -47,7 +47,7 @@ export function bindSharedPictures(copy: Copy, origin: string, script: string, t
     changed?.();
     evidenceChanged?.();
   }, progress, () => { pictureArrivals.announce(); available?.(); }, readOnly,
-  (sha, reason) => tellRefused(origin + "/" + script + "/" + sha, reason));
+  (sha, reason) => tellRefused(origin + "/" + script + "/" + sha, reason), session.pictureReferences().tracked);
 
   function scan() {
     clearTimeout(scheduled);

@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { rm } from "node:fs/promises";
+import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { IDBObjectStore } from "fake-indexeddb";
@@ -375,6 +377,73 @@ test("an online retained reopen resumes a picture upload after temporary refusal
   assert.equal(online, true);
   assert.deepEqual(await hook().leave(), ok);
 });
+
+test("a reconnected or reopened shared script asks about its pictures instead of sending them again", { timeout: 20_000 },
+  async t => {
+    const kit = serverHarness(t);
+    const state = kit.seed();
+    const port = await kit.launch().port();
+    const entry = { deployment: "picture-reopen", script: NAME };
+    const opened = capture();
+    assert.deepEqual(await hook().enterRetained({ ...entry, invitation: { token: kit.invitation().token, state },
+      connect: opened.connect }), ok);
+    const local = opened.replica();
+    const picture = intern(Uint8Array.from(Buffer.from("89504e470d0a1a0a0000000d494844520000001300000001", "hex")));
+    assert.ok(picture);
+    assert.deepEqual(await persist([picture.sha256]), []);
+    const row = local.session.document().rows[0];
+    assert.ok(row);
+    assert.equal(local.session.commands.setField({ kind: "gallery", id: row.id }, { imageRef: picture }).kind, "written");
+    assert.equal((await local.flush()).kind, "stored");
+    await rewireRunningApp({});
+    await finishStartup();
+    await local.closed;
+
+    const methods: string[] = [];
+    const request = globalThis.fetch;
+    t.mock.method(globalThis, "fetch", (url: URL, init?: RequestInit) => {
+      if (String(url).endsWith(picture.sha256)) methods.push(init?.method ?? "GET");
+      return request(url, init);
+    });
+    let connection: StateFirstProvider["configuration"]["websocketProvider"] | undefined;
+    const attach = StateFirstProvider.prototype.attach;
+    t.mock.method(StateFirstProvider.prototype, "attach", function (this: StateFirstProvider) {
+      connection = this.configuration.websocketProvider;
+      return attach.call(this);
+    });
+    const until = async (ready: () => boolean) => {
+      while (!ready()) await delay(10, undefined, { signal: t.signal });
+    };
+    const saved = () => collaborationSnapshot().relay.serverSaved;
+    const open = async () => {
+      assert.deepEqual(await hook().enterRetained({ ...entry, relayUrl: "ws://127.0.0.1:" + port }), ok);
+      await until(saved);
+    };
+
+    await open();
+    assert.deepEqual(methods.splice(0), ["HEAD", "PUT"]);
+    const socket = connection?.webSocket;
+    assert.ok(socket);
+    socket.close();
+    await until(() => !collaborationSnapshot().relay.connected);
+    await until(saved);
+    assert.deepEqual(methods.splice(0), ["HEAD"]);
+
+    await rewireRunningApp({});
+    await finishStartup();
+    await navigator.locks.request(DB_NAME + ":" + entry.deployment + "/" + NAME, () => {});
+    await open();
+    assert.deepEqual(methods.splice(0), ["HEAD"]);
+
+    await rm(join(kit.directory, "pictures", picture.sha256));
+    const reopenedSocket = connection?.webSocket;
+    assert.ok(reopenedSocket);
+    reopenedSocket.close();
+    await until(() => !collaborationSnapshot().relay.connected);
+    await until(saved);
+    assert.deepEqual(methods.splice(0), ["HEAD", "PUT"]);
+    assert.deepEqual(await hook().leave(), ok);
+  });
 
 test("a stalled first sync can be cancelled without retaining the invitation", { timeout: 10_000 }, async t => {
   const kit = serverHarness(t);
