@@ -154,8 +154,8 @@
     {
       "label": "document entry accepts a held binding",
       "file": "src/bootstrap/wiring/ports/document-entry.ts",
-      "find": "  return held ? unavailable(held) : null;",
-      "replace": "  void held; return null;",
+      "find": "  return reason ? unavailable(reason) : null;",
+      "replace": "  void reason; return null;",
       "tests": [
         "tests/bootstrap/shared-entry-paths.test.ts"
       ]

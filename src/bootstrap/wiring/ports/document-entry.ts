@@ -27,8 +27,8 @@ function guarded(): Refusal {
 }
 
 function settled(): Refusal {
-  const held = activeBackend()?.settle();
-  return held ? unavailable(held) : null;
+  const reason = activeBackend()?.settle();
+  return reason ? unavailable(reason) : null;
 }
 
 function left(): Refusal {
