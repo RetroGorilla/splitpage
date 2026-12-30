@@ -1908,7 +1908,9 @@ in ID order still has a field's default, the card shows the first non-default va
 listed under **Unmerged edit**. Lines closed in Format 4 before this mark was written do not have it.
 
 When only the second label is left, the document read from the shared script lists the joined shot under that label's
-ID, so the panel, a saved file, version history and a new share all find it. Nothing is written to do this.
+ID, so the panel, a saved file, version history and a new share all find it. Nothing is written to do this. A label
+whose own record was removed does not take the joined shot. When two lines carry IDs of one shot, a note, status, prop
+or delete on either applies to both, and after saving and reopening they are two separate shots.
 
 The throw-in-transaction check is why every command checks before its first write (section 2). The cleared-undo
 check backs the rebuild in appendix C. The rebuilt-history check is why a stored room is never rebuilt from its

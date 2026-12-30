@@ -186,7 +186,10 @@ function shotsUnderLabels(document: DocumentShape, shown: DocumentShot[], claims
   }
   if (!labels.size) return { shots: shown, alternatives };
   for (const { visualText } of [...document.rows, ...archivedBeats(document)]) {
-    for (const [, id = ""] of (visualText ?? "").matchAll(/data-broll-id="([^"]*)"/g)) labels.get(claims.get(id)?.source ?? "")?.add(id);
+    for (const [, id = ""] of (visualText ?? "").matchAll(/data-broll-id="([^"]*)"/g)) {
+      const claim = claims.get(id);
+      if (claim && claim.state !== "removed") labels.get(claim.source)?.add(id);
+    }
   }
   const edits = new Map(alternatives);
   // why: a file finds a line's shot only by the id on its label, and either of the line's records can hold that id

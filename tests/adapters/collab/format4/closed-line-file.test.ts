@@ -176,6 +176,33 @@ test("different notes on the two records stay listed as an unmerged edit under t
   });
 });
 
+test("a label whose own shot was removed does not take the other person's shot", async t => {
+  await closedByBoth(t, async ([left, right], settled) => {
+    const id = label(right);
+    assert(id);
+    written(cut(right, 0, words(right).length));
+    const hidden = label(right);
+    assert(hidden && hidden !== id);
+    assert.equal(right.brollClaimState(hidden), "removed");
+    written(type(right, "quay", words(right).length));
+    const document = settled();
+    assert.deepEqual(labelled(document), [hidden]);
+    assert.equal(details(document, hidden), undefined);
+    for (const [way, open] of Object.entries(OPENED)) {
+      const opened = await open(document), shots = opened.brollShots.filter(entry => entry.id !== LISTED.id);
+      // why: opening a file gives an unlisted line its own shot, and a new share copies only the listed ones
+      const line = way === "shared again" ? [] : [["quay", ""]];
+      assert.deepEqual(shots.map(({ name, notes }) => [name, notes]).sort(), [["pier", "B note"], ...line], way);
+    }
+    assert.deepEqual(left.document(), document);
+  }, ([left, right]) => {
+    const own = label(left), other = label(right);
+    assert(own && other);
+    written(left.commands.changeRegistry({ kind: "remove", collection: "shots", ids: [own] }));
+    written(setShot(right, other, { notes: "B note" }));
+  });
+});
+
 function numbers(seedValue: number): (count: number) => number {
   let value = (seedValue + 1) * 2654435761 >>> 0;
   return count => {
