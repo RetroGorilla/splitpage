@@ -19,5 +19,11 @@ export function nativeAnchors(native: NativeAnchorReads) {
     return anchor?.row === beat && head?.row === beat ? { from: anchor.offset, to: head.offset } : null;
   }
 
-  return { nativeRange, shownVisualSelection };
+  function caretAnchor(beat: string, offset: number) {
+    const target = { beat, cell: "narration" } as const;
+    const anchored = native.commands.anchorText(target, offset);
+    return anchored.kind === "anchored" ? anchored.range : null;
+  }
+
+  return { nativeRange, shownVisualSelection, caretAnchor };
 }
