@@ -1,8 +1,8 @@
 import type { LeftOutColumns } from "../../application/formats/import-formats.ts";
-import { audioColumn, leftOutColumns, spokenColumn, visualColumn } from "./script-column.ts";
+import { AUDIO_NAMES, audioColumn, leftOutColumns, spokenColumn, VISUAL_NAMES, visualColumn, wordsColumn } from "./script-column.ts";
 
-const VISUAL_HEAD = /^(?:video|visual|picture|image|shots?|action|camera|b-?roll|screen|graphics?)\b/;
-const AUDIO_HEAD = /^(?:audio|voice|vo|narration|narrator|dialogue|dialog|script|lines?|copy|speech)\b/;
+const VISUAL_HEAD = new RegExp(`^(?:${VISUAL_NAMES}|shots|graphics)\\b`);
+const AUDIO_HEAD = new RegExp(`^(?:${AUDIO_NAMES}|lines)\\b`);
 const VOICEOVER_HEAD = /^voiceovers?$/;
 function firstHeaderPart(cell: string): string {
   for (const match of cell.matchAll(/\([^()]*\)|([/–&,]|\s+-|-\s+)/g)) {
@@ -150,7 +150,10 @@ function scriptColumnsOf(rows: readonly (readonly DocxTableCell[])[], pictureInF
   const knownAi = audioColumn(head, cell => AUDIO_HEAD.test(cell), cells);
   const visual = knownVi === -1 ? expandedHeaderColumn(head, VISUAL_HEAD) : null;
   const audio = knownAi === -1 ? expandedHeaderColumn(head, AUDIO_HEAD, VOICEOVER_HEAD) : null;
-  const vi = visual ?? knownVi, ai = audio ?? knownAi;
+  const vi = visual ?? knownVi;
+  // why: beside a longer cell, such as "Camera pans left", "Words" may be a first beat's own text
+  const words = knownAi === -1 && oneColumnHeading(head[vi] ?? "") === "visual" ? wordsColumn(head, cells) : knownAi;
+  const ai = audio ?? words;
   if (vi !== -1 && ai !== -1 && vi !== ai) {
     const hasHeader = head.includes("#") || readsAsLabel(head[vi] ?? "") && readsAsLabel(head[ai] ?? "");
     return { reference: firstRow, vi, ai: hasHeader ? spokenColumn(head, ai, vi, cells) : ai, hasHeader };

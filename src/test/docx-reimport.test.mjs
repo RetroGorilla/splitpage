@@ -303,6 +303,47 @@ test("every reader takes the narration over the music and effects under Audio, w
   await assertColumns(["Visual", "Audio:", "Dialogue"], beats(SHOTS, MUSIC, NARRATION), 0, 2);
 });
 
+test("every reader knows Picture and Words, in either order and beside other columns", async () => {
+  const notes = ["check the mic", ""], numbers = ["1", "2"];
+  await assertColumns(["Picture", "Words"], beats(SHOTS, NARRATION), 0, 1);
+  await assertColumns(["Words", "Picture"], beats(NARRATION, SHOTS), 1, 0);
+  await assertColumns(["Picture", "Words", "Notes"], beats(SHOTS, NARRATION, notes), 0, 1);
+  await assertColumns(["Picture", "Notes", "Words"], beats(SHOTS, notes, NARRATION), 0, 2);
+  await assertColumns(["#", "Picture", "Words"], beats(numbers, SHOTS, NARRATION), 1, 2);
+  await assertColumns(["Picture", "Words", "Narration"], beats(SHOTS, ["9", "12"], NARRATION), 0, 2);
+  assert.deepEqual(plainRows(readers.csv([["Picture", "Dialog", "Words"], ...beats(SHOTS, NARRATION, ["9", "12"])])),
+    beats(SHOTS, NARRATION).map(([v, a]) => ({ v, a })));
+  for (const numbered of ["Scene", "Shot"]) {
+    assert.deepEqual(plainRows(await readers.sheet([[numbered, "Picture", "Words"], ...beats(numbers, SHOTS, NARRATION)])),
+      beats(SHOTS, NARRATION).map(([v, a]) => ({ v, a })), numbered);
+  }
+});
+
+test("every reader knows the other headings that name a picture or a spoken column", async () => {
+  for (const visual of ["Picture", "Pictures", "Action"]) {
+    for (const audio of ["Audio", "Voice", "Voice over", "Narration", "Line", "Lines", "Words"]) {
+      await assertColumns([visual, audio, "Notes"], beats(SHOTS, NARRATION, MUSIC), 0, 1);
+      await assertColumns(["Notes", audio, visual], beats(MUSIC, NARRATION, SHOTS), 2, 1);
+    }
+  }
+});
+
+test("a first row of script is not taken for headings", async () => {
+  for (const first of [
+    ["Picture of the harbour", "Words fail me"], ["Camera pans left", "Words fail me."], ["Picture", "Morning, everyone."],
+    ["Harbour", "Words"], ["Action!", "Copy that."], ["Wide", "Speech"]
+  ]) {
+    const rows = [first, ...beats(SHOTS, NARRATION)];
+    for (const reader of ["sheet", "markdown"]) {
+      assert.deepEqual(plainRows(await readers[reader](rows)), rows.map(([v, a]) => ({ v, a })), reader + ": " + first.join(" | "));
+    }
+  }
+  for (const first of [["Camera pans left", "Words fail me"], ["Camera pans left", "Words"], ["Words", "Picture this."]]) {
+    const rows = [first, ...beats(SHOTS, NARRATION)];
+    assert.deepEqual(plainRows(await readers.word(rows)), rows.map(([v, a]) => ({ v, a })), "word: " + first.join(" | "));
+  }
+});
+
 test("a few filled cells do not beat an Audio column that holds the narration", async () => {
   for (const [name, cells] of [
     ["Dialogue", ["Sam: Hi", ""]], ["Script", ["p. 3", ""]], ["Script", ["p. 3", "p. 4"]], ["VO", ["Yes", "Yes"]],

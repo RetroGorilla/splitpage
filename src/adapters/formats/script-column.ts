@@ -1,6 +1,12 @@
 type ColumnCells = (column: number) => readonly string[];
 type Alias = (cell: string, index: number) => boolean;
 
+export const VISUAL_NAMES = "visual|video|picture|image|shot|action|camera|b-?roll|screen|graphic";
+export const AUDIO_NAMES = "audio|voice|vo|narration|narrator|dialogue|dialog|script|line|copy|speech";
+const VISUAL_NAME = new RegExp(`^(?:${VISUAL_NAMES})s?$`, "i");
+const WORDS_NAME = /^words\s*:?$/i;
+const AUDIO_NAME = new RegExp(`^(?:(?:${AUDIO_NAMES}|voice[ -]?over)s?|words)$`, "i");
+
 const SPOKEN = /^(?:dialog(?:ue)?|narration|vo|voiceover|script)s?$/;
 // why: a dash or "N/A" fills a cell without putting anything in it.
 const NOTHING = /^(?:[\p{Pd}\u2212]+|n\/a|none)?$/iu;
@@ -27,6 +33,28 @@ export function leftOutColumns(header: readonly string[], used: (column: number)
     const filled = cells(column).map(plain).filter(text => !NOTHING.test(text) && text !== unset);
     return !filled.length || NUMBERING.test(name) && filled.every(text => ROW_NUMBER.test(text)) ? [] : [name];
   });
+}
+
+function fullestColumn(header: readonly string[], name: RegExp, cells: ColumnCells): number {
+  let best = -1;
+  header.forEach((cell, i) => {
+    if (name.test(cell.trim()) && (best === -1 || textIn(cells(i)) > textIn(cells(best)))) best = i;
+  });
+  return best;
+}
+
+// why: a word such as "Action" can be a first beat's own text, so only names for both columns make a row the headings
+export function namedPair(header: readonly string[], visual: number, audio: number, cells: ColumnCells): readonly [number, number] | null {
+  const numbered = visual !== -1 && cells(visual).every(cell => ROW_NUMBER.test(plain(cell)));
+  const fullest = visual === -1 || numbered ? fullestColumn(header, VISUAL_NAME, cells) : -1;
+  const vi = visual === -1 || fullest !== -1 && textIn(cells(fullest)) ? fullest : visual;
+  const ai = audio === -1 ? fullestColumn(header, AUDIO_NAME, cells) : audio;
+  return vi === -1 || ai === -1 || vi === ai ? null : [vi, ai];
+}
+
+// why: "Words" may be a word count, so it is only the spoken column when no better known heading is
+export function wordsColumn(header: readonly string[], cells: ColumnCells): number {
+  return header.findIndex((cell, i) => WORDS_NAME.test(cell.trim()) && !cells(i).every(text => !plain(text) || ROW_NUMBER.test(plain(text))));
 }
 
 function scriptColumn(header: readonly string[], label: "visual" | "audio", alias: Alias): number {
