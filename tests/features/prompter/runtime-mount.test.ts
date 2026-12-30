@@ -135,6 +135,55 @@ test("prompter runtime uses fake document, preferences, panels and tag container
   }
 });
 
+test("Present marks resolved and missing comments, and follows a co-writer resolving or removing one", () => {
+  harness();
+  const comments = (resolved: string[], ids = ["c1", "c2"]) => ids.map((id) => ({ id, anchorId: id, resolved: resolved.includes(id), replies: [] }));
+  const script = (list: unknown[]) => migrateRows({ rows: [{ id: "a", audioText: "marked" }], comments: list }, fakeMigration().ports);
+  const h = fakePrompterPorts(script(comments(["c2"])));
+  const marked = (id: string): Run[] => [{ text: id, marks: { cmt: [id] } }];
+  let hear: SessionListener | null = null;
+  const runtime = startPrompter({ ...h.ports, text: { ...h.ports.text, cellOf: () => [...marked("c1"), { text: " ", marks: {} }, ...marked("c2"), { text: " ", marks: {} }, ...marked("c3")] },
+    document: { ...h.ports.document, onChange: (listener) => { hear = listener; return () => { hear = null; }; } } });
+  const shown = (): string[] => Array.from(document.querySelectorAll("#prompter-content .cmt-anchor"),
+    (mark) => mark.getAttribute("data-cmt") + (mark.classList.contains("resolved") ? " resolved" : mark.classList.contains("stray") ? " stray" : " open"));
+  const change = (list: unknown[]): void => {
+    h.reader.replace(script(list));
+    (hear as SessionListener | null)?.({ kind: "remote", epoch: 0, generation: 0, changes: { ...NO_CHANGES, docFields: ["comments"] } });
+  };
+  try {
+    runtime.openPrompter();
+    assert.deepEqual(shown(), ["c1 open", "c2 resolved", "c3 stray"]);
+    change(comments(["c1"]));
+    assert.deepEqual(shown(), ["c1 resolved", "c2 open", "c3 stray"]);
+    change(comments([], ["c2"]));
+    assert.deepEqual(shown(), ["c1 stray", "c2 open", "c3 stray"]);
+  } finally { runtime.closePrompter(); runtime.dispose(); }
+});
+
+test("Present draws underlines until they are switched off, and remembers the choice", () => {
+  const h = harness();
+  const runtime = startPrompter(h.ports);
+  const off = (): boolean | undefined => document.getElementById("prompter")?.classList.contains("pp-no-underlines");
+  const button = () => document.getElementById("pp-underlines") as HTMLElement;
+  try {
+    assert.equal(runtime.underlines(), true);
+    runtime.openPrompter();
+    assert.equal(off(), false);
+    assert.equal(button().getAttribute("aria-pressed"), "true");
+    runtime.setPrompterUnderlines(false);
+    assert.equal(h.flags.prompterUnderlines, false);
+    assert.equal(off(), true);
+    assert.equal(button().getAttribute("aria-pressed"), "false");
+    runtime.closePrompter();
+    runtime.openPrompter();
+    assert.equal(runtime.underlines(), false);
+    assert.equal(off(), true);
+    runtime.setPrompterUnderlines(true);
+    assert.equal(off(), false);
+    assert.equal(button().classList.contains("is-active"), true);
+  } finally { runtime.closePrompter(); runtime.dispose(); }
+});
+
 test("Present marks the page while it is open and while it reads, so the flow nav can stay and step aside", () => {
   const h = harness();
   const runtime = startPrompter(h.ports);
@@ -309,6 +358,114 @@ test("Present shows a peer's rewrite of a beat and keeps the word on the reading
     assert.equal(scroller.scrollTop, 800);
   } finally { runtime.dispose(); }
 });
+
+const regroup = {
+  before: [
+    { id: "a", audioText: "One two." }, { id: "b", audioText: "three four five six seven." },
+    { id: "c", audioText: "eight nine ten." }, { id: "d", audioText: "Last one here." }
+  ],
+  split: {
+    list: [
+      { id: "a", audioText: "One two." }, { id: "b", audioText: "three four " }, { id: "new", audioText: "five six seven." },
+      { id: "c", audioText: "eight nine ten." }, { id: "d", audioText: "Last one here." }
+    ],
+    part: { rowsInserted: ["new"], cells: [{ rowId: "b", field: "audioText" as const }] },
+    cue: 2, at: 500, word: "six", readout: "Beat A.3 of 5"
+  },
+  join: {
+    list: [
+      { id: "a", audioText: "One two." }, { id: "b", audioText: "three four five six seven. eight nine ten." },
+      { id: "d", audioText: "Last one here." }
+    ],
+    part: { rowsRemoved: ["c"], cells: [{ rowId: "b", field: "audioText" as const }] },
+    cue: 3, at: 800, word: "nine", readout: "Beat A.2 of 3"
+  }
+};
+
+for (const kind of ["split", "join"] as const) for (const beatMode of [false, true]) {
+  test("A peer's " + kind + " of the beat being read keeps the place with its words, " + (beatMode ? "Beats" : "Scroll"), (t) => {
+    const { list, part, cue, at, word, readout } = regroup[kind];
+    const { runtime, scroller, words, change } = liveBeatHarness(t, regroup.before, beatMode);
+    const reading = () => words()[scroller.scrollTop / 100]?.textContent;
+    try {
+      runtime.openPrompter();
+      if (beatMode) for (let step = beatMode ? 1 : 0; step < cue; step++) runtime.stepBeat(1);
+      scroller.scrollTop = at;
+      assert.equal(reading(), word);
+      change(list, part);
+      assert.equal(reading(), word);
+      assert.equal(scroller.scrollTop, at);
+      if (beatMode) assert.equal(document.getElementById("pp-scene-readout")?.textContent, readout);
+    } finally { runtime.dispose(); }
+  });
+}
+
+const first = { id: "a", audioText: "Repeat this." }, twin = { id: "b", audioText: "Repeat this." };
+const twins = [first, twin, { id: "c", audioText: "Then stop." }];
+const second = { step: true, at: 300 };
+const moves = {
+  "moves it above its twin": {
+    ...second, list: [twin, first, ...twins.slice(2)], part: { rowsMoved: true }, to: 100, readout: "Beat A.1 of 3"
+  },
+  "moves it above its twin and splits another": {
+    ...second, list: [twin, first, { id: "c", audioText: "Then " }, { id: "new", audioText: "stop." }],
+    part: { rowsMoved: true, rowsInserted: ["new"] }, to: 100, readout: "Beat A.1 of 4"
+  },
+  "moves its twin above it and joins the next beat into it": {
+    step: false, at: 100, list: [twin, { id: "a", audioText: "Repeat this. Then stop." }],
+    part: { rowsMoved: true, rowsRemoved: ["c"] }, to: 300, readout: "Beat A.2 of 2"
+  },
+  "moves a beat with other words above it and splits another": {
+    ...second, list: [...twins.slice(2), { id: "a", audioText: "Repeat " }, { id: "new", audioText: "this." }, twin],
+    part: { rowsMoved: true, rowsInserted: ["new"] }, to: 500, readout: "Beat A.4 of 4"
+  }
+};
+
+for (const [name, move] of Object.entries(moves)) for (const beatMode of [false, true]) for (const playing of [false, true]) {
+  const how = (beatMode ? "Beats" : "Scroll") + (playing ? ", playing" : ", paused");
+  test("The place follows the beat being read when a peer " + name + ", " + how, (t) => {
+    const { runtime, scroller, change } = liveBeatHarness(t, twins, beatMode);
+    t.mock.method(globalThis, "requestAnimationFrame", () => 1);
+    try {
+      runtime.openPrompter();
+      if (beatMode && move.step) runtime.stepBeat(1);
+      scroller.scrollTop = move.at;
+      runtime.setPrompterPlaying(playing);
+      change(move.list, move.part);
+      assert.equal(scroller.scrollTop, move.to);
+      assert.equal(runtime.playing(), playing);
+      if (beatMode) assert.equal(document.getElementById("pp-scene-readout")?.textContent, move.readout);
+    } finally { runtime.dispose(); }
+  });
+}
+
+const long = Array.from({ length: 20 }, (_, beat) => ({ id: "r" + beat, audioText: "one two three four five." }));
+const reads = {
+  "an edit": { list: long.map((row) => row.id === "r1" ? { ...row, audioText: "one two new four five." } : row),
+    part: { cells: [{ rowId: "r1", field: "audioText" as const }] }, most: 130 },
+  "a split": { list: long.flatMap((row) => row.id === "r0" ? [{ id: "r0", audioText: "one two " },
+    { id: "new", audioText: "three four five." }] : [row]), part: { rowsInserted: ["new"] }, most: 330 }
+};
+
+for (const [name, { list, part, most }] of Object.entries(reads)) {
+  test("A rebuild for a peer's " + name + " reads the script's words no more than it needs", (t) => {
+    const { runtime, scroller, change } = liveBeatHarness(t, long, true);
+    const frame = t.mock.method(globalThis, "requestAnimationFrame", () => 1);
+    const text = Object.getOwnPropertyDescriptor(win.Node.prototype, "textContent")?.get as (this: Node) => string;
+    try {
+      runtime.openPrompter();
+      scroller.scrollTop = 300;
+      let count = 0;
+      t.mock.getter(win.Node.prototype, "textContent", function (this: HTMLElement) {
+        if (this.classList?.contains("w")) count++;
+        return text.call(this);
+      });
+      change(list, part);
+      if (name === "an edit") (frame.mock.calls.at(-1)?.arguments[0] as FrameRequestCallback)(0);
+      assert.ok(count >= 100 && count <= most, count + " words read");
+    } finally { runtime.dispose(); }
+  });
+}
 
 test("Skip filmed drops a beat a peer marks Filmed while Present is open, and the counter still counts every beat", (t) => {
   const first = { id: "a", audioText: "One." }, last = { id: "c", audioText: "Three." };

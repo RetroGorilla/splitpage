@@ -42,6 +42,7 @@ function setup() {
     prompter: {
       mirror: (on) => { note("prompter.mirror", on); },
       flip: (on) => { note("prompter.flip", on); },
+      underlines: (on) => { note("prompter.underlines", on); },
       beatMode: (on) => { note("prompter.beatMode", on); }
     },
     repaint: (name, value) => { note("repaint", name, value); },
@@ -378,7 +379,7 @@ test("app data import preserves each history, preference and writer call and arg
 
 const VISIBLE_PREFS = {
   theme: "dark", tagIcons: "1", clock: "24", personColor: "#73D4AC", commentAuthor: "Ada", hideShot: "1",
-  prompterMirror: "1", prompterFlip: "0", prompterSceneMode: "1", videoThumbs: "0", rundownMin: "1", scriptScale: "1.5"
+  prompterMirror: "1", prompterFlip: "0", prompterSceneMode: "1", prompterUnderlines: "1", videoThumbs: "0", rundownMin: "1", scriptScale: "1.5"
 };
 
 test("app data import applies the visible settings it wrote at once, and leaves zoom and rundown for the next start", async () => {
@@ -397,6 +398,7 @@ test("app data import applies the visible settings it wrote at once, and leaves 
       ["prompter.mirror", true],
       ["prompter.flip", false],
       ["prompter.beatMode", true],
+      ["prompter.underlines", true],
       ["repaint", "clock", "24"],
       ["repaint", "personColor", "#73D4AC"],
       ["repaint", "commentAuthor", "Ada"]

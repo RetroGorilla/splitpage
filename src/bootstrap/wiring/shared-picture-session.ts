@@ -85,6 +85,7 @@ export function bindSharedPictures(copy: Copy, origin: string, script: string, t
   return {
     confirmedOnRelay: (target: Copy["session"]) => target === session &&
       scannedRevision === session.revision() && pictures.confirmedOnRelay(required),
+    changesArrived: pictures.changesArrived,
     counts: pictures.counts,
     subscribeCounts: pictures.subscribeCounts,
     storageError: pictures.storageError,

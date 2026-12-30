@@ -1,5 +1,5 @@
 import type { LeftOutColumns } from "../../application/formats/import-formats.ts";
-import { audioColumn, leftOutColumns, spokenColumn, visualColumn } from "./script-column.ts";
+import { audioColumn, leftOutColumns, pictureAndWords, spokenColumn, visualColumn } from "./script-column.ts";
 
 const VISUAL_HEAD = /^(?:video|visual|picture|image|shots?|action|camera|b-?roll|screen|graphics?)\b/;
 const AUDIO_HEAD = /^(?:audio|voice|vo|narration|narrator|dialogue|dialog|script|lines?|copy|speech)\b/;
@@ -155,6 +155,9 @@ function scriptColumnsOf(rows: readonly (readonly DocxTableCell[])[], pictureInF
     const hasHeader = head.includes("#") || readsAsLabel(head[vi] ?? "") && readsAsLabel(head[ai] ?? "");
     return { reference: firstRow, vi, ai: hasHeader ? spokenColumn(head, ai, vi, cells) : ai, hasHeader };
   }
+
+  const pair = ai === -1 && !pictureInFirstRow ? pictureAndWords(head, cells, rows) : null;
+  if (pair) return { reference: firstRow, vi: pair[0], ai: pair[1], hasHeader: true };
 
   const used = new Set<number>(), withText = new Set<number>();
   const reference = usualRow(rows);

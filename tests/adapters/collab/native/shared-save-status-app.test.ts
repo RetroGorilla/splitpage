@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { after, before, test, type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { messageYjsUpdate } from "y-protocols/sync";
+import { messageYjsSyncStep2, messageYjsUpdate } from "y-protocols/sync";
 import { MessageType } from "@hocuspocus/provider";
 import { IDBObjectStore } from "fake-indexeddb";
 import { createDecoder, readVarString, readVarUint } from "lib0/decoding";
@@ -12,6 +12,7 @@ import { bootApp, closeApp } from "../../../../src/test/_app-boot.mjs";
 import { createMemoryBackend, has, hydrateBlobImages, intern, persist, setBackend } from "../../../../src/adapters/storage/02c-blobs.ts";
 import { pictureArrivals } from "../../../../src/bootstrap/wiring/ports/pictures.ts";
 import { image } from "../../../../src/test/golden-helpers.mjs";
+import { documentToFormat4 } from "../../../../src/adapters/collab/format4/convert.ts";
 import { convertJoinHead } from "../../../../src/adapters/collab/native/convert-joins.ts";
 import { parseSplitpageFile } from "../../../../src/adapters/formats/splitpage-file.ts";
 import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
@@ -35,11 +36,11 @@ import { currentDocument, sharedSession } from "../../../../src/bootstrap/wiring
 import { leaveRunningSharedSession } from "../../../../src/bootstrap/wiring/shared-session.ts";
 import { writerControls } from "../../../../src/bootstrap/wiring/writer.ts";
 import { capture, REPLICAS, seedSession, typeAt } from "./local-store-fixture.ts";
-import { png } from "./helpers.ts";
+import { cells, png } from "./helpers.ts";
 import { sharedHook as hook } from "./shared-hook.ts";
 import { eventResult } from "./indexeddb-fixture.ts";
 import { NAME, ORIGIN, serverHarness } from "./server-harness.ts";
-import { RelayBridge, RelaySignals } from "./relay-harness.ts";
+import { relayFrameType, RelayBridge, RelaySignals } from "./relay-harness.ts";
 
 function el(id: string): HTMLElement {
   return document.getElementById(id) as HTMLElement;
@@ -309,6 +310,70 @@ test("a real picture quota refusal withholds the server label before and after r
   assert.deepEqual(uploads.slice(beforeReopen), [413]);
   assert.equal(told.length, 1, JSON.stringify(told));
   toggleFileMenu(false);
+  assert.deepEqual(await hook().leave(), { ok: true });
+});
+
+test("a picture added offline to a full script is shared once the relay hears that another was removed", { timeout: 20_000 }, async t => {
+  const kit = serverHarness(t);
+  const document = migrateRows({ schema: 2, title: "Full", docId: "full-offline", rows: [{ id: "R", audioText: "Beat" }] });
+  const state = documentToFormat4(document, cells);
+  kit.provision(NAME);
+  {
+    using db = openWriter(kit.directory);
+    db.prepare("INSERT INTO documents (name, state) VALUES (?, ?)").run(NAME, state);
+  }
+  const port = await kit.launch().port();
+  const bridge = new RelayBridge(`ws://127.0.0.1:${port}`, new RelaySignals(t.signal), ORIGIN);
+  t.after(() => bridge.close());
+  const relayUrl = await bridge.listen();
+  const bridgeOrigin = new URL(relayUrl).host;
+  const uploads: number[] = [];
+  const realFetch = globalThis.fetch;
+  t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => {
+    const response = await realFetch(String(input).replace(`http://${bridgeOrigin}/`, `http://127.0.0.1:${port}/`), init);
+    if (init?.method === "PUT") uploads.push(response.status);
+    return response;
+  });
+  assert.deepEqual(await hook().enterRetained({
+    deployment: "status-offline-room", script: NAME, relayUrl, invitation: { token: kit.invitation().token, state }
+  }), { ok: true });
+  t.after(async () => { if (sharedSession()) await hook().leave(); });
+  const removed = intern(Uint8Array.from([...png, 1])), added = intern(Uint8Array.from([...png, 2]));
+  assert.ok(removed && added);
+  assert.deepEqual(await persist([removed.sha256, added.sha256]), []);
+  const { nativeEditorRecords } = await import("../../../../src/bootstrap/wiring/shared-session.ts");
+  const row = currentDocument()?.rows[0];
+  assert.ok(row);
+  const gallery = (change: Parameters<NonNullable<ReturnType<typeof nativeEditorRecords>>["gallery"]>[2]) =>
+    assert.equal(nativeEditorRecords()?.gallery(row.id, "Gallery changed", change).changed, true);
+  gallery(r => { addGalleryPicture(r, removed, "removed.png"); return true; });
+  await waitUntil(() => uploads.length === 1 && el("btn-save").textContent === "Saved to server", t.signal);
+  {
+    using db = openWriter(kit.directory);
+    db.prepare("UPDATE script_pictures SET bytes = ? WHERE script = ?").run(200 * 1024 * 1024, NAME);
+  }
+
+  const heldBack: (() => void)[] = [];
+  let holding = true;
+  bridge.configure = link => {
+    link.upload = (data, forward) => {
+      const type = relayFrameType(data);
+      if (holding && (type === messageYjsSyncStep2 || type === messageYjsUpdate)) heldBack.push(forward);
+      else forward();
+    };
+  };
+  bridge.links[0]?.cut();
+  await waitUntil(() => el("btn-save").textContent === "Offline · saved on this device", t.signal);
+  gallery(r => removeGallerySlot(r, 0));
+  await waitUntil(() => !currentDocument()?.rows[0]?.imageRef, t.signal);
+  gallery(r => { addGalleryPicture(r, added, "added.png"); return true; });
+  await waitUntil(() => uploads.length === 2 && heldBack.length > 0
+    && collaborationState().snapshot().pictures.refused === "in-use-full", t.signal);
+  assert.deepEqual(uploads, [201, 413]);
+  holding = false;
+  for (const forward of heldBack) forward();
+  await waitUntil(() => el("btn-save").textContent === "Saved to server", t.signal);
+  assert.deepEqual(uploads, [201, 413, 201]);
   assert.deepEqual(await hook().leave(), { ok: true });
 });
 

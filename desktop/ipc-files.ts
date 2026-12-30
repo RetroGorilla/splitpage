@@ -138,7 +138,7 @@ function createFileIpc({
       }
       // why: a save still current opens its file before it lets the pick go, so checking open files last leaves no gap;
       // a displaced save opens nothing, and claim refuses its file
-      if ((typeof chosen === "string" && reservedCopyPath?.(chosen)) || tabOnFile(chosen, me?.id)) {
+      if ((typeof chosen === "string" && reservedCopyPath?.(chosen)) || mayBeCopy === "kept" || tabOnFile(chosen, me?.id)) {
         if (asker && id !== null) savePicks.release(asker.tabId, id);
         warnPickRefused(event, `${path.basename(chosen)} is already open in another tab.`,
           "Saving over it from here would leave two tabs editing one file, " +

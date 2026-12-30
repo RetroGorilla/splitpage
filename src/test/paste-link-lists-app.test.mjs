@@ -50,10 +50,24 @@ const kept = {
   "with an outline number inside it": [`1. ${A}\n1.1. ${B}`, `<ol><li>${copied("Tides")}<ol>${items(copied("Boats", B))}</ol></li></ol>`, [`1. ${link("Tides")}`, `1. ${link("Boats", B)}`]],
   "that passes 1000": [`999. ${A}\n1000. ${B}`, `<ol start="999">${TWO}</ol>`, [`999. ${link("Tides")}`, `1000. ${link("Boats", B)}`]],
   "that Markdown numbers 1. throughout": [`# Plan\n\n1. [Tides](${A})\n1. [Boats](${B})\n\nDo **not** go`, `<h1>Plan</h1><ol>${TWO}</ol><p>Do <strong>not</strong> go</p>`,
-    ["Plan", ...TITLES, "Do <strong>not</strong> go"]]
+    ["Plan", ...TITLES, "Do <strong>not</strong> go"]],
+  "of one link whose address the plain text gives after itself": [`- ${A} <${A}>`, `<ul>${items(copied("Tides"))}</ul>`, [`• ${link("Tides")}`], ["Split"]],
+  "of one address that is its own title and follows itself": [`- ${A} (${A})`, `<ul>${items(copied(A))}</ul>`, [`• ${link(A)}`], ["Split"]],
+  "with letters from its middle": ["B. Jones sits\nC. Brown leaves", `<ol>${items(`${copied("Jones")} sits`, "Brown leaves")}</ol>`, [`1. ${link("Jones")} sits`, "2. Brown leaves"]],
+  "with a repeated address beside an address with no space in front of it": [`- ${A}\n- ${A}\n- —${B}`, `<ul>${items(copied("Tides"), `—${copied(B, B)}`)}</ul>`, [`• ${link("Tides")}`, `• —${link(B, B)}`], ["Split"]],
+  "with a repeated address beside a link whose address the plain text lacks": [`- ${A}\n- ${A}\n- Boats`, `<ul>${items(copied("Tides"), copied("Boats", B))}</ul>`, [`• ${link("Tides")}`, `• ${link("Boats", B)}`], ["Split"]],
+  "with one partly bold link":[`- ${A}\n- Go`, `<ul>${items(copied("Tide <b>tables</b>"), "Go")}</ul>`, [`• ${link("Tide <strong>tables</strong>")}`, "• Go"]]
 };
 
 const lost = {
+  "a second address that differs only in capitals": [`${A}?id=AbC (${A}?id=abc)`, `<p>${copied("Tides", `${A}?id=AbC`)}</p>`, [`${link(`${A}?id=AbC`, `${A}?id=AbC`)} (${link(`${A}?id=abc`, `${A}?id=abc`)})`]],
+  "a second path that differs only in capitals": [`${A} <https://example.com/Tides>`, `<p>${copied("Tides")}</p>`, [`${link(A)} &lt;${link("https://example.com/Tides", "https://example.com/Tides")}&gt;`], ["Split"]],
+  "a repeated address with one link":[`${A}\n${A}`, `<p>${copied("Tides")}</p>`, [link(A), link(A)]],
+  "a repeated address with one partly bold link": [`${A}\n${A}`, `<p>${copied("Tide <b>tables</b>")}</p>`, [link(A), link(A)]],
+  "a repeated address that is its own title": [`${A}\n${A}\nGo`, `<p>${copied(A)}</p><p><b>Go</b></p>`, [link(A), link(A), "Go"]],
+  "a third copy of an address with two links": [`${A}\n${A}\n${A}`, `<p>${copied("Tides")}</p><p>${copied("Tide tables")}</p>`, [link(A), link(A), link(A)]],
+  "the address of a link on a space": [`Read ${A}`, `<p>Read ${copied(" ")}</p>`, [`Read ${link(A)}`]],
+  "the address of a link on an invisible sign": [`Read ${A}`, `<p>Read ${copied("\u200b")}</p>`, [`Read ${link(A)}`]],
   "a word beside an address that ends in a bracket": [`Not ${FILM}`, copied("Alien", FILM), [`Not ${link(FILM, FILM)}`]],
   "a numbered script line": [`5. ${A}`, `<p>${copied("Tides")}</p>`, [`5. ${link(A)}`]],
   "a numbered script line above a list": [`5. ${A}\n1. ${B}`, `<p>${copied("Tides")}</p><ol>${items(copied("Boats", B))}</ol>`, [`5. ${link(A)}`, `1. ${link(B, B)}`]],

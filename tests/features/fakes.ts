@@ -325,7 +325,7 @@ export function fakePrompterPorts(initial: DocumentView | null = null) {
   const calls: unknown[][] = [];
   const state = { open: false, playing: false, skipShot: false, voice: false };
   let textColor = "white";
-  const flags = { prompterMirror: false, prompterFlip: false, prompterSceneMode: false };
+  const flags = { prompterMirror: false, prompterFlip: false, prompterSceneMode: false, prompterUnderlines: true };
   const cellOf: TextServices["cellOf"] = (html) => [{ text: String(html ?? ""), marks: {} }];
   const ports: PrompterFeaturePorts = {
     entry: { before: () => null }, openingActivity: { track: work => work() },

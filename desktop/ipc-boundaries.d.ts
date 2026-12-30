@@ -63,7 +63,7 @@ export interface DesktopMainCommon {
 export interface DesktopFileIpcDependencies extends Pick<DesktopMainCommon, "tabOf" | "fileIds" | "recents" | "testMode">, Pick<ReturnType<typeof createTabRegistry>, "tabOnFile"> {
   fileKeys: Pick<FileKeys, "read" | "same">;
   reservedCopyPath?: (absPath: string) => boolean;
-  mayBeCopyPath?: (absPath: string) => Promise<boolean>;
+  mayBeCopyPath?: (absPath: string) => Promise<"kept" | "maybe" | null>;
   documentsPath: () => string;
   dialog: {
     showOpenDialog: (parent: BrowserWindow | undefined, options: Parameters<Dialog["showOpenDialog"]>[0]) => ReturnType<Dialog["showOpenDialog"]>;

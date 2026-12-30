@@ -36,7 +36,28 @@ const lost = {
 const kept = {
   "a list that holds every word": ["Do go\nStay", ITEMS, "1. Do <strong>go</strong><br>2. Stay"],
   "a list the plain text numbers differently": ["a) Do go\nb) Stay", ITEMS, "1. Do <strong>go</strong><br>2. Stay"],
-  "a list when the plain text is a placeholder": ["x", ITEMS, "1. Do <strong>go</strong><br>2. Stay"]
+  "a list when the plain text is a placeholder": ["x", ITEMS, "1. Do <strong>go</strong><br>2. Stay"],
+  "bullets the plain text numbers from 1": ["1. Do go\n2. Stay", ITEMS.replaceAll("ol>", "ul>"), "• Do <strong>go</strong><br>• Stay"],
+  "part of a numbered list": ["3. Do go\n4. Stay", ITEMS, "1. Do <strong>go</strong><br>2. Stay"],
+  "part of a lettered list": ["B. Do go\nC. Stay", ITEMS, "1. Do <strong>go</strong><br>2. Stay"],
+  "a lettered list copied from the middle of its first item": ["Smith enters\nB. Jones sits\nC. Brown leaves", "<ol><li><b>Smith</b> enters</li><li>Jones sits</li><li>Brown leaves</li></ol>",
+    "1. <strong>Smith</strong> enters<br>2. Jones sits<br>3. Brown leaves"],
+  "a Roman list copied from the middle of its first item": ["Do go\nii. Stay\niii. Sit", ITEMS.replace("</ol>", "<li>Sit</li></ol>"), "1. Do <strong>go</strong><br>2. Stay<br>3. Sit"],
+  "bullets the plain text letters from B": ["B. Do go\nC. Stay", ITEMS.replaceAll("ol>", "ul>"), "• Do <strong>go</strong><br>• Stay"],
+  "a lettered list with a paragraph in it": ["A. Do go\nWait\nB. Stay", "<ol><li>Do <b>go</b></li></ol><p>Wait</p><ol start=2><li>Stay</li></ol>", "1. Do <strong>go</strong><br>Wait<br>2. Stay"],
+  "a lettered list with a list inside it": ["A. Do go\n  i. Now\n  ii. Then\nB. Stay", "<ol><li>Do <b>go</b><ol><li>Now</li><li>Then</li></ol></li><li>Stay</li></ol>",
+    "1. Do <strong>go</strong><br>1. Now<br>2. Then<br>2. Stay"],
+  "two lettered lists in one": ["A. Do go\nB. Stay\nA. Sit\nB. Run", ITEMS.replace("</ol>", "<li>Sit</li><li>Run</li></ol>"), "1. Do <strong>go</strong><br>2. Stay<br>3. Sit<br>4. Run"],
+  "a list Markdown numbers 1. throughout": ["1. Do go\n1. Stay", ITEMS, "1. Do <strong>go</strong><br>2. Stay"],
+  "a list copied from the middle of its first item": ["Do go\n2. Stay", ITEMS, "1. Do <strong>go</strong><br>2. Stay"],
+  "a list that counts down": ["2. Do go\n1. Stay", ITEMS.replace("<ol>", "<ol reversed>"), "2. Do <strong>go</strong><br>1. Stay"],
+  "one item of a lettered list": ["B. Do go", "<ol><li>Do <b>go</b></li></ol>", "1. Do <strong>go</strong>"],
+  "one item of a numbered list": ["7. Do go", "<ol><li>Do <b>go</b></li></ol>", "1. Do <strong>go</strong>"],
+  "a lettered list of two copied from inside its first item": ["Do go\nB. Stay", ITEMS, "1. Do <strong>go</strong><br>2. Stay"],
+  "part of a numbered list copied from inside its first item": ["Do go\n14. Stay\n15. Sit", ITEMS.replace("</ol>", "<li>Sit</li></ol>"), "1. Do <strong>go</strong><br>2. Stay<br>3. Sit"],
+  "part of a numbered list that the HTML bullets": ["12. Do go\n13. Stay", ITEMS.replaceAll("ol>", "ul>"), "• Do <strong>go</strong><br>• Stay"],
+  "a list inside a list": ["1. Do go\n  a. Now\n  b. Then\n2. Stay", "<ol><li>Do <b>go</b><ol><li>Now</li><li>Then</li></ol></li><li>Stay</li></ol>",
+    "1. Do <strong>go</strong><br>1. Now<br>2. Then<br>2. Stay"]
 };
 
 for (const mode of ["legacy", "native", "shared"]) {
@@ -67,18 +88,29 @@ for (const mode of ["legacy", "native", "shared"]) {
 }
 
 for (const mode of ["native", "shared"]) {
+  const pasteIntoWriter = async (t, plain, html) => {
+    captureNotices(t);
+    await openEditor(t, mode, { schema: 5, title: "Paste", rows: rows() });
+    writerControls().openWriter();
+    t.after(() => writerControls().closeWriter());
+    await settle();
+    select({ kind: "beat", rowId: "r1", offset: 0 });
+    paste(document.getElementById("writer-doc"), plain, html);
+    await settle();
+    return currentDocument().rows.map(row => row.audioText).filter(text => text !== "Next").join("\n").replaceAll("<br>", "\n");
+  };
+
   for (const [name, [plain, html]] of Object.entries(lost)) {
     test(`${mode} Writer: ${name} does not hide a lost word`, async t => {
-      captureNotices(t);
-      await openEditor(t, mode, { schema: 5, title: "Paste", rows: rows() });
-      writerControls().openWriter();
-      t.after(() => writerControls().closeWriter());
-      await settle();
-      select({ kind: "beat", rowId: "r1", offset: 0 });
-      paste(document.getElementById("writer-doc"), plain, html);
-      await settle();
-      const beats = currentDocument().rows.map(row => row.audioText).filter(text => text !== "Next");
-      assert.equal(beats.join("\n").replaceAll("<br>", "\n"), plain);
+      assert.equal(await pasteIntoWriter(t, plain, html), plain);
+    });
+  }
+
+  for (const [name, [plain, html, expected]] of Object.entries(kept)) {
+    // why: a letter alone can be the writer's own word, and Write never drops one
+    if (plain === "x") continue;
+    test(`${mode} Writer: ${name} keeps its formatting`, async t => {
+      assert.equal(await pasteIntoWriter(t, plain, html), expected.replaceAll("<br>", "\n"));
     });
   }
 }
