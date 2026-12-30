@@ -12,8 +12,8 @@ import { openNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { sharedUndoRoute } from "../bootstrap/wiring/undo.ts";
 import { closeWorkspace, openWorkspace, openWorkspaceInspector } from "../bootstrap/wiring/ports/workspace.ts";
-import { registryKey } from "../core/document/tags.ts";
-import { addTagItem, openProductionPanel } from "../features/tags/panels.ts";
+import { registryKey, tagRepeatName } from "../core/document/tags.ts";
+import { addTagItem, bulkDeleteSelected, deleteTagFromList, openProductionPanel, toggleCardSelection } from "../features/tags/panels.ts";
 import { BEATS_MIME, buildBeatPayload } from "../features/clipboard/beat-clip.ts";
 import { setCellSelection } from "../features/common/cell-selection.ts";
 
@@ -419,6 +419,29 @@ test("a beat pasted from another script brings its effect's own details beside o
   assert.deepEqual([item.status, item.notes, item.path, doc.people.find(person => person.id === item.owner)?.name], ["needed", "theirs", "theirs.mov", "Ann"]);
   assert.deepEqual(doc.productionTags.filter(tag => tag.name === "rapi").map(tag => [tag.notes, tag.status]), [["ours", "have"]]);
 });
+
+for (const mode of ["solo", "shared"]) for (const bulk of [false, true]) {
+  test(`${mode}: ${bulk ? "a bulk delete" : "Delete"} of a row takes the leftovers hidden behind it, in one Undo step`, { timeout: 20000 }, async t => {
+    const doc = source(), name = seed => tagRepeatName("vfx", "rapi", seed);
+    doc.rows[1].visualText = "a " + label(name("live"), "rapid zoom") + " here";
+    for (const row of [doc.rows[0], doc.rows[2]]) row.visualText = "none";
+    const item = (seed, details) => ({ id: "t_" + seed, cat: "vfx", name: name(seed), notes: "Keep it fast", ...details });
+    doc.productionTags = [item("one"), item("two"), item("three"), item("four"), item("live", { notes: "Live" }), { id: "t_lut", cat: "vfx", name: "LUT grade" }];
+    openSolo(t, doc);
+    t.after(closeWorkspace);
+    if (mode === "shared") await share(t);
+    openProductionPanel();
+    const cards = () => [...document.querySelectorAll("#production-list .tag-entity")].map(card => card.dataset.key);
+    const before = structuredClone(currentDocument().productionTags), shown = cards().find(key => /rapi/.test(key) && key !== registryKey("vfx", name("live")));
+    assert.equal(cards().length, 3, "the four leftovers show as one row");
+    if (bulk) { toggleCardSelection(shown); bulkDeleteSelected(); } else deleteTagFromList(shown);
+    await Promise.resolve();
+    assert.deepEqual(currentDocument().productionTags.map(tag => tag.name).sort(), ["LUT grade", name("live")].sort());
+    undo();
+    await Promise.resolve();
+    assert.deepEqual(currentDocument().productionTags, before);
+  });
+}
 
 test("a change made from a row that another person has since moved is refused, not given to the effect now there", t => {
   const doc = source();

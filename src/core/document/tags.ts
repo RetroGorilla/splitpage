@@ -137,6 +137,11 @@ export function tagPlaceStem(name: string): string {
   return normalizeTagName(placeStem(name));
 }
 
+// why: a name cut at a space loses that letter too, so one letter below the limit may also be a cut name
+export function keepsWholeTagWords(name: string): boolean {
+  return Array.from(tagPlaceWords(name)).length < PLACE_WORDS_MAX - 1;
+}
+
 export function sameTagPlaceStem(a: string, b: string): boolean {
   return tagPlaceStem(a) === tagPlaceStem(b);
 }

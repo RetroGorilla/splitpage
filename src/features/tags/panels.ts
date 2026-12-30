@@ -9,7 +9,7 @@ import type { TagPanelPorts } from "./ports.ts";
 import type { RemoveTagPorts, RenameTagPorts } from "../../application/commands/production-actions.ts";
 import type { TagChange, OwnerChoice } from "../../application/commands/production-records.ts";
 import type { RegistryEditor, SharedTagRenameRun, TagPlaceRef } from "../../application/commands/registry-editor.ts";
-import { PLACE_CATEGORIES, isPlacedItem, productionPlaces, shownTagName, withoutSpentPlaces } from "../../core/production/places.ts";
+import { PLACE_CATEGORIES, isPlacedItem, productionPlaces, shownTagName, withHiddenPlaces, withoutSpentPlaces } from "../../core/production/places.ts";
 import type { ProductionPlace } from "../../core/production/places.ts";
 import type { Command, DeepReadonly, DocumentView } from "../../application/session/document-session.ts";
 import type { PresentedProductionEntry } from "../../core/production/index.ts";
@@ -1267,10 +1267,10 @@ function sharedRegistryLife() {
   return shared.standalone?.() ? null : shared.native?.() ?? null;
 }
 
-function removeTags(items: readonly PresentedProductionEntry[], rewrites: boolean, command: () => Command): RecordCommandRun {
-  const shared = (ports as TagPanelPorts).shared;
+function removeTags(chosen: readonly PresentedProductionEntry[], rewrites: boolean, command: (items: readonly PresentedProductionEntry[]) => Command): RecordCommandRun {
+  const shared = (ports as TagPanelPorts).shared, items = withHiddenPlaces(productionEntries(), chosen);
   const native = shared.native?.();
-  if (!native) return editRecords(command());
+  if (!native) return editRecords(command(items));
   const ids = items.flatMap(item => item.id ? [item.id] : []);
   if (ids.length !== items.length) {
     shared.refused({ kind: "rejected", reason: "not shared" });
@@ -1388,7 +1388,7 @@ function removeLabelsShared(native: RegistryEditor, item: PresentedProductionEnt
 export function deleteTagFromList(key: string | null): void {
   const item = findTagByKey(key);
   if (!item) return;
-  if (removeTags([item], false, () => deleteTagsCommand([{ cat: item.cat.id, name: item.name, unlabel: false }], function () { return []; }, (ports as TagPanelPorts).edits.stamps)).held) return;
+  if (removeTags([item], false, items => deleteTagsCommand(items.map(item => ({ ...tagRef(item), unlabel: false })), function () { return []; }, (ports as TagPanelPorts).edits.stamps)).held) return;
   (ports as TagPanelPorts).notices.show("Deleted " + shownName(item) + " from the production list", "ok");
 }
 
@@ -1573,7 +1573,7 @@ export function bulkDeleteSelected() {
   const labelled = items.filter(function (item) { return !item.orphaned; }).map(tagRef);
   const unlabelled = (ports as TagPanelPorts).document.read(function (doc) { return retagMentions((ports as TagPanelPorts).text, doc, labelled); });
   if (!sharedRegistryLife()) (ports as TagPanelPorts).selection.clear();
-  if (removeTags(items, labelled.length > 0, () => deleteTagsCommand(items.map(function (item) {
+  if (removeTags(items, labelled.length > 0, all => deleteTagsCommand(all.map(function (item) {
     return { cat: item.cat.id, name: item.name, unlabel: !item.orphaned };
   }), retagRewrites((ports as TagPanelPorts).text, labelled, null), (ports as TagPanelPorts).edits.stamps)).held) return;
   (ports as TagPanelPorts).selection.clear();

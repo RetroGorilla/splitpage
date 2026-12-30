@@ -4,7 +4,7 @@ import { dom } from "../../../src/test/_dom.mjs";
 import { migrateRows } from "../../../src/bootstrap/document-ports.ts";
 import { text } from "../../../src/bootstrap/wiring/ports/text.ts";
 import { tagPlaceName, tagRepeatName } from "../../../src/core/document/tags.ts";
-import { placeRows, productionPlaces, shownTagName, trackPlaces, withoutSpentPlaces } from "../../../src/core/production/places.ts";
+import { placeRows, productionPlaces, shownTagName, trackPlaces, withHiddenPlaces, withoutSpentPlaces } from "../../../src/core/production/places.ts";
 import { deriveProductionIndex } from "../../../src/core/production/tags.ts";
 
 after(() => { dom.window.close(); });
@@ -174,6 +174,26 @@ test("an item left over from a repeat goes from the lists only when another repe
   const long = "a long effect name that goes on well past the sixty letters a repeat keeps ", east = tagRepeatName("vfx", long + "east", "x");
   assert.deepEqual(left(item(long + "east", "east"), item(east, "east"), item(long + "west")), [long + "east", east, long + "west"], "another effect that starts the same stays");
   assert.deepEqual(left(item("flare", "flare"), item(tagRepeatName("vfx", "zoom", "x"))), ["flare", tagRepeatName("vfx", "zoom", "x")]);
+  const filled = item(tagRepeatName("vfx", long + "east", "y"), "", { notes: "Dawn" });
+  assert.deepEqual(left(item(long + "east", "east", { notes: "" }), item(long + "west", "west", { notes: "Dawn" }), filled), [long + "east", long + "west", filled.name], "a cut name never hides");
+  for (const [words, hides] of [["w".repeat(58), true], ["w".repeat(59), false], ["w".repeat(60), false], ["w".repeat(59) + " west", false], ["🌞".repeat(58), true]] as const) {
+    const spare = tagRepeatName("vfx", words, "z");
+    assert.deepEqual(left(item(words, "here"), item(spare)), hides ? [words] : [words, spare], String(words.length));
+  }
+});
+
+test("deleting an item takes the leftovers that only it hid", () => {
+  const name = (seed: string) => tagRepeatName("vfx", "zoom", seed);
+  const item = (name: string, words = "", details: Readonly<Record<string, unknown>> = {}) => ({ key: "vfx " + name, name, status: "needed", notes: "Fast", ...details,
+    mentions: (words ? [{ rowId: "A", rowIndex: 0, field: "visualText", text: words }] : []) as { rowId: string; rowIndex: number; field: string; text: string; cue?: true }[] });
+  const [one, two, three, blank] = [item(name("1")), item(name("2")), item(name("3")), item(name("4"), "", { notes: "" })];
+  const own = item(name("5"), "", { notes: "Slow" }), live = item(name("6"), "zoom");
+  assert.deepEqual(withHiddenPlaces([one, two, three], [one]), [one, two, three]);
+  assert.deepEqual(withHiddenPlaces([one, two, blank, own], [one]), [one, two], "another shown item still hides the blank one");
+  assert.deepEqual(withHiddenPlaces([one, two, blank, own], [one, own]), [one, own, two, blank]);
+  assert.deepEqual(withHiddenPlaces([live, one, two], [live]), [live, one, two]);
+  assert.deepEqual(withHiddenPlaces([item("zoom", "zoom"), live, one], [live]), [live], "an item that stays keeps hiding them");
+  assert.deepEqual(withHiddenPlaces([one, item("flare")], [item("flare")]).map(({ name }) => name), ["flare"]);
 });
 
 test("a tag on spaces alone shows its item's words, never its stored key", () => {

@@ -1,5 +1,5 @@
 import { TAG_STATUS_IDS, unmergedTagEdits } from "../../../core/document/tags.ts";
-import type { UnmergedTagEdit } from "../../../core/document/validated.ts";
+import type { DocumentTag, UnmergedTagEdit } from "../../../core/document/validated.ts";
 import type * as Y from "yjs";
 import { decodeNativeValue, nativeFieldKey } from "./values.ts";
 
@@ -8,6 +8,10 @@ export const NATIVE_TAG_FIELDS = { notes: "", owner: "", status: TAG_STATUS_IDS[
 type NativeTagField = keyof typeof NATIVE_TAG_FIELDS;
 
 export const nativeTagFields = ["notes", "owner", "status", "path"] as const;
+
+export function filledNativeTagFields(tag: DocumentTag | null | undefined): Partial<Record<NativeTagField, string>> {
+  return Object.fromEntries(nativeTagFields.flatMap(field => tag?.[field] ? [[field, tag[field]]] : []));
+}
 
 export function nativeTagCounterKey(field: NativeTagField): string {
   return "tag-counter:" + field;

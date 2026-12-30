@@ -75,8 +75,17 @@ its label is removed. In a script with one writer, Undo removes both.
 So an item can be left over after Undo, when its words are deleted or its label is removed. The lists hide it
 (`withoutSpentPlaces` in `src/core/production/places.ts`) while it is `needed`, holds no unmerged edit, and says nothing
 in owner, notes or path that another item of the same words does not say too. Only a repeat's item is ever hidden. An
-item with a plain name stays under "Not in the script", since a person may have added it by hand. Tests: `tests/adapters/collab/format4/repeat-own-item.test.ts`,
-`tests/core/production/places.test.ts`.
+item with a plain name stays under "Not in the script", since a person may have added it by hand. A repeat's name keeps
+60 characters of the words, so an item whose words may have been cut is never hidden either.
+
+Deleting an item from a list also deletes the leftovers that only it was hiding (`withHiddenPlaces`), in one Undo step.
+When a co-writer labels the words of such a leftover at the same moment, the label keeps the item's details: the reader
+takes them from the deleted record (`keepDeletedDetails` in `src/adapters/collab/native/registry-projection.ts`).
+
+A leftover keeps the details it had. After the other item's file or note changes it no longer says the same, so it shows
+under "Not in the script", and tagging its words again returns to the old details. Tests:
+`tests/adapters/collab/format4/repeat-own-item.test.ts`, `tests/core/production/places.test.ts`,
+`src/test/post-places-app.test.mjs`.
 
 **Plain text is literal from schema 3.** Names, notes, paths, Packaging words
 and comment authors, assignees and quotes are kept as typed, angle brackets
