@@ -258,7 +258,10 @@ function createNativeReplicaIpc(userData: string, readNativeMembership: typeof R
     }
   }
 
-  return Object.assign(handle, { media });
+  // why: a tab building a shared script hears of a file only once it has joined, and the file would then end that session
+  const holds = (owner: Renderer) => [...leases.values()].some(lease => lease?.owner === owner && !lease.close);
+
+  return Object.assign(handle, { media, holds });
 }
 
 export type { createNativeReplicaIpc, LocalMediaAccess };
