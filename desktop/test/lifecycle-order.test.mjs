@@ -1777,6 +1777,7 @@ for (const again of ["later", "at once"]) {
     const other = closedEarlier(w, "other.md");
     const rec = w.window();
     const tab = w.tab(rec, "F", { file: w.existing });
+    w.flushes.set("?", "ok-without-copy");
     w.main.finishLaunchRestore();
     await slowDrive(300, async () => {
       w.app.quit();
@@ -2119,6 +2120,7 @@ test("a file handed over while the shown blank tab closes with others gets a tab
   w.tab(rec, "F", { file: w.existing });
   const blank = w.tab(rec, "T1");
   blank.ready = true;
+  w.flushes.set("T1", "ok");
   w.main.finishLaunchRestore();
   await slowDrive(300, async () => {
     closeOthersOf(w, kept);
@@ -2272,6 +2274,56 @@ test("quit without file tabs rechecks before settling", async (w) => {
     "quit done"
   ]);
 });
+
+const LEAVES = {
+  "quitting": (w) => { w.app.quit(); },
+  "restarting to update": (w) => { void w.main.quitToInstall(() => {}); },
+  "closing the window": (w, tab) => { w.main.windowsById.get(tab.windowId).win.close(); },
+  "closing the tab": (w, tab) => { w.main.requestCloseTab(tab.id); }
+};
+
+for (const [how, leave] of Object.entries(LEAVES)) {
+  for (const file of [true, false]) {
+    const setUp = (w) => {
+      const tab = w.tab(w.window(), "T1", { file: file ? w.existing : undefined });
+      if (how === "closing the tab") w.tab(w.main.windowsById.get(tab.windowId), "T2");
+      tab.ready = true;
+      w.start();
+      return tab;
+    };
+    const kind = file ? "a file" : "an untitled script";
+    const asks = (w) => w.dialogs.filter(({ options }) => options.message === "You have unsaved changes").length;
+
+    test(`${how} asks about words typed into ${kind} that its busy page has not reported yet`, async (w) => {
+      const tab = setUp(w);
+      w.flushes.set("T1", "ok");
+      w.onFlushAnswer = () => w.send(tab, "set-document-state", { title: "T1", dirty: true });
+      w.answers.push("cancel");
+      leave(w, tab);
+      await soon(() => asks(w));
+      await wait(50);
+      assert.equal(asks(w), 1, w.entries.join("\n"));
+      assert.equal(w.main.tabs.get(tab.id), tab);
+      assert.equal(w.entries.some((line) => line.startsWith("draft discard")), false);
+    });
+
+    test(`${how} asks nothing about ${kind} whose page answers with nothing unsaved`, async (w) => {
+      const tab = setUp(w);
+      w.flushes.set("T1", "ok");
+      leave(w, tab);
+      await w.until("view closed T1");
+      assert.equal(asks(w), 0);
+    });
+
+    test(`${how} asks about ${kind} whose page does not answer in time, and leaving still closes it`, async (w) => {
+      const tab = setUp(w);
+      w.answers.push("discard");
+      leave(w, tab);
+      await w.until("view closed T1");
+      assert.equal(asks(w), 1);
+    });
+  }
+}
 
 test("quit cancelled: nothing settled, session writes resume", async (w) => {
   const rec = w.window();
