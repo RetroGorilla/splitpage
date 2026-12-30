@@ -15,6 +15,12 @@ export interface BrollView {
   readonly printView: (overrides?: unknown) => { filter: string; group: string };
 }
 
+export interface ShotListSelection {
+  readonly shots: readonly string[];
+  readonly note: string;
+  readonly empty: string;
+}
+
 export interface BrollViewStorage {
   readonly read: () => string | null;
   readonly write: (value: string) => void;
