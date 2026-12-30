@@ -48,6 +48,8 @@ function commentBody(entry: CommentBody, input: ScriptPrintInput): string {
     : `<p class="print-text">${escapeHtml(piece.text)}</p>`).join("");
 }
 
+export const PRINT_NO_BEATS = "No beats yet.";
+
 export function scriptStatusLine(facts: Pick<ExportFacts, "status">): string {
   return `Filmed ${facts.status.shot} · Ready ${facts.status.ready} · To do ${facts.status.todo} · Grey rows: filmed beats`;
 }
@@ -81,7 +83,7 @@ export function scriptPrintSections(input: ScriptPrintInput): PrintSection[] {
   const tables = groups.length ? (groups[0] && groups[0].start > 0 ? table(0, groups[0].start) : "") + groups.map(group =>
     table(group.start, group.end, `<tr class="script-section"><th colspan="4"><span>${escapeHtml(group.name)}</span><span class="script-section-total">${escapeHtml(group.total)}</span></th></tr>`)).join("") : table(0, rows.length);
   const script = `<h1>${escapeHtml(facts.title)}</h1><p class="print-meta">${escapeHtml(summary)}</p>${statusSummary}` +
-    (rows.length ? tables : "<p>No beats yet.</p>");
+    (rows.length ? tables : `<p>${PRINT_NO_BEATS}</p>`);
   const scenes: PrintSection[] = [{ id: "script", title: "Script", html: script }];
   const comments = exportComments(doc, { pieces: true }, services);
   if (comments.length) {

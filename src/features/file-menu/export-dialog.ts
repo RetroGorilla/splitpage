@@ -201,9 +201,9 @@ function pvRuns(html: Parameters<FileMenuExportPorts["preview"]["runs"]>[0], n: 
   return out;
 }
 
-function pvTitleBlock(title: string, doc: ExportDocument) {
+function pvTitleBlock(title: string, doc: ExportDocument, pdf: boolean | undefined) {
   return '<div class="pv-title">' + title + '</div>' +
-    ((currentDocument() as DocumentView).rows.length ? '<div class="pv-meta">' + escapeHtml((ports as FileMenuExportPorts).preview.meta(doc)) + '</div>' : '');
+    (pdf || (currentDocument() as DocumentView).rows.length ?'<div class="pv-meta">' + escapeHtml((ports as FileMenuExportPorts).preview.meta(doc)) + '</div>' : '');
 }
 
 function pvLamp(id: string | undefined) { return '<i class="pv-lamp pv-lamp-' + escapeHtml(id) + '" aria-hidden="true"></i>'; }
@@ -237,8 +237,9 @@ function pvScript(title: string, opts: { app?: boolean; rundown?: boolean; word?
   const beats = beatFacts(doc);
   const nums = doc.commentNumbers;
   const scenes = opts.pdf ? (ports as FileMenuExportPorts).preview.scenes(doc) : [];
-  let html = (opts.app ? "" : pvTitleBlock(title, doc)) + (opts.rundown ? pvRundown(beats, !opts.app, doc) : "");
-  if (!(currentDocument() as DocumentView).rows.length) return html + '<p class="pv-para pv-faint">(no beats yet)</p>';
+  let html = (opts.app ? "" : pvTitleBlock(title, doc, opts.pdf)) + (opts.rundown ? pvRundown(beats, !opts.app, doc) : "");
+  if (!(currentDocument() as DocumentView).rows.length) return html + (opts.pdf
+    ? '<p class="pv-para">' + escapeHtml((ports as FileMenuExportPorts).preview.printedNoBeats) + '</p>' : '<p class="pv-para pv-faint">(no beats yet)</p>');
   if (opts.pdf) html += '<div class="pv-meta">' + escapeHtml((ports as FileMenuExportPorts).preview.statusLine(doc)) + '</div>';
   html += '<div class="pv-script' + (opts.word ? ' pv-script-word' : '') + (opts.pdf ? ' pv-script-pdf' : '') + '">' +
     '<div class="pv-sh"><span>Beat</span><span><i class="pv-dot pv-dot-v"></i>Visual</span>' +

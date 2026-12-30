@@ -24,19 +24,31 @@ const harbor = () => migrateRows({
   sections: [{ id: "s1", name: "Quay", firstSceneId: "r2" }, { id: "s2", name: "Cafe", firstSceneId: "r4" }]
 });
 
-test("the PDF preview shows the title block, scene headings, columns and filmed rows the printed PDF has", async t => {
-  loadTestDocument(harbor());
+async function printedAndPreviewed(t, script) {
+  loadTestDocument(script);
   const pages = [];
   t.mock.method(printDialog, "reserve", () => ({ ended: new Promise(() => {}), close() {},
     print: async html => { pages.push(html); return { opened: true, unavailablePictures: 0 }; } }));
   await localFileMenuControls().runExport("export-pdf");
   await delay(20);
   assert.equal(pages.length, 1);
-  const script = new DOMParser().parseFromString(pages[0], "text/html").getElementById("script");
-
+  const printed = new DOMParser().parseFromString(pages[0], "text/html").getElementById("script");
   assert.ok(openExportDialog({ action: "export-pdf" }));
   t.after(closeExportDialog);
-  const preview = document.getElementById("export-preview");
+  return { script: printed, preview: document.getElementById("export-preview") };
+}
+
+test("the PDF preview of a script with no beats shows the summary line and the words the printed PDF has", async t => {
+  const { script, preview } = await printedAndPreviewed(t, migrateRows({ title: "Blank", rows: [] }));
+  assert.equal(texts(script, ":scope > p").length, 2, "setup: a summary line and one sentence are printed");
+  assert.deepEqual(texts(preview, ".pv-title"), texts(script, "h1"));
+  assert.deepEqual(texts(preview, ".pv-meta"), texts(script, ":scope > .print-meta"));
+  assert.deepEqual(texts(preview, ".pv-para"), texts(script, ":scope > p:not(.print-meta)"));
+  assert.equal(preview.querySelector(".pv-script"), null);
+});
+
+test("the PDF preview shows the title block, scene headings, columns and filmed rows the printed PDF has", async t => {
+  const { script, preview } = await printedAndPreviewed(t, harbor());
 
   assert.equal(preview.querySelector(".pv-rundown, .pv-legend"), null, "the PDF has no rundown strip");
   assert.deepEqual(texts(preview, ".pv-title"), texts(script, "h1"));

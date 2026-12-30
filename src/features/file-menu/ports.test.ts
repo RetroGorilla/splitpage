@@ -59,7 +59,7 @@ function harness() {
     preview: {
       facts: () => ({ seconds: 0, runtime: "0:00", words: 0, date: "23 October", target: null, status: { todo: 0, ready: 0, shot: 0 } }),
       beats: () => [], breakdown: () => [], shots: () => [], runs: () => [], narration: () => [],
-      meta: () => "", statusLine: () => "", scenes: () => [], shotSummary: () => "", commentCount: () => 0,
+      meta: () => "", statusLine: () => "", printedNoBeats: "", scenes: () => [], shotSummary: () => "", commentCount: () => 0,
       markdown: () => "", markdownTable: () => "", tagColor: () => null
     },
     fileName: () => "test.pdf",
