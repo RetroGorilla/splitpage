@@ -13,7 +13,7 @@ import { brollRename } from "../../../core/production/broll-rename.ts";
 import { planNativeBrollRename } from "./broll-rename-text.ts";
 import { NATIVE_BROLL_GAP, nativeCellView, nativeItemLength, nativeStoredOffset, nativeTextAllowed } from "./inline.ts";
 import type { NativeCellView, NativeDeltaItem } from "./inline.ts";
-import { NATIVE_BROLL_SOURCE, nativeBrollMarkerAt, nativeBrollMembers, nativeBrollShotId, nativeBrollSource, writeNativeBrollMarker } from "./broll-claims.ts";
+import { NATIVE_BROLL_SOURCE, nativeBrollMarkerAt, nativeBrollMembers, nativeBrollShotId, nativeBrollSource, nativeRemovedBrollLines, writeNativeBrollMarker } from "./broll-claims.ts";
 import { compareNativeRankedIds, isValidNativeRank, nativeRankBetween } from "./rank.ts";
 import { writeAtomicNativeTagEntry, writeNativeTagEntries } from "./tag-entry-undo.ts";
 import { followShownTag, recordlessTag } from "./tag-identity.ts";
@@ -287,7 +287,7 @@ export function closeNativeBroll(script: NativeEditingScript, beat: string, stam
       const range = visualRange(script, beat, first, last);
       if (!range) return refuseRecord("anchor");
       const { text, base } = range, from = base + first, until = base + last;
-      const priorMarker = nativeBrollMarkerAt(items, last - 1);
+      const marked = nativeBrollMarkerAt(items, last - 1), priorMarker = marked && nativeRemovedBrollLines(claims).has(marked) ? undefined : marked;
       let markerSource = priorMarker;
       if (!markerSource) {
         const point = Y.createRelativePositionFromTypeIndex(text, until - 1).item;

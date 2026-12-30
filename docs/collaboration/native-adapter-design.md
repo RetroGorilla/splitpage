@@ -1939,6 +1939,15 @@ second close of the same text claims the same line. The two labels and records f
 in ID order still has a field's default, the card shows the first non-default value, as for tags, and the default is
 listed under **Unmerged edit**. Lines closed in Format 4 before this mark was written do not have it.
 
+**Deleting a line two people closed** ([#2917](https://github.com/RetroGorilla/splitpage/issues/2917)). Deleting a
+line's label together with its words sets `brollLineRemoved` on the shot record of the deleted label, in the same undo
+step. The reader then hides every other label with the same `brollSource` in that cell, whichever arrived first, and
+reads the shot's name and description from the marked record. A named label is not hidden by the deletion of an unnamed
+one. Words a co-writer typed on the line meanwhile stay as plain text. Undo sets the mark back to `false`, also on a
+record a co-writer marked, so the line returns with one label. Versions without this rule ignore the mark and show the
+second label. Deleting only the label and keeping its words sets no mark: the other label carries on.
+[Tests](../../tests/adapters/collab/native/removed-line-two-labels.test.ts).
+
 When only the second label is left, the document read from the shared script lists the joined shot under that label's
 ID, so the panel, a saved file, version history and a new share all find it. Nothing is written to do this. A label
 whose own record was removed does not take the joined shot. When two lines carry IDs of one shot, a note, status, prop
@@ -2027,7 +2036,7 @@ E5's checks are the template.
 | `names` | One name cell (`Y.Text`) per heading, written at conversion |
 | `comments`, `replies`, `people`, `tags` | The file's fields; bodies are whole strings. Tags keep field counters and per-field alternatives |
 | `tagKeys` | Original registry key of each created tag. The map gains one entry per tag creation and has no cleanup. |
-| `shots` | The shot's file fields and a nested `props` map. Each key is the tag ID, or `n:` followed by the JSON-encoded normalized name. Its record holds the encoded name, rank and optional `removed` mark |
+| `shots` | The shot's file fields and a nested `props` map. Each key is the tag ID, or `n:` followed by the JSON-encoded normalized name. Its record holds the encoded name, rank and optional `removed` mark. A shot made by closing a line also holds `brollSource`, and `brollLineRemoved` once its line was deleted (appendix B) |
 | `packaging` | One record per thumbnail (`thumb:<id>`: `imageRef`, `name`, `note`, `favourite`, and `layer:` or `cleared:` followed by the JSON-encoded person key for each layer and cleared value), title (`title:<id>`: `text`) and pair (`pair:<id>`: `thumb`, `title`, and `ready` when it is marked ready for approval). Each has a `rank` and an optional `removed` mark; values are JSON strings. The reader orders each kind by rank, then key, and passes the result through the core normaliser. Packaging lives only in this root: conversion never puts it in `meta.extra`, and the reader ignores a `packaging` key there. Only scripts shared between #2138 and the root could carry one; none was released and no UI could create packaging, so none is migrated. Added without a format version change; Undo covers it and restore treats it as a registry |
 | `edited` | Per beat, `{by, at}` of the last typing |
 

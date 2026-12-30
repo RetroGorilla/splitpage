@@ -12,6 +12,7 @@ import { parseSplitpageFile } from "../../../../src/adapters/formats/splitpage-f
 import { exportDocumentOf } from "../../../../src/bootstrap/wiring/export-capture.ts";
 import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
 import { archivedBeats } from "../../../../src/core/document/archive.ts";
+import { brollMarkerLines } from "../../../../src/core/production/broll.ts";
 import { cells } from "../native/helpers.ts";
 import { anchor, open as openNative, seed, written } from "../native/restore-harness.ts";
 import { openLive } from "./fixtures.ts";
@@ -38,6 +39,13 @@ const lineName = (s: Session) => /\ufffc([^\n]*)/.exec(words(s))?.[1]?.trim() ??
 const label = (s: Session) => visual(s).flatMap(run => run.atom === "broll" ? [run.id] : [])[0];
 const type = (s: Session, text: string, at = 0) => s.commands.typeText(anchor(s, at, at, "A", "visual"), text, {});
 const cut = (s: Session, from: number, to: number) => s.commands.deleteText(anchor(s, from, to, "A", "visual"));
+// why: deleting the label and the words in one go takes the whole line, the other person's label with it
+function leaveOtherLabel(s: Session): void {
+  written(cut(s, 0, 1));
+  const from = words(s).lastIndexOf("\ufffc") + 1;
+  written(cut(s, from, words(s).length));
+}
+const unlinked = (s: Session) => brollMarkerLines(visual(s)).some(({ marker }) => !marker.key);
 const setShot = (s: Session, id: string, fields: Record<string, unknown>) =>
   s.commands.changeRegistry({ kind: "set", collection: "shots", ids: [id], fields });
 const listed = (document: Document) => document.brollShots.find(shot => shot.id === LISTED.id);
@@ -112,7 +120,7 @@ test("a line that two people closed keeps its shot in a file after one writes it
   await closedByBoth(t, async (pair, settled) => {
     for (const [index, session] of pair.entries()) {
       const first = label(session);
-      written(cut(session, 0, words(session).length));
+      leaveOtherLabel(session);
       const id = label(session);
       if (!index) assert(id && id !== first, "the other person's label shows");
       if (!id) return;
@@ -180,7 +188,7 @@ test("a label whose own shot was removed does not take the other person's shot",
   await closedByBoth(t, async ([left, right], settled) => {
     const id = label(right);
     assert(id);
-    written(cut(right, 0, words(right).length));
+    leaveOtherLabel(right);
     const hidden = label(right);
     assert(hidden && hidden !== id);
     assert.equal(right.brollClaimState(hidden), "removed");
@@ -250,6 +258,8 @@ for (const format of FORMATS) test(`${format.name}: no shown shot is lost by sav
         const id = label(pair[0]);
         // why: once Undo takes back the label's own record, the open script shows no details for its line either
         if (!id || !lineName(pair[0]) || !pair[0].brollClaimSource(id)) continue;
+        // why: opening a file gives a line nobody linked a shot of its own
+        if (unlinked(pair[0])) continue;
         checked++;
         if (id !== first) second++;
         assert(details(document, id), `run ${run}, step ${step}: the line's shot is under its label's id`);
