@@ -137,16 +137,31 @@ for (const [state, cutOff] of SILENT_DRIVES) {
     assert.equal(fs.readFileSync(picked, "utf8"), h.held);
   });
 
-  test(`an export replaces an unrelated file and writes a new one when a shared copy's drive ${state}`, async t => {
-    const h = sharedCopyOn(t), unrelated = h.at("healthy", "Other.splitpage"), fresh = h.at("healthy", "Pilot.splitpage");
-    fs.writeFileSync(unrelated, "Replaced on purpose");
-    cutOff(t, h.at("mapped"));
-    for (const picked of [unrelated, fresh]) {
+  for (const [does, name] of [["replaces an unrelated file", "Other.splitpage"], ["writes a new file with the original's name", "Pilot.splitpage"]]) {
+    test(`an export ${does} when a shared copy's drive ${state}`, async t => {
+      const h = sharedCopyOn(t), picked = h.at("healthy", name);
+      if (name === "Other.splitpage") fs.writeFileSync(picked, "Replaced on purpose");
+      cutOff(t, h.at("mapped"));
       assert.ok(await h.save(picked));
       assert.equal(fs.readFileSync(picked, "utf8"), "exported");
-    }
-    assert.deepEqual(h.warnings, []);
-    assert.equal(fs.readFileSync(h.original, "utf8"), h.held);
+      assert.deepEqual(h.warnings, []);
+      assert.equal(fs.readFileSync(h.original, "utf8"), h.held);
+    });
+  }
+}
+
+for (const script of [false, true]) {
+  test(`${script ? "Save As" : "an export"} cannot replace a shared script's own copy by its Windows short name when its recorded drive is offline`, async t => {
+    const h = sharedCopyOn(t), short = h.at("share", "PILOT~1.SPL");
+    fs.writeFileSync(short, "the same file by its short name");
+    const realpath = fs.promises.realpath;
+    t.mock.method(fs.promises, "realpath", async given => {
+      if (given.startsWith(h.at("mapped"))) throw Object.assign(new Error("EIO"), { code: "EIO" });
+      return given === short ? h.original : realpath(given);
+    });
+    assert.equal(await h.save(short, script), null);
+    assert.equal(fs.readFileSync(short, "utf8"), "the same file by its short name");
+    assert.match(h.warnings[0].detail, /could not be reached/);
   });
 }
 

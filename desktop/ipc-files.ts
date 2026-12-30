@@ -149,8 +149,8 @@ function createFileIpc({
       if (mayBeCopy) {
         if (asker) savePicks.release(asker.tabId, id);
         warnPickRefused(event, `${path.basename(chosen)} may be a file that a shared script already keeps.`,
-          "The drive of that script's own file did not answer in time, so this could not be checked, and " +
-          "saving over it could lose work. Save this document under a different name.");
+          "That script's own file could not be reached, so this could not be checked, and saving over it " +
+          "could lose work. Save this document under a different name.");
         return null;
       }
       if (id === null) {

@@ -266,6 +266,31 @@ test("a write whose stat fails after the rename still answers that it landed, wi
   assert.deepEqual(fs.readdirSync(dir), ["doc.splitpage"]);
 });
 
+test("asking again about a recorded file on a silent drive joins the read still open, and never reuses a finished one", async t => {
+  const given = path.join(root, "silent", "Doc.md"), keys = createFileKeys();
+  const reads = [];
+  t.mock.method(fs.promises, "realpath", () => {
+    const read = Promise.withResolvers();
+    reads.push(read);
+    return read.promise;
+  });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (let pick = 0; pick < 3; pick++) {
+    const asking = keys.readAnswered(given);
+    t.mock.timers.tick(1000);
+    assert.equal((await asking).answered, false);
+  }
+  assert.equal(reads.length, 1);
+
+  const joined = keys.readAnswered(given);
+  reads[0].resolve(path.join(root, "first", "Doc.md"));
+  assert.deepEqual(await joined, { keys: [pathKey(given), pathKey(path.join(root, "first", "Doc.md"))], answered: true });
+  const fresh = keys.readAnswered(given);
+  assert.equal(reads.length, 2);
+  reads[1].resolve(path.join(root, "second", "Doc.md"));
+  assert.deepEqual((await fresh).keys, [pathKey(given), pathKey(path.join(root, "second", "Doc.md"))]);
+});
+
 function lockedRenameIo(codes) {
   const io = { ...fsp, renames: 0 };
   io.rename = async (from, to) => {

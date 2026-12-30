@@ -13,7 +13,8 @@ const { pathKey, createFileKeys, fileFingerprint, writeFileEntry }: DesktopFileS
 type Store = Pick<ReturnType<typeof createDesktopStateStore>, "read" | "write">;
 type Registry = ReturnType<DesktopFileService["createFileRegistry"]>;
 
-const KEPT_COPY_NAME = /\.(splitpage|md)$/i;
+// why: Windows shortens .splitpage to .SPL in a file's short name, and that name reaches the same file
+const KEPT_COPY_NAME = /\.(splitpage|spl|md)$/i;
 
 function fileInfo(record: SharedFileRecord): SharedFileInfo {
   return { name: path.basename(record.absPath), docId: record.docId, missing: record.missing };

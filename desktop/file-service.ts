@@ -104,6 +104,7 @@ async function isGone(given: string, mountFolders: readonly string[]): Promise<b
 
 function createFileKeys(platform: string = process.platform, mountFolders: readonly string[] = mountFoldersOf(platform)) {
   const realKeys = new Map<string, string>();
+  const openReads = new Map<string, Promise<DiskPath>>();
 
   function remember(given: string, realPath: string): void {
     const key = pathKey(given, platform);
@@ -135,7 +136,9 @@ function createFileKeys(platform: string = process.platform, mountFolders: reado
 
   async function readAnswered(absPath: string): Promise<{ keys: string[]; answered: boolean }> {
     const given = path.resolve(absPath);
-    const disk = diskPathOf(given);
+    // why: a read on a silent drive holds a file thread until it ends, so asking again must not start another
+    const disk = openReads.get(given) ?? diskPathOf(given).finally(() => openReads.delete(given));
+    openReads.set(given, disk);
     const [found, answered] = await Promise.all([
       inTime(disk), inTime(disk.then(({ found, isNew }) => found || (isNew && isGone(given, mountFolders))))
     ]);
