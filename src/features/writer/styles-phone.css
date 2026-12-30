@@ -5,11 +5,16 @@
       .writer-banners { padding: var(--space-8) var(--space-12) 0; }
       .writer-scroll { padding: var(--space-20) var(--space-16) 60vh; scrollbar-gutter: auto; }
       .writer-bar {
-        gap: var(--space-6); padding: var(--space-6) var(--space-10);
+        flex: none; gap: var(--space-6); padding: var(--space-6) var(--space-10);
         flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; overscroll-behavior-x: contain;
       }
       .writer-bar > * { flex: none; }
       .writer-bar button { padding: 9px var(--space-10); }
       .writer-bar input[type="range"] { width: 80px; }
       .writer-bar .div-sep { display: none; }
+}
+
+@media (max-width: 760px) and (max-height: 520px) {
+      /* why: a column item cannot shrink below its padding, and 60vh is more than a sideways phone has left */
+      .writer-scroll { padding-bottom: 30vh; }
 }

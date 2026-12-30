@@ -461,4 +461,27 @@ eval window.__rowMoves = (function(){ document.getElementById('btn-production').
 expect window.__rowMoves === 0
 wait __ws() && __step() === 'production'
 expect __still() && getComputedStyle(document.querySelector('.topbar-row')).marginRight === '0px'
+
+# ---- 11. phone: the Shoot and Prep lists show item and owner names whole ---
+viewport 360 740 mobile
+eval (function(){ var tag = function (cat, name) { return '<span class="tag-anchor" data-tag-cat="' + cat + '" data-tag-name="' + name + '" contenteditable="false">' + name + '</span>'; }; var doc = { schema: 5, title: 'Phone names', paragraphsDecided: true, rows: [{ id: 'n1', audioText: 'Morning.', visualText: 'At the ' + tag('location', 'Harbour') + ' with ' + tag('prop', 'Brass storm lantern with a very long name') + ' and ' + tag('gear', 'Gimbal stabiliser') }], people: [{ id: 'p1', name: 'Jordan Alexander Satorini-Brightwater' }], productionTags: [{ cat: 'location', name: 'Harbour' }, { cat: 'prop', name: 'Brass storm lantern with a very long name', owner: 'p1' }, { cat: 'gear', name: 'Gimbal stabiliser' }] }; F.openFile(new File([JSON.stringify(doc)], 'phone-names.splitpage')); return true; })()
+wait F.state().title === 'Phone names'
+eval window.__whole = function () { var w = document.getElementById('workspace'), names = w.querySelectorAll('.sheet-quiet-main .sheet-item-name'); return names.length >= 2 && w.scrollWidth <= w.clientWidth && Array.from(names).every(function (n) { return n.scrollWidth <= n.clientWidth; }) && Array.from(w.querySelectorAll('.sheet-quiet-row > *')).every(function (e) { var r = e.getBoundingClientRect(), row = e.parentElement.getBoundingClientRect(); return r.left >= row.left - 1 && r.right <= row.right + 1; }); }; true
+click #workspace .sheet-tab[data-view-id="shoot"]
+wait __tab() === 'shoot' && !!document.querySelector('#workspace .sheet-quiet-row')
+still
+expect __whole()
+viewport 390 844 mobile
+still
+expect __whole()
+viewport 430 932 mobile
+still
+expect __whole()
+viewport 360 740 mobile
+click #workspace .sheet-tab[data-view-id="prep"]
+wait __tab() === 'prep' && !!document.querySelector('#workspace .prep-beat-toggle')
+click #workspace .prep-beat-toggle
+wait !!document.querySelector('#workspace .prep-beat-items .sheet-quiet-row')
+still
+expect __whole()
 quit

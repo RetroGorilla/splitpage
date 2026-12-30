@@ -703,6 +703,11 @@
   .tag-sheet .sheet-quiet-row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 160px); align-items: center; gap: 10px; padding: 3px 12px; }
   .tag-sheet .sheet-quiet-row.active { background: var(--visual-soft); }
   .tag-sheet .sheet-quiet-main { min-width: 0; padding: 4px 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+  @media screen and (max-width: 760px) {
+    .tag-sheet .sheet-quiet-row { grid-template-columns: minmax(0, 1fr) auto; row-gap: 0; }
+    .tag-sheet .sheet-quiet-row .tag-owner { grid-column: 1 / -1; min-height: 22px; padding: 0 0 var(--space-4) 16px; }
+    .tag-sheet .sheet-quiet-main .sheet-item-name { white-space: normal; overflow-wrap: anywhere; }
+  }
   .sheet .sheet-bulk { display: flex; flex: 1; align-items: center; gap: 6px; }
   .tag-insp .insp-body { display: flex; flex-direction: column; gap: 16px; padding: 16px 16px 26px; }
   .tag-insp .insp-title-block { display: flex; flex-direction: column; gap: 6px; }

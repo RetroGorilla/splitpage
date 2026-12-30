@@ -16,3 +16,19 @@ expect ['btn-file','btn-write','btn-split','btn-save','btn-sidekick','btn-comman
 expect document.getElementById('length-status').getBoundingClientRect().width === 0
 expect document.querySelector('.writer-bar').getBoundingClientRect().bottom < 250
 shot phase-7-comments-800
+jsclick #btn-comments
+wait document.getElementById('comments-panel').hidden
+viewport 640 360 mobile
+wait innerWidth === 640
+still
+eval window.box=s=>document.querySelector(s).getBoundingClientRect(); true
+expect box('.writer-bar').height >= 50 && hit(document.querySelector('.writer-bar .wr-fmt[data-cmd="bold"]'))
+expect box('#writer-scroll').bottom <= box('#writer').bottom + 1
+expect document.getElementById('writer-scroll').clientHeight >= 150
+eval Object.defineProperty(visualViewport,'height',{configurable:true,get:()=>200});visualViewport.dispatchEvent(new Event('resize'));true
+eval var d=document.getElementById('writer-doc'),b=d.querySelectorAll('.wr-beat');var r=document.createRange();r.selectNodeContents(b[b.length-1]);r.collapse(false);d.focus();getSelection().removeAllRanges();getSelection().addRange(r);true
+type typed above the keyboard
+wait (()=>{const c=getSelection().getRangeAt(0).getBoundingClientRect();return c.height>0&&c.top>=box('.writer-bar').bottom-1&&c.bottom<=visualViewport.height+1})()
+eval (()=>{const c=getSelection().getRangeAt(0).getBoundingClientRect();return JSON.stringify({barBottom:box('.writer-bar').bottom,caretTop:c.top,caretBottom:c.bottom,view:visualViewport.height,scrolled:document.getElementById('writer-scroll').scrollTop})})()
+shot 365-sideways-keyboard
+eval delete visualViewport.height;true
