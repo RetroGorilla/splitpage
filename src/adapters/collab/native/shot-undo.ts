@@ -1,5 +1,5 @@
 import * as Y from "yjs";
-import { nativeBrollClaims, nativeBrollUndoFilter } from "./broll-claims.ts";
+import { nativeBrollClaims, nativeBrollMembers, nativeBrollUndoFilter } from "./broll-claims.ts";
 import type { NativeRoots } from "./roots.ts";
 import { nativeTagEntryUndoFilter } from "./tag-entry-undo.ts";
 import { sameNativeValue } from "./values.ts";
@@ -25,14 +25,18 @@ function shotItemOf(shots: Shots, item: Y.Item): Y.Item | null {
 type Authorship = (id: Y.ID) => boolean;
 const idKey = ({ client, clock }: Y.ID) => client + ":" + clock;
 
-function nativeAuthorship({ store }: Y.Doc, own: ReadonlySet<number>): Authorship {
+function restoredValues({ store }: Y.Doc): ReadonlyMap<string, Y.ID> {
   const restored = new Map<string, Y.ID>();
   for (const items of store.clients.values()) for (const item of items) {
     if (!(item instanceof Y.Item) || !item.redone || item.parentSub === null) continue;
     const { id, redone } = item;
     for (let at = 0; at < item.length; at++) restored.set(idKey(Y.createID(redone.client, redone.clock + at)), Y.createID(id.client, id.clock + at));
   }
-  const valueOf = (id: Y.ID): unknown => {
+  return restored;
+}
+
+function nativeAuthorship({ store }: Y.Doc, own: ReadonlySet<number>, restored: ReadonlyMap<string, Y.ID>): Authorship {
+  const valueOf =(id: Y.ID): unknown => {
     const item = Y.getItem(store, id);
     return item instanceof Y.Item ? item.content.getContent()[id.clock - item.id.clock] : undefined;
   };
@@ -64,16 +68,16 @@ function writtenByAnother(map: Y.Map<unknown>, byAnother: Authorship): boolean {
   return false;
 }
 
-// why: when two people turned one line into a shot, the other's record carries on for the line
+// why: when two people turned one line into a shot, the other's record carries on, if it is one that edits are written to
 function hasOtherShot(shots: Shots, id: string | null): boolean {
-  const claims = nativeBrollClaims(shots), source = claims.get(id ?? "")?.source;
-  return !!source && [...claims].some(([other, claim]) => other !== id && claim.source === source && claim.state !== "removed");
+  const claims = nativeBrollClaims(shots), members = nativeBrollMembers(claims).get(claims.get(id ?? "")?.source ?? "");
+  return !!members?.some(other => other !== id);
 }
 
 export function trackNativeChanges(doc: Y.Doc, shots: Shots, scope: ConstructorParameters<typeof Y.UndoManager>[0], origin: unknown): Y.UndoManager {
   const allowsBrollUndo = nativeBrollUndoFilter(doc), allowsTagUndo = nativeTagEntryUndoFilter(doc);
   const answers = new Map<Y.Item, boolean>();
-  let steps: Y.UndoManager["undoStack"] = [];
+  let steps: Y.UndoManager["undoStack"] = [], restored: ReadonlyMap<string, Y.ID> | null = null;
   const manager = new Y.UndoManager(scope, {
     trackedOrigins: new Set([origin]), captureTimeout: Infinity,
     deleteFilter: item => allowsBrollUndo(item) && allowsTagUndo(item) && !keepsShot(item)
@@ -81,6 +85,7 @@ export function trackNativeChanges(doc: Y.Doc, shots: Shots, scope: ConstructorP
   doc.on("beforeTransaction", transaction => {
     steps = transaction.origin === manager && manager.undoing ? [...manager.undoStack] : [];
     if (steps.length) answers.clear();
+    restored = null;
   });
 
   function keepsShot(item: Y.Item): boolean {
@@ -89,13 +94,19 @@ export function trackNativeChanges(doc: Y.Doc, shots: Shots, scope: ConstructorP
     if (!shot || !Y.isDeleted(step.insertions, shot.id) || !(shot.content instanceof Y.ContentType)) return false;
     const record = shot.content.type as Y.Map<unknown>;
     // why: Yjs asks about each field before the shot itself, and deleting some fields must not change the answer
-    const keeps = answers.get(shot) ?? (writtenByAnother(record, nativeAuthorship(doc, new Set([shot.id.client, doc.clientID]))) && !hasOtherShot(shots, shot.parentSub));
+    const keeps = answers.get(shot) ?? keeping(shot, record);
     answers.set(shot, keeps);
     if (keeps) {
       keptShots.add(record);
       stepsKeepingShots.add(step);
     }
     return keeps;
+  }
+
+  function keeping({ parentSub: id, id: { client } }: Y.Item, record: Y.Map<unknown>): boolean {
+    // why: Yjs brings a step's values back before it asks, so one reading serves the whole press
+    restored ??= restoredValues(doc);
+    return writtenByAnother(record, nativeAuthorship(doc, new Set([client, doc.clientID]), restored)) && !hasOtherShot(shots, id);
   }
   return manager;
 }

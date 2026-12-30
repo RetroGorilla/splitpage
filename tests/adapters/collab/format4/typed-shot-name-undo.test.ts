@@ -164,6 +164,34 @@ test("a line two people closed at once shows one shot with both people's details
   });
 });
 
+test("a line undone while a co-writer changes its words keeps their note in a file, and closing it again joins line and shot", () => {
+  pair((left, right, settled) => {
+    type(left, "B-roll: harbour");
+    left.stopCapturing();
+    written(left.commands.closeBroll("A"));
+    settled();
+    const id = String(typed(left.document())[0]?.id);
+    setShot(right, id, { notes: "Dawn" });
+    settled();
+    written(left.commands.undo());
+    type(right, "s", words(right).length);
+    settled();
+    const shown = (document: Document) => typed(document).map(({ name, notes }) => [name, notes]);
+    assert.deepEqual([lines(left), words(left)], [[], "B-roll: harbours"]);
+    assert.deepEqual(shown(left.document()), [["harbour", "Dawn"]]);
+    const file = reload(left);
+    assert.deepEqual(shown(file), [["harbour", "Dawn"], ["harbours", ""]]);
+    assert.equal(typed(file)[0]?.id, id);
+    assert.equal(file.rows[0]?.visualText?.replace(/<[^>]*>/g, "").trim(), "B-roll: harbours");
+    written(right.commands.closeBroll("A"));
+    settled();
+    for (const document of [left.document(), reload(left)]) {
+      assert.deepEqual(shown(document), [["harbours", "Dawn"]]);
+      assert.equal(typed(document)[0]?.id, lines(left)[0]?.id);
+    }
+  });
+});
+
 test("a shot without a stored name keeps its details when another shot's name holds a broken character", () => {
   const key = '<span class="broll-key" data-broll-id="bs1" contenteditable="false">B-roll:</span> ';
   const state = upgradeNativeToFormat4(seed({
@@ -228,7 +256,7 @@ test("random renames, typing, closing, Undo and Redo with delayed syncing always
         for (const line of lines(left)) if (line.name) assert.deepEqual(typed(document).map(shot => shot.id), [line.id], about);
         const beside = parted ? typed(document).filter(shot => shot.id !== kept.id) : [];
         assert.ok(typed(document).length - beside.length <= 1, about);
-        assert.ok(beside.every(shot => "B-roll: " + shot.name === plain) && beside.length <= (document === left.document() ? 0 : 1), about);
+        assert.ok(beside.every(shot => shot.name === plain.slice("B-roll:".length).trim()) && beside.length <= (document === left.document() ? 0 : 1), about);
       }
       // why: loading a file gives a shot to a line whose label Undo made plain text again
       if (kept) assert.deepEqual(details(reload(left)).filter(shot => !parted || shot.id === kept.id), details(left.document()), `run ${run}`);
