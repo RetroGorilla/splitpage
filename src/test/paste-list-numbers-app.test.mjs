@@ -30,13 +30,7 @@ const lost = {
   "a Roman list": ["Do not go\nStay", ITEMS.replace("<ol>", "<ol type=i>")],
   "a list that starts later": ["Do not go\nStay", ITEMS.replace("<ol>", "<ol start=5>")],
   "a paragraph above the same words in a list": ["J. Smith left\n1. Smith left", "<p><b>Smith</b> left</p><ol><li>Smith left</li></ol>"],
-  "a list with nothing left in it": ["Do not go", "<ol><li></li></ol>"],
-  "an initial in front of a numbered item": ["J. Smith enters\nHe sits", "<ol><li><b>Smith</b> enters</li><li>He sits</li></ol>"],
-  "an initial in front of the only item": ["A. Smith enters", "<ol><li><b>Smith</b> enters</li></ol>"],
-  "initials in front of every item": ["J. Smith enters\nB. Jones sits", "<ol><li><b>Smith</b> enters</li><li>Jones sits</li></ol>"],
-  "a scene number in front of one numbered item": ["12. The road\nHe sits","<ol><li>The <b>road</b></li><li>He sits</li></ol>"],
-  "scene numbers in front of bullets": ["12. INT. HOUSE\n13. EXT. ROAD", "<ul><li>INT. <b>HOUSE</b></li><li>EXT. ROAD</li></ul>"],
-  "outline scene numbers in front of bullets": ["12.1. INT. HOUSE\n12.2. EXT. ROAD", "<ul><li>INT. <b>HOUSE</b></li><li>EXT. ROAD</li></ul>"]
+  "a list with nothing left in it": ["Do not go", "<ol><li></li></ol>"]
 };
 
 const kept = {
@@ -57,7 +51,11 @@ const kept = {
   "a list Markdown numbers 1. throughout": ["1. Do go\n1. Stay", ITEMS, "1. Do <strong>go</strong><br>2. Stay"],
   "a list copied from the middle of its first item": ["Do go\n2. Stay", ITEMS, "1. Do <strong>go</strong><br>2. Stay"],
   "a list that counts down": ["2. Do go\n1. Stay", ITEMS.replace("<ol>", "<ol reversed>"), "2. Do <strong>go</strong><br>1. Stay"],
-  "an initial beside a word that only the HTML holds": ["J. Do go\nThe road", "<ul><li>Do <b>go</b></li></ul><p>The road ahead</p>", "• Do <strong>go</strong><br>The road ahead"],
+  "one item of a lettered list": ["B. Do go", "<ol><li>Do <b>go</b></li></ol>", "1. Do <strong>go</strong>"],
+  "one item of a numbered list": ["7. Do go", "<ol><li>Do <b>go</b></li></ol>", "1. Do <strong>go</strong>"],
+  "a lettered list of two copied from inside its first item": ["Do go\nB. Stay", ITEMS, "1. Do <strong>go</strong><br>2. Stay"],
+  "part of a numbered list copied from inside its first item": ["Do go\n14. Stay\n15. Sit", ITEMS.replace("</ol>", "<li>Sit</li></ol>"), "1. Do <strong>go</strong><br>2. Stay<br>3. Sit"],
+  "part of a numbered list that the HTML bullets": ["12. Do go\n13. Stay", ITEMS.replaceAll("ol>", "ul>"), "• Do <strong>go</strong><br>• Stay"],
   "a list inside a list": ["1. Do go\n  a. Now\n  b. Then\n2. Stay", "<ol><li>Do <b>go</b><ol><li>Now</li><li>Then</li></ol></li><li>Stay</li></ol>",
     "1. Do <strong>go</strong><br>1. Now<br>2. Then<br>2. Stay"]
 };

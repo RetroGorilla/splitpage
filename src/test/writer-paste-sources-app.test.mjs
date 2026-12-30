@@ -99,7 +99,6 @@ const lost = {
   "a word beside a Word review note whose link is an address": [`Do not go\n\nSee ${BOATS}`, word(noted(copied("Boats", BOATS))), "Do not go"],
   "an address whose link is missing beside a Word review note with a link": [`Do go <${TIDES}>[AS1]\n\n[AS1]See ${BOATS}`, word(noted(copied("Boats", BOATS))), `Do go &lt;${link(TIDES)}&gt;`],
   "an address whose link is blank beside a Word review note with a link": [`Do go <${TIDES}>[AS1]\n\n[AS1]See ${BOATS}`, word(noted(copied("Boats", BOATS)).replace("<b>go</b>", `<b>go</b> ${copied(" ")}`)), `Do go &lt;${link(TIDES)}&gt;`],
-  "an initial beside a Word review note with a link": [`J. Smith\n\nSee ${BOATS}`, word(noted(copied("Boats", BOATS)).replace("Do <b>go</b>", `<ul><li>${copied("Smith")}</li></ul>`)), "J. Smith"],
   "a particle in a script without spaces": ["今日は行く", "<b>今日</b> 行く", "今日は行く"],
   "a word that became two": ["Stop", "<b>Go now</b>", "Stop"],
   "a letter": ["x", "Buy <b>rope</b>", "x"],
