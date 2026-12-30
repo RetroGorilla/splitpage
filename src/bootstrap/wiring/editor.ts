@@ -221,7 +221,7 @@ export function onRootMouseDown(e: MouseEvent): void {
   if (routes?.linkMouseDown(e)) return;
   const target = e.target as Element;
   if (target.closest(".mini-toolbar button")) e.preventDefault();
-  const anchor = target.closest(".cmt-anchor");
+  const anchor = target.closest(".cmt-anchor:not(.stray)");
   if (anchor) jumpToComment(anchor.getAttribute("data-cmt"));
 
   rootMouseDowns.handle(e);

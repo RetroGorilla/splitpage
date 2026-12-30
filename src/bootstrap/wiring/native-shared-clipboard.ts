@@ -217,7 +217,7 @@ export function readSharedCellPaste(html: string, plain: string, cell: Element |
     original: options.writer ? undefined : original
   });
   // why: words that only the plain text holds must reach the script, even without their formatting
-  const compared = () => unnumberedCell(html, plain, { extractMedia: false, cleanLinks: false }, pasted.cell);
+  const compared = () => unnumberedCell(html, plain, { extractMedia: false, cleanLinks: false }, pasted.linked);
   if (options.writer && pasted.text === null && losesPlainWords(() => inertBody(html), plain, compared())) {
     pasted = readCellPaste("", plain, null, target, { extractMedia: false, cleanLinks: false });
   }

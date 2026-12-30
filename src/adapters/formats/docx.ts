@@ -1092,7 +1092,7 @@ function exportTailStart(blocks: readonly Element[]): number {
   return blocks.length;
 }
 
-export async function docxToRows(file: { arrayBuffer: () => Promise<ArrayBuffer> }, afterRead?: () => boolean): Promise<{ title: string | null; rows: ImportedRow[] }> {
+export async function docxToRows(file: { arrayBuffer: () => Promise<ArrayBuffer> }, afterRead?: () => boolean, leftOut?: (names: readonly string[]) => void): Promise<{ title: string | null; rows: ImportedRow[] }> {
   const zip = await zipRead(await file.arrayBuffer());
   if (!zip.names.includes("word/document.xml")) throw new Error("no-document-xml");
   // why: unpacking takes time, so the opening takes its place in the order before it, once this is known to be Word
@@ -1200,7 +1200,7 @@ export async function docxToRows(file: { arrayBuffer: () => Promise<ArrayBuffer>
       }
       const firstRow = trs[0];
       const pictureInFirstRow = !!firstRow && allEmbedIds(firstRow).length > 0;
-      const mapping = mapTableColumns(tableRows, pictureInFirstRow);
+      const mapping = mapTableColumns(tableRows, pictureInFirstRow, leftOut, ownExport && tableStyleName(node) === EXPORT_TABLE_STYLE);
       if (!mapping) return;
       const keepFirstRow = pictureInFirstRow || tableRows[0]?.some(cell => cell.text !== cell.directText);
 

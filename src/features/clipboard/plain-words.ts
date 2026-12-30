@@ -88,24 +88,61 @@ function wordsOf(body: Element): string {
   return body.textContent;
 }
 
-export function losesPlainWords(parse: () => Element, plain: string, cell: readonly Run[]): boolean {
-  const pasted = projection(cell);
-  if (!lacksWords(pasted, plain)) return false;
-  const body = parse(), read = listItems(body), items = read.length ? read : drawnItems(pasted);
-  return lacksWords(pasted, plain, items) && lacksWords(wordsOf(body), plain, items);
-}
-
 function sameAddress(address: string): string {
   try { return new URL(address).href.replace(/\/$/, ""); } catch { return address; }
 }
 
-function withoutLinkedAddresses(plain: string, links: readonly string[]): string {
-  const linked = new Set(links.map(sameAddress));
+function replaceAddresses(plain: string, standIn: (address: string) => string | undefined): string {
   return plain.replace(ADDRESS, (found, written: string) => {
-    const address = written.replace(/[.,;:!?)\]]+$/, "");
-    if (linked.has(sameAddress(written))) return " ";
-    return linked.has(sameAddress(address)) ? " " + written.slice(address.length) : found;
+    const address = written.replace(/[.,;:!?)\]]+$/, ""), whole = standIn(sameAddress(written));
+    if (whole !== undefined) return whole;
+    const own = standIn(sameAddress(address));
+    return own === undefined ? found : own + written.slice(address.length);
   });
+}
+
+// why: the plain text can write a link as its address, so each title is compared with its address after it
+function addressesBesideTitles() {
+  const marks = new Map<string, string>();
+  const beside = (href: string | null | undefined, title: string): string => {
+    if (!href || !comparable(title).trim() || title.includes(href.replace(/\/$/, ""))) return "";
+    const address = sameAddress(href), mark = marks.get(address) ?? ` \uE000${marks.size} `;
+    marks.set(address, mark);
+    return mark;
+  };
+  return {
+    cell(cell: readonly Run[]): string {
+      let title = "";
+      return cell.map((run, at) => {
+        const text = projection([run]), { href } = run.marks;
+        title += text;
+        if (cell[at + 1]?.marks.href === href) return text;
+        const mark = beside(href, title);
+        title = "";
+        return text + mark;
+      }).join("");
+    },
+    body(body: Element): Element {
+      const copy = body.cloneNode(true) as Element;
+      copy.querySelectorAll("a[href]").forEach(link => { link.append(beside(link.getAttribute("href"), link.textContent)); });
+      return copy;
+    },
+    plain: (plain: string): string => replaceAddresses(plain, address => marks.get(address))
+  };
+}
+
+function lacksWordsOf(body: Element, pasted: string, plain: string): boolean {
+  const read = listItems(body), items = read.length ? read : drawnItems(pasted);
+  return lacksWords(pasted, plain, items) && lacksWords(wordsOf(body), plain, items);
+}
+
+export function losesPlainWords(parse: () => Element, plain: string, cell: readonly Run[]): boolean {
+  const pasted = projection(cell);
+  if (!lacksWords(pasted, plain)) return false;
+  const beside = addressesBesideTitles(), linked = beside.cell(cell), written = beside.plain(plain);
+  if (!lacksWords(linked, written)) return false;
+  const body = parse(), linkedBody = beside.body(body);
+  return lacksWordsOf(body, pasted, plain) && lacksWordsOf(linkedBody, linked, written);
 }
 
 const QUOTE = /^>+\s+/;
@@ -161,7 +198,8 @@ export function losesSplitWords(parse: () => Element, plain: string, cell: reado
   const pasted = projection(cell);
   if (!lacksLines(pasted, plain)) return false;
   // why: browsers copy a link as its title in HTML and its address in plain text, and a kept link holds both
-  const written = withoutLinkedAddresses(plain, links).split("\n");
+  const kept = new Set(links.map(sameAddress));
+  const written = replaceAddresses(plain, address => kept.has(address) ? " " : undefined).split("\n");
   if (!lacksLines(pasted, withoutSyntax(written, () => false).join("\n"))) return false;
   const body = parse(), listed = inOrder(listItems(body));
   const wanted = withoutSyntax(withoutMarkdownBlocks(written, body), listed).join("\n"), words = wordsOf(body);
