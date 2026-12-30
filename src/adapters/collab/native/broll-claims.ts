@@ -63,6 +63,14 @@ export function nativeBrollClaims(root: NativeRoots["shots"]): ReadonlyMap<strin
   return claims;
 }
 
+// why: one line's records show under the lowest id, which must be the label's own and not a shot an undone close left
+export function nativeBrollShotId(source: string, rest: string, claims: ReadonlyMap<string, Claim>): string {
+  let prefix = `bs-visual-${source}-`;
+  const kept = [...claims.keys()].filter(id => id.startsWith(prefix));
+  while (kept.some(id => id <= prefix + rest)) prefix += "-";
+  return prefix + rest;
+}
+
 export function nativeBrollMembers(claims: Claims): ReadonlyMap<string, readonly string[]> {
   const named = new Map<string, string[]>(), unnamed = new Map<string, string[]>();
   for (const [id, { source, state }] of claims) {

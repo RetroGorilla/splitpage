@@ -12,6 +12,7 @@ import { cellEditing } from "../bootstrap/wiring/editor-owners.ts";
 import { currentBrollRecords } from "../bootstrap/wiring/broll.ts";
 import { exportDocumentOf } from "../bootstrap/wiring/export-capture.ts";
 import { buildSplitpageFile } from "../adapters/formats/project-file.ts";
+import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { beatPos, caretAt } from "../core/flow/flow.ts";
 import { posToDom } from "../features/common/cell-dom.ts";
 
@@ -706,6 +707,78 @@ test("shared: Redo leaves one label and the co-writer's shot on a line they turn
   assert.deepEqual(await hook.enterFrom(state), { ok: true });
   await settled();
   assert.deepEqual([script(), currentDocument().brollShots], written);
+});
+
+test("shared: undoing a B-roll line keeps the Filmed mark and note a co-writer put on its shot", async t => {
+  await open(t, true);
+  type(cellOf("visualText"), 0, "B-roll: drone");
+  await click(cellOf("audioText", "r2"));
+  const [[id]] = shots();
+  assert.equal(hook.nativePeer.registry({ kind: "set", collection: "shots", ids: [id], fields: { status: "shot", notes: "Dawn" } }).kind, "written");
+  await settled();
+  const listed = () => currentBrollRecords().brollEntries().map(({ name, status, notes, orphaned }) => [name, status, notes, orphaned]);
+  const same = () => {
+    const { app, peer } = hook.read();
+    assert.deepEqual(app, peer);
+  };
+  await undo();
+  assert.deepEqual([script()[0][0], listed()], ["B-roll: drone", [["drone", "shot", "Dawn", false]]]);
+  await click(cellOf("visualText"));
+  await click(cellOf("audioText", "r2"));
+  assert.deepEqual([script()[0][0], listed()], ["B-roll: drone", [["drone", "shot", "Dawn", false]]]);
+  same();
+  const presses = await pressUntil(undo, () => script()[0][0] === "");
+  assert.deepEqual(listed(), [["drone", "shot", "Dawn", true]]);
+  for (let i = 0; i <= presses; i++) await redo();
+  assert.deepEqual([script()[0][0], listed(), shots()], ["B-roll: drone", [["drone", "shot", "Dawn", false]], [[id, "drone"]]]);
+  same();
+});
+
+for (const writer of [false, true]) {
+  test(`shared, ${writer ? "Writer" : "Split"}: undoing one's own changes to a co-writer's mark and note, then the line, keeps the co-writer's`, async t => {
+    await open(t, true);
+    let leave = () => click(cellOf("audioText", "r2"));
+    if (writer) {
+      writerControls().openWriter();
+      t.after(() => writerControls().closeWriter());
+      const flow = writerControls().writerFlowControl();
+      flow.openVisual("r1");
+      type(document.querySelector(".wr-flow-visual-text"), 0, "B-roll: drone");
+      await press("Escape", { ctrlKey: false });
+      leave = async () => { flow.place(caretAt(beatPos("r2", 5)), true); await settled(); };
+    } else type(cellOf("visualText"), 0, "B-roll: drone");
+    await leave();
+    const [[id]] = shots();
+    assert.equal(hook.nativePeer.registry({ kind: "set", collection: "shots", ids: [id], fields: { status: "shot", notes: "Dawn" } }).kind, "written");
+    await settled();
+    const listed = () => currentDocument().brollShots.map(({ status, notes }) => [status, notes]);
+    await tickAndNote(t, "Dusk");
+    assert.deepEqual(listed(), [["unshot", "Dusk"]]);
+    await leave();
+    await pressUntil(undo, () => listed()[0][0] === "shot" && listed()[0][1] === "Dawn");
+    await undo();
+    assert.deepEqual([script()[0][0], shots(), listed()], ["B-roll: drone", [[id, "drone"]], [["shot", "Dawn"]]]);
+    const { app, peer } = hook.read();
+    assert.deepEqual(app, peer);
+  });
+}
+
+test("shared: Undo at an added shot a co-writer wrote on says so once and leaves the narration alone", async t => {
+  await open(t, true);
+  const shown = t.mock.method(notices, "show");
+  await click(cellOf("audioText", "r2"));
+  type(cellOf("audioText", "r2"), 5, "s");
+  assert.equal(nativeEditorRecords().registry.addShot("crane").run.changed, true);
+  await settled();
+  const [[id]] = shots();
+  assert.equal(hook.nativePeer.registry({ kind: "set", collection: "shots", ids: [id], fields: { notes: "Dawn" } }).kind, "written");
+  await settled();
+  await click(cellOf("audioText", "r2"));
+  await undo();
+  assert.deepEqual([script()[1][1], shots()], ["Others", [[id, "crane"]]]);
+  assert.deepEqual(shown.mock.calls.map(call => call.arguments), [["That step could not be undone because someone else changed it.", "warn"]]);
+  await undo();
+  assert.deepEqual([script()[1][1], shots()], ["Other", [[id, "crane"]]]);
 });
 
 test("shared: a typed shot two people renamed at once stays in the list and in a saved file after both people's Undo", async t => {
