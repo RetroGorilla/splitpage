@@ -21,9 +21,31 @@ function lacksLines(pasted: string, plain: string): boolean {
   return at < wanted.length && words.join("") !== wanted.join("");
 }
 
-export function lacksWords(pasted: string, plain: string): boolean {
-  const lines = plain.replace(/<(?:https?|mailto):[^>\s]*>/gi, " ").split("\n").map(line => line.trimStart().replace(LIST_MARKER, ""));
-  return lacksLines(pasted, lines.join("\n"));
+function joined(text: string): string {
+  return comparable(text).replace(/\s+/g, "");
+}
+
+function listItems(body: Element): string[] {
+  return Array.from(body.querySelectorAll('li, [style*="mso-list"]'), item => item.textContent);
+}
+
+// why: a letter or number that starts a line is a word unless a list in the formatted copy holds the words after it
+function withoutListMarkers(lines: readonly string[], items: readonly string[]): string {
+  if (!lines.some(line => LETTER_OR_NUMBER_MARKER.test(line))) return lines.join("\n");
+  const held = items.flatMap(item => {
+    const text = item.trimStart();
+    return [joined(text), joined(text.replace(LETTER_OR_NUMBER_MARKER, ""))];
+  });
+  return lines.map(line => {
+    const bare = line.replace(LETTER_OR_NUMBER_MARKER, ""), words = bare === line ? "" : joined(bare);
+    return words && held.some(item => item.startsWith(words)) ? bare : line;
+  }).join("\n");
+}
+
+export function lacksWords(pasted: string, plain: string, items: readonly string[] = []): boolean {
+  const lines = plain.replace(/<(?:https?|mailto):[^>\s]*>/gi, " ").split("\n").map(line => line.trimStart().replace(BULLET_MARKER, ""));
+  const marked = pasted.split("\n").filter(line => BULLET_MARKER.test(line.trimStart()) || LETTER_OR_NUMBER_MARKER.test(line.trimStart()));
+  return lacksLines(pasted, withoutListMarkers(lines, [...items, ...marked]));
 }
 
 function wordsOf(body: Element): string {
@@ -34,7 +56,10 @@ function wordsOf(body: Element): string {
 }
 
 export function losesPlainWords(parse: () => Element, plain: string, cell: readonly Run[]): boolean {
-  return lacksWords(projection(cell), plain) && lacksWords(wordsOf(parse()), plain);
+  const pasted = projection(cell);
+  if (!lacksWords(pasted, plain)) return false;
+  const body = parse(), items = listItems(body);
+  return lacksWords(pasted, plain, items) && lacksWords(wordsOf(body), plain, items);
 }
 
 function sameAddress(address: string): string {
@@ -50,20 +75,31 @@ function withoutLinkedAddresses(plain: string, links: readonly string[]): string
   });
 }
 
-function joined(text: string): string {
-  return comparable(text).replace(/\s+/g, "");
+function withoutInlineSyntax(line: string): string {
+  return line.replace(/`([^`]+)`|~~(.+?)~~/g, "$1$2");
 }
 
-function withoutListMarkers(lines: readonly string[], body: Element): string {
-  if (!lines.some(line => LETTER_OR_NUMBER_MARKER.test(line))) return lines.join("\n");
-  const items = Array.from(body.querySelectorAll('li, [style*="mso-list"]'), item => {
-    const text = item.textContent.trimStart();
-    return [joined(text), joined(text.replace(LETTER_OR_NUMBER_MARKER, ""))];
-  }).flat();
+function withoutSyntax(lines: readonly string[]): string[] {
+  return lines.filter(line => !/^\s*(?:`{3,}[^\s`]*|~{3,}\w*|\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)+\|?)\s*$/.test(line))
+    .map(line => withoutInlineSyntax(line.trimStart().replace(BULLET_MARKER, "").replace(/^>+\s+/, "")).replace(/\s+\|\s+/g, " ").replace(/^\||\|$/g, ""));
+}
+
+// why: these Markdown symbols read as words, so each is dropped only where the HTML holds what it turns into
+function withoutMarkdownBlocks(lines: readonly string[], body: Element): string[] {
+  const items = listItems(body).map(joined), code = !!body.querySelector("pre"), title = !!body.querySelector("h1");
+  const pictures = Array.from(body.querySelectorAll("img"));
+  const sources = new Set(pictures.map(image => sameAddress(image.getAttribute("src") ?? "")));
+  const described = new Set(pictures.map(image => image.getAttribute("alt")).filter(Boolean));
   return lines.map(line => {
-    const bare = line.replace(LETTER_OR_NUMBER_MARKER, ""), words = bare === line ? "" : joined(bare);
-    return words && items.some(item => item.startsWith(words)) ? bare : line;
-  }).join("\n");
+    // why: only an attribute, a {range} or a file name may follow a fence's language, so a sentence there stays words
+    if (code && /^\s*(?:>\s*)*(?:`{3,}|~{3,})[ \t]*[\w+#.-]*(?:[ \t]+(?:[\w-]+=(?:"[^"]*"|'[^']*'|[^\s`]+)|\{[^}`]*\}|[\w./\\-]*\w\.[A-Za-z0-9]{1,8}))*\s*$/.test(line)) return "";
+    if (title && /^\s*={2,}\s*$/.test(line)) return "";
+    const item = /^\s*(?:>\s*)*(?:\+|(?:[-*+]|\d{1,9}[.)])[ \t]+\[[ xX]\])[ \t]+(.*)$/.exec(line)?.[1];
+    const words = item === undefined ? "" : joined(withoutInlineSyntax(item));
+    const listed = words && items.some(held => held.startsWith(words)) ? item ?? line : line;
+    return listed.replace(/!\[([^\]]*)\]\(\s*<?((?:[^\s<>()]|\([^\s()]*\))*)>?(?:\s+"[^"]*")?\s*\)/g,
+      (picture, alt: string, source: string) => sources.has(sameAddress(source)) || described.has(alt) ? " " : picture);
+  });
 }
 
 export function holdsCellWords(plain: string, cell: readonly Run[]): boolean {
@@ -82,10 +118,8 @@ export function losesSplitWords(parse: () => Element, plain: string, cell: reado
   const pasted = projection(cell);
   if (!lacksLines(pasted, plain)) return false;
   // why: browsers copy a link as its title in HTML and its address in plain text, and a kept link holds both
-  const lines = withoutLinkedAddresses(plain, links).split("\n").filter(line => !/^\s*(?:`{3,}[^\s`]*|~{3,}\w*|\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)+\|?)\s*$/.test(line))
-    .map(line => line.trimStart().replace(BULLET_MARKER, "")
-    .replace(/^>+\s+/, "").replace(/`([^`]+)`|~~(.+?)~~/g, "$1$2").replace(/\s+\|\s+/g, " ").replace(/^\||\|$/g, ""));
-  if (!lacksLines(pasted, lines.join("\n"))) return false;
-  const body = parse(), wanted = withoutListMarkers(lines, body), words = wordsOf(body);
+  const written = withoutLinkedAddresses(plain, links).split("\n");
+  if (!lacksLines(pasted, withoutSyntax(written).join("\n"))) return false;
+  const body = parse(), wanted = withoutListMarkers(withoutSyntax(withoutMarkdownBlocks(written, body)), listItems(body)), words = wordsOf(body);
   return [pasted, words].every(held => lacksLines(held, wanted)) && lacksLines(words, plain);
 }
