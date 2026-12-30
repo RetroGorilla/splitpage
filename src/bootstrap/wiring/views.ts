@@ -35,7 +35,7 @@ import { leaveActiveSharedSession } from "./retained-shared-script.ts";
 import { mountCellReach } from "../../features/editing/cell-reach.ts";
 import { mountPhoneBar } from "../../features/notices/phone-bar.ts";
 import { importMode, prompterState } from "./ports/preferences.ts";
-import { captureOperation, documentOpenings, openDocument, stillOwns } from "./transition-owners.ts";
+import { captureOperation, documentOpenings, openDocument, stillSameScript } from "./transition-owners.ts";
 import { importHome } from "./location-owner.ts";
 import { place } from "./ports/location.ts";
 import { promptForName, promptForWpm } from "./title-chrome.ts";
@@ -83,7 +83,7 @@ export function stopViewFeature(key: string): void {
 
 function captureViewDocument(): () => boolean {
   const context = captureOperation();
-  return function () { return stillOwns(context); };
+  return function () { return stillSameScript(context); };
 }
 
 let topbar: ReturnType<typeof mountTopbar> | null = null;

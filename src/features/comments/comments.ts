@@ -6,7 +6,7 @@ import type { IdSource } from "../../core/document/ports.ts";
 import type { DocumentComment } from "../../core/document/validated.ts";
 import type { CommentStatePorts } from "./ports.ts";
 import type { Command, DocumentView } from "../../application/session/document-session.ts";
-import type { OperationContext } from "../../application/session/operation.ts";
+import { sameScript, type OperationContext } from "../../application/session/operation.ts";
 import type { SessionChange } from "../../application/session/change-set.ts";
 import type { CommentFilter } from "../../application/preferences/preferences.ts";
 import { commentBeat, conflictBlocked, conflictValueOf } from "./conflict-value.ts";
@@ -233,7 +233,7 @@ let bindingsVersion = 0;
 const commentTimers = new Set<ReturnType<typeof setTimeout>>();
 
 function ownsDocument(operation: OperationContext) {
-  return (ports as CommentsRuntimePorts).ownership.stillOwns(operation);
+  return sameScript((ports as CommentsRuntimePorts).ownership, operation);
 }
 
 function commentTimer(fn: () => void, delay: number) {

@@ -7,7 +7,7 @@ interface ClipboardRoutePorts<Owner, Place, Extra> {
   readonly hasMedia: (files: FileList | readonly File[] | null | undefined, html: string) => boolean;
   readonly readMedia: (files: FileList | readonly File[], html: string, rowId: string) => Promise<Extra>;
   readonly capture: () => Owner;
-  readonly stillOwns: (owner: Owner) => boolean;
+  readonly sameScript: (owner: Owner) => boolean;
   readonly notAdded: () => void;
   readonly refused: (files: FileList | readonly File[]) => void;
   readonly placeOf: (cell: Element) => Place;
@@ -79,7 +79,7 @@ export function mountClipboardRoutes<Owner, Place, Extra>(mount: ClipboardRoutes
     const place = ports.placeOf(cell);
     void ports.readMedia(files || [], html, rowId).then(function (extra) {
       if (!open) return;
-      if (!ports.stillOwns(owner)) { ports.notAdded(); return; }
+      if (!ports.sameScript(owner)) { ports.notAdded(); return; }
       const live = cell.isConnected ? cell : ports.findCell(rowId, field);
       if (!live) return;
       if (html || text) ports.restorePlace(live, place);

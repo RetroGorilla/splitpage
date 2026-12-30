@@ -1,6 +1,6 @@
 import type { DocumentView } from "../../application/session/document-session.ts";
 import type { LocalFileOpening } from "../../application/transitions/local-files-ports.ts";
-import { createOperations } from "../../application/session/operation.ts";
+import { createOperations, sameScript } from "../../application/session/operation.ts";
 import type { OperationContext, Operations } from "../../application/session/operation.ts";
 import { createDocumentSources } from "../../application/transitions/sources.ts";
 import { createOpeningTickets } from "../../application/transitions/opening-ticket.ts";
@@ -173,6 +173,10 @@ export function captureOperation(): OperationContext {
 
 export function stillOwns(ctx: OperationContext): boolean {
   return running().operations.stillOwns(ctx);
+}
+
+export function stillSameScript(ctx: OperationContext): boolean {
+  return sameScript(running().operations, ctx);
 }
 
 export function documentSources(): LegacyDocumentSources {
