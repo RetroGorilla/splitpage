@@ -6087,10 +6087,14 @@ async function caseLeavingWhilePageIsBusy(target, fixturesDir, how) {
     const before = (await shell(cdp, "listTargets", {})).windows.flatMap((w) => w.tabs).find((t) => t.tabId === tabId);
     record(tag + ": the tab starts with nothing unsaved", ready && before.dirty === false, JSON.stringify(before));
 
+    const started = new Promise((resolve) => cdp.on("Runtime.bindingCalled", (call) => { if (call.name === "pageIsBusy") resolve(true); }));
+    await cdp.send("Runtime.enable");
+    await cdp.send("Runtime.addBinding", { name: "pageIsBusy" });
     await evalPage(cdp, "(function(){ var busy = window.busyPage = { read: 0 }; window.addEventListener('keydown', function(){ busy.read++; }, true); " +
-      "setTimeout(function(){ var end = Date.now() + 5000; while (!navigator.scheduling.isInputPending() && Date.now() < end); " +
+      "setTimeout(function(){ window.pageIsBusy(''); var end = Date.now() + 5000; while (!navigator.scheduling.isInputPending() && Date.now() < end); " +
       "busy.unread = navigator.scheduling.isInputPending(); busy.readBefore = busy.read; window.splitpageDesktop." + request + "(); " +
       "end = Date.now() + 500; while (Date.now() < end); }, 0); })()", { awaitPromise: false });
+    await Promise.race([started, sleep(10000)]);
     for (const key of words) {
       cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key, text: key }).catch(() => {});
       cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key }).catch(() => {});
