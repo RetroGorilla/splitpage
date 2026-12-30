@@ -59,7 +59,7 @@ export function takeStep<Item>(
 
 export function openNativeUndo(script: NativeScript) {
   const { meta, order, segments, beats, visuals, headings, names, comments, replies, people, tags, shots, packaging } = script.roots;
-  const manager = trackNativeChanges(script.doc, shots,
+  const manager = trackNativeChanges(script.doc, script.roots,
     [meta, order, segments, beats, visuals, headings, names, comments, replies, people, tags, shots, packaging], script.origin);
   return openEditingUndo(script, manager, (direction, stop) => {
     if (!stop) return manager[direction]();

@@ -8,7 +8,8 @@ import type { Marks, Run } from "../../../core/text/runs.ts";
 import { nativeCellView, nativeLeftAt, nativeRangeUnits, nativeShownSpan, nativeTagKey, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
 import type { NativeCellView, NativeDeltaItem, NativeLeft, NativePreparedRun } from "./inline.ts";
 import { refuseRecord } from "./record-values.ts";
-import { nativePlaceTagName, planNativeProductionTag, writeNativeTagRecord } from "./registry-commands.ts";
+import { nativePlaceTagName, planNativeProductionTag } from "./registry-commands.ts";
+import { writeNativeTagRecord } from "./tag-entry-undo.ts";
 import { withNativeCommand } from "./script.ts";
 import type { NativeEditingScript } from "./script.ts";
 import {

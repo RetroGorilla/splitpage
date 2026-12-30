@@ -426,6 +426,28 @@ test("racing person removal and assignment agree on empty owners and restore the
   assert.ok(remove());
 });
 
+test("undoing a new owner clears that item only, and the person stays while a co-writer's item and shot use them", async t => {
+  await enter(t, { brollShots: [{ id: "bs1", name: "Pier", origin: "list" }],
+    productionTags: [{ id: "t_rope", cat: "prop", name: "Rope" }, { id: "t_lamp", cat: "prop", name: "Lamp" }] });
+  production("person");
+  addPersonForTag("prop rope", "Cy");
+  await Promise.resolve();
+  const cy = hook.read().app.people[0].id;
+  for (const [collection, id] of [["tags", "t_lamp"], ["shots", "bs1"]]) {
+    assert.equal(hook.nativePeer.registry({ kind: "set", collection, ids: [id], fields: { owner: cy } }).kind, "written");
+  }
+  await Promise.resolve();
+  const owners = doc => [doc.people.map(person => person.name), tag(doc, "Rope").owner, tag(doc, "Lamp").owner, shot(doc, "bs1").owner];
+  const narration = $('#rows .cell-editable[data-field="audioText"]');
+  key(narration, "z", true);
+  await Promise.resolve();
+  copies(owners, [["Cy"], "", cy, cy]);
+  assert.match($("#production-list .tag-person-name").textContent, /^Cy$/);
+  key(narration, "y", true);
+  await Promise.resolve();
+  copies(owners, [["Cy"], cy, cy, cy]);
+});
+
 test("a people-only peer write redraws the production crew list", async t => {
   await enter(t, { people: [{ id: "p1", name: "Cam" }], productionTags: [{ cat: "prop", name: "Lens" }] });
   production("person");

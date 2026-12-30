@@ -1447,6 +1447,10 @@ the tracked origin (section 2).
   someone else put on the shot, the shot stays with all its details, and Redo links the line to it again. A detail
   still on its way is lost with the shot. If two people closed the same line, the other's shot carries on instead. The undo manager's `deleteFilter` decides this while Undo runs and stores
   nothing (`shot-undo.ts`).
+- Undoing a new owner clears the owner it set. The person it created stays while an item or shot in the script is
+  assigned to them, whoever assigned it, and goes otherwise (2026-12-29). A deleted item or shot does not count, nor
+  does a comment, which stores its assignee as a name. An assignment still on its way when the person goes reads as
+  nobody until Redo brings the person back. The same `deleteFilter` decides this.
 
 ## 5. Accepted losses
 
