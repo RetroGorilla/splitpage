@@ -583,7 +583,7 @@ async function fullScript(t: TestContext) {
     return sha;
   });
   await store.persist(refs);
-  const relay = { reply: () => new Response(PICTURES_IN_USE_FULL, { status: 413 }), calls: [] as string[] };
+  const relay = { reply: (): Response | Promise<Response> => new Response(PICTURES_IN_USE_FULL, { status: 413 }), calls: [] as string[] };
   const http = sharedPictureHttp("http://127.0.0.1", NAME, "fixture", async (url, init) => {
     if (init?.method !== "PUT") return new Response(null, { status: 404 });
     relay.calls.push(names.get(String(url).split("/").at(-1) ?? "") ?? "");
@@ -648,6 +648,56 @@ test("a removal whose first try never arrives is followed by another when the re
   assert.equal(worker.confirmedOnRelay(refs), true);
 });
 
+test("a picture refused before this copy's own changes reached the relay is sent again once they have", async t => {
+  const { reconnected, relay, refs, pass, uploads } = await fullScript(t);
+  const worker = reconnected();
+  await pass(120_000);
+  assert.deepEqual(uploads(), ["large", "small"]);
+  relay.reply = () => new Response(null, { status: 201 });
+  worker.changesArrived();
+  await pass(1000);
+  assert.deepEqual(uploads(), ["small", "large"]);
+  assert.equal(worker.confirmedOnRelay(refs), true);
+  assert.equal(worker.counts().refused, undefined);
+});
+
+test("a script that stays full once this copy's changes have arrived is asked one more time", async t => {
+  const { reconnected, pass, uploads } = await fullScript(t);
+  const worker = reconnected();
+  await pass(1000);
+  uploads();
+  worker.changesArrived();
+  await pass(120_000);
+  assert.deepEqual(uploads(), ["small"]);
+  worker.changesArrived();
+  await pass(120_000);
+  assert.deepEqual(uploads(), []);
+  assert.equal(worker.counts().refused, "in-use-full");
+});
+
+test("an upload under way when this copy's changes arrive is sent again after its refusal", async t => {
+  const { reconnected, relay, refs, pass, uploads } = await fullScript(t);
+  const refuse = relay.reply, held = eventResult<Response>();
+  relay.reply = () => held.promise;
+  const worker = reconnected();
+  await pass(1000);
+  assert.deepEqual(uploads(), ["large"]);
+  worker.changesArrived();
+  relay.reply = () => new Response(null, { status: 201 });
+  held.resolve(refuse() as Response);
+  await pass(1000);
+  assert.deepEqual(uploads().toSorted(), ["large", "small"]);
+  assert.equal(worker.confirmedOnRelay(refs), true);
+});
+
+test("a picture refused after this copy's changes arrived is not asked about again", async t => {
+  const { reconnected, pass, uploads } = await fullScript(t);
+  const worker = reconnected();
+  worker.changesArrived();
+  await pass(120_000);
+  assert.deepEqual(uploads(), ["large", "small"]);
+});
+
 test("a relay that does not say removing pictures helps is not asked again after a removal", async t => {
   const { reconnected, relay, refs, other, pass, uploads } = await fullScript(t);
   relay.reply = () => new Response(null, { status: 413 });
@@ -656,6 +706,7 @@ test("a relay that does not say removing pictures helps is not asked again after
   assert.equal(uploads().length, 2);
   assert.equal(worker.counts().refused, "full");
   assert.doesNotMatch(refusedPictureMessage("full"), /Remove/);
+  worker.changesArrived();
   worker.track([...refs, other]);
   await pass(120_000);
   assert.deepEqual(uploads(), []);

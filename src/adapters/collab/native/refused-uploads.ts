@@ -8,6 +8,7 @@ export function createRefusedUploads(tell: ((sha: string, reason: PictureRefusal
   // why: a try for room sends a refused upload again, but the picture stays unshared until one succeeds
   const unshared = new Map<string, { reason: PictureRefusal; bytes: number }>();
   let tries: number[] = [];
+  let changesArrived = false, sentBefore = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let used: ReadonlySet<string> = new Set();
   const shownRefusals = () => [...unshared].filter(([sha]) => used.has(sha));
@@ -32,6 +33,15 @@ export function createRefusedUploads(tell: ((sha: string, reason: PictureRefusal
   ended.addEventListener("abort", stop, { once: true });
   return {
     has: (sha: string) => settled.has(sha),
+    sending() { sentBefore = !changesArrived; },
+    // why: a picture removed offline still counts for an upload that overtakes the removal, so that gets one more try
+    changesArrived() {
+      if (changesArrived) return;
+      changesArrived = true;
+      if (!waiting().length) return;
+      tries.unshift(0);
+      seekRoom();
+    },
     record(sha: string, outcome: PictureRefusal | "stored", bytes: number) {
       if (outcome === "stored") {
         if (unshared.get(sha)?.reason === "in-use-full") tries.unshift(0);
@@ -39,6 +49,8 @@ export function createRefusedUploads(tell: ((sha: string, reason: PictureRefusal
       } else {
         settled.add(sha);
         unshared.set(sha, { reason: outcome, bytes });
+        if (outcome === "in-use-full" && sentBefore && changesArrived) tries.unshift(0);
+        sentBefore = false;
       }
       seekRoom();
     },
