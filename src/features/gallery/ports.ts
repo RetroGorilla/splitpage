@@ -25,7 +25,7 @@ interface GalleryPictureStore extends Pick<PictureStore, "intern"> {
 
 export interface GalleryPorts {
   readonly document: Pick<DocumentReader, "current" | "read" | "numbering">;
-  readonly collaboration: CollaborationReads;
+  readonly collaboration: Pick<CollaborationReads, "onChange" | "restoredThrough">;
   readonly notices: Pick<NoticePort, "show">;
   readonly pictures: GalleryPictureStore & Pick<PictureStore, "ensureBytes" | "urlFor">;
   readonly ownership: Operations;

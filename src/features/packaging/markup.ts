@@ -28,7 +28,7 @@ export interface PackagingMarkup {
 interface MarkupSession {
   readonly id: string;
   readonly owner: ReturnType<PackagingContext["ports"]["ownership"]["capture"]>;
-  readonly restoredAt: number | null;
+  readonly restoredAt: number;
   readonly person: string;
   baseMarks: readonly Mark[];
   armed: boolean;
@@ -122,8 +122,7 @@ export function createPackagingMarkup(ctx: PackagingContext): PackagingMarkup {
   }
 
   function restoredSince(session: MarkupSession): boolean {
-    const now = ports.collaboration.snapshot().restoredSequence;
-    return now !== null && now !== session.restoredAt;
+    return ports.collaboration.restoredThrough() > session.restoredAt;
   }
 
   function checkRestore(): void {
@@ -185,7 +184,7 @@ export function createPackagingMarkup(ctx: PackagingContext): PackagingMarkup {
     if (ed || !thumb) return;
     const person = ports.person();
     const baseMarks = thumb.layers[layerKey(person)]?.marks ?? [];
-    ed = { id, owner: ports.ownership.capture(), restoredAt: ports.collaboration.snapshot().restoredSequence, person,
+    ed = { id, owner: ports.ownership.capture(), restoredAt: ports.collaboration.restoredThrough(), person,
       baseMarks, armed: false, armTimer: null, stopPicture: null, returnFocus: document.activeElement };
     ink.open(baseMarks);
     showLabels(thumb, index, person);

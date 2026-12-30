@@ -1,4 +1,5 @@
 import { sha256Bytes } from "../../core/document/ids.ts";
+import type { FileWriteCallbacks } from "../../application/save/file-saving-ports.ts";
 import { closedStamp } from "../../application/save/save-completion.ts";
 import { lockFile } from "./file-lock.ts";
 
@@ -85,8 +86,8 @@ async function settled(writable: FileWritable, settle: (() => Promise<void>) | u
   }
 }
 
-export async function writeToHandle(handle: FileHandle, body: unknown, stillSaving?: () => boolean, settle?: () => Promise<void>, closing?: () => void,
-  unchanged?: () => Promise<boolean>, keepWaiting?: () => boolean): Promise<Written | "busy" | null> {
+export async function writeToHandle(handle: FileHandle, body: unknown,
+  { stillSaving, settle, closing, unchanged, keepWaiting }: FileWriteCallbacks = {}): Promise<Written | "busy" | null> {
   // why: this can show the browser's permission prompt, so no lock may be held yet
   const writable = await unaborted(handle.createWritable());
   await settled(writable, settle);

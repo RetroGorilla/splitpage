@@ -199,6 +199,43 @@ test("an accepted multi-batch import finishes after stop and never touches a rep
 });
 
 for (const kind of ["memory", "desktop"]) {
+  test(`the test controls read what is stored for a script and for older versions (${kind})`, async () => {
+    const desktop = kind === "desktop" ? makeFakeDesktopBackend({ history: true }) : null;
+    const h = await harness(desktop ? { desktop } : {});
+    const controls = h.owner.testControls();
+    assert.deepEqual([await controls.listRaw("bad id"), await controls.docRecord("bad id")], [[], null]);
+    assert.deepEqual([await controls.listRaw(docId), await controls.docRecord(docId)], [[], null]);
+    assert.deepEqual(await controls.listRaw("older"), []);
+    const kept = h.owner.captureSnapshot("Kept", document());
+    assert.equal((await kept.done).stored, true);
+    const snap = (id, atMs) => ({ id, atMs, at: new Date(atMs).toISOString(), label: id, title: "T", rows: 0 });
+    assert.equal((await h.backend.put(otherId, snap("other", 5), "{}")).stored, true);
+    assert.equal((await h.backend.importOlder([{ meta: snap("old1", 1), stateJson: "{}" }, { meta: snap("old2", 2), stateJson: "{\"a\":1}" }])).added, 2);
+
+    const own = await controls.listRaw(docId);
+    assert.deepEqual(own.map(meta => [meta.docId, meta.id, meta.label]), [[docId, kept.id, "Kept"]]);
+    assert.deepEqual((await controls.listRaw(otherId)).map(meta => [meta.docId, meta.id]), [[otherId, "other"]]);
+    const older = await controls.listRaw("older");
+    assert.deepEqual(older.map(meta => meta.docId), ["_older", "_older"]);
+    assert.deepEqual(older.map(meta => meta.id).sort(), ["old1", "old2"]);
+
+    const record = await controls.docRecord(docId);
+    const olderRecord = await controls.docRecord("older");
+    assert.equal(record.title, "Original");
+    if (desktop) {
+      assert.deepEqual(Object.keys(record).sort(), ["lastOpenedAt", "title"]);
+      assert.deepEqual(olderRecord, { title: "", lastOpenedAt: 0 });
+      desktop.historyListDocs = async () => null;
+      await assert.rejects(controls.docRecord(docId), /Could not read version history/);
+    } else {
+      assert.deepEqual([record.docId, record.count, record.bytes], [docId, 1, own[0].sizeBytes]);
+      assert.deepEqual([olderRecord.docId, olderRecord.count, olderRecord.bytes], ["_older", 2, 9]);
+      assert.ok(olderRecord.expiresAt > 1000);
+      assert.equal("expiresAt" in record, false);
+    }
+    await h.stop();
+  });
+
   test(`imported snapshots keep their dates: newer ones list first and survive the trim (${kind})`, async () => {
     const h = await harness(kind === "desktop" ? { desktop: makeFakeDesktopBackend({ history: true }) } : {});
     const snap = (id, atMs) => ({ id, atMs, at: new Date(atMs).toISOString(), label: "L " + id, title: "T", rows: 0 });

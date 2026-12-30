@@ -14,7 +14,7 @@ import type { DocumentDestination, DocumentEntryAdmission, DocumentOpeningActivi
 import type { DocumentSource } from "./sources.ts";
 import type { Transitions } from "./transitions.ts";
 import type { DraftParsedFile } from "../recovery/drafts-ports.ts";
-import type { ImportFormats, ImportedRow } from "../formats/import-formats.ts";
+import type { ImportFormats, ImportedRow, LeftOutColumns } from "../formats/import-formats.ts";
 import type { AfterProjectRead, OpenedProjectState } from "../formats/project-file-services.ts";
 import type { DesktopIpcArgs, DesktopIpcResult } from "../../../shared/desktop-contract.d.ts";
 
@@ -30,10 +30,10 @@ export interface LocalFileOpening {
 
 export interface LocalFileImports {
   readonly parseProjectFileState: (file: unknown, arriving?: LocalFileReference | null, reading?: () => boolean, afterRead?: AfterProjectRead) => Promise<DraftParsedFile | null>;
-  readonly docxToRows: (file: LocalFileData, afterRead: () => boolean) => ReturnType<ImportFormats["docx"]>;
-  readonly csvToRows: (text: string) => ImportedRow[];
+  readonly docxToRows: (file: LocalFileData, afterRead: () => boolean, leftOut?: LeftOutColumns) => ReturnType<ImportFormats["docx"]>;
+  readonly csvToRows: (text: string, leftOut?: LeftOutColumns) => ImportedRow[];
   readonly detectTwoColumnFormat: (text: string) => string | null;
-  readonly parseImportRows: (text: string, mode: string) => unknown;
+  readonly parseImportRows: (text: string, mode: string, leftOut?: LeftOutColumns) => unknown;
   readonly normalizeImportedRows: (rows: unknown, sanitize: TextServices["sanitizeHtml"]) => ImportedRow[];
 }
 

@@ -60,6 +60,20 @@ export function beforeBlock(s: Format4Session, before: string | null) {
   const rows = [...s.order.ids()].filter(key => visible(s, key));
   return insertion(s, rows, rows.indexOf(before));
 }
+// why: Write lists only the scenes it shows, so a beat it puts at a scene's end must not land in a hidden one below
+export function aboveHiddenScenes(s: Format4Session, before: string | null, listed: ReadonlySet<string>,
+  leaving: ReadonlySet<string>) {
+  if (before?.startsWith("b:")) return before;
+  const keys = [...s.order.ids()];
+  let target = before;
+  for (let i = (before === null ? keys.length : keys.indexOf(before)) - 1; i >= 0; i--) {
+    const key = keys[i] as string;
+    if (!visible(s, key) || leaving.has(key)) continue;
+    if (key.startsWith("b:") || listed.has(key)) break;
+    target = key;
+  }
+  return target;
+}
 export function allocate(
   s: Format4Session,
   { index, preceding = [] }: { index: number; preceding?: string[] },
@@ -381,8 +395,46 @@ function allocateHeading(s: Format4Session, id: string, name: string, index: num
 }
 export function removeHeading(s: Format4Session, id: string, firstBeat?: string) {
   if (!s.roots.headings.has(id) || !visible(s, headingKey(id))) return false;
+  const lower = lowerHiddenScenes(s, new Set([headingKey(id)]));
   return structure(s, () => {
     if (firstBeat) set(s, beatKey(firstBeat), "paraStart", true);
+    lower();
     set(s, headingKey(id), "removed", true);
   });
+}
+// why: a scene whose beats are deleted or archived keeps its hidden heading for their return, and would take the
+// beats of a heading removed below it, so it moves under those beats together with its own
+export function lowerHiddenScenes(s: Format4Session, removed: ReadonlySet<string>, gone: ReadonlySet<string> = new Set(),
+  filled: ReadonlySet<string> = new Set()) {
+  const moves: { keys: string[]; before: string | null }[] = [];
+  let run: string[] = [], end = 0, own = 0, waiting: string[] | null = null;
+  for (const key of removed.size ? s.order.ids() : []) {
+    const shown = visible(s, key) && !gone.has(key);
+    if (removed.has(key)) {
+      if (run.length) end = run.length;
+      continue;
+    }
+    if (shown && key.startsWith("h:")) {
+      if (waiting) moves.push({ keys: waiting, before: key });
+      waiting = null;
+      own = run.length;
+      if (filled.has(key)) run = [];
+      else run.push(key);
+      if (!run.length) end = own = 0;
+    } else if (shown) {
+      if (end > own) waiting = run.slice(0, end);
+      run = [];
+      end = own = 0;
+    } else if (run.length) run.push(key);
+  }
+  if (waiting) moves.push({ keys: waiting, before: null });
+  return () => {
+    // why: s.order still has the positions from before this edit, so the lowest scene moves before those above it
+    for (const { keys, before } of moves.toReversed()) {
+      const moving = new Set(keys), rows = [...s.order.ids()];
+      const { index, preceding } = insertion(s, rows, before === null ? rows.length : rows.indexOf(before), moving);
+      const moved = keys.map(key => orderEntry(key, (s.order.winner.get(key)?.count ?? 0) + 1, crypto.randomUUID()));
+      s.roots.order.insert(index, [...preceding, ...moved]);
+    }
+  };
 }

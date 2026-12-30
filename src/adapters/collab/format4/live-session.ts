@@ -3,7 +3,7 @@ import { joinGeneration } from "../../../../shared/collaboration-schema.ts";
 import { scenesInOrder, sceneBeforeBeat } from "../../../core/document/scenes.ts";
 import { planStandaloneTagText } from "../native/tag-rename-text.ts";
 import { normalizeBrollProps } from "../../../core/document/broll.ts";
-import { NATIVE_SHOT_PROPS, newNativeShotProps } from "../native/shot-props.ts";
+import { NATIVE_SHOT_PROPS, newNativeShotProps, recordedShotProp } from "../native/shot-props.ts";
 import { nativeCellView, nativeStoredOffset } from "../native/inline.ts";
 import { rowSlots, pathVideoLinks, videoLinkKey } from "../../../core/document/gallery.ts";
 import type { BundledPathLink, Slot } from "../../../core/document/gallery.ts";
@@ -416,7 +416,8 @@ function standaloneWrites(script: LiveScript) {
         }
         for (const shot of next.brollShots) {
           const old = oldShots.get(shot.id), record = roots.shots.get(shot.id);
-          if (shot.props !== old?.props) record?.set(NATIVE_SHOT_PROPS, newNativeShotProps(normalizeBrollProps(shot.props, [])));
+          if (shot.props !== old?.props) record?.set(NATIVE_SHOT_PROPS, newNativeShotProps(
+            normalizeBrollProps(shot.props, []).map(prop => recordedShotProp(roots.tags, prop))));
           if (shot.location !== old?.location) record?.set(nativeFieldKey("location"), encodeNativeValue(shot.location));
         }
       });

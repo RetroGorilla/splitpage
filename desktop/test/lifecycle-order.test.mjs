@@ -796,6 +796,41 @@ for (const recordedThroughLink of [false, true]) {
   }, true);
 }
 
+for (const launch of [false, true]) {
+  const open = async (w, rec) => {
+    if (!launch) return w.main.routeOpenPath(w.existing, { fromWindowId: rec.id });
+    w.app.emit("second-instance", {}, ["electron", "app", w.existing], w.userData);
+    w.main.finishLaunchRestore();
+  };
+
+  test("a file a shared script is writing opens in no tab, launch " + launch, async w => {
+    const rec = w.window();
+    const blank = w.tab(rec, "T1");
+    blank.ready = true;
+    const asked = [];
+    w.main.fileCopies.reserved = file => { asked.push(file); return true; };
+    assert.equal(await open(w, rec) ?? null, null);
+    assert.deepEqual(asked, [w.existing]);
+    assert.equal(w.main.tabs.size, 1);
+    assert.deepEqual(blank.source, { kind: "blank" });
+  }, true);
+
+  test("opening a file whose tab is about to close calls that close off, launch " + launch, async w => {
+    const rec = w.window();
+    const holder = w.tab(rec, "T1", { file: w.existing });
+    const other = w.tab(rec, "T2");
+    w.main.activateTab(other.id);
+    holder.closeKeepingDraft = true;
+    rec.closeKeepingDrafts = true;
+    const answer = await open(w, rec);
+    if (!launch) assert.deepEqual(answer, { where: "other-tab", tabId: holder.id });
+    assert.deepEqual([holder.closeKeepingDraft, rec.closeKeepingDrafts], [false, false]);
+    assert.equal(rec.activeTabId, holder.id);
+    assert.equal(w.main.tabs.size, 2);
+    assert.deepEqual(other.source, { kind: "blank" });
+  });
+}
+
 test("a file another tab is still saving for the first time is refused with a notice, and opens once that save lets go", async (w) => {
   const holder = w.tab(w.window(), "T1");
   const rec = w.window();
@@ -1742,6 +1777,7 @@ for (const again of ["later", "at once"]) {
     const other = closedEarlier(w, "other.md");
     const rec = w.window();
     const tab = w.tab(rec, "F", { file: w.existing });
+    w.flushes.set("?", "ok-without-copy");
     w.main.finishLaunchRestore();
     await slowDrive(300, async () => {
       w.app.quit();
@@ -2084,6 +2120,7 @@ test("a file handed over while the shown blank tab closes with others gets a tab
   w.tab(rec, "F", { file: w.existing });
   const blank = w.tab(rec, "T1");
   blank.ready = true;
+  w.flushes.set("T1", "ok");
   w.main.finishLaunchRestore();
   await slowDrive(300, async () => {
     closeOthersOf(w, kept);
@@ -2237,6 +2274,97 @@ test("quit without file tabs rechecks before settling", async (w) => {
     "quit done"
   ]);
 });
+
+const SILENT = "This script is not responding and may have unsaved changes";
+const LEAVES = {
+  "quitting": (w) => { w.app.quit(); },
+  "restarting to update": (w) => { void w.main.quitToInstall(() => {}); },
+  "closing the window": (w, tab) => { w.main.windowsById.get(tab.windowId).win.close(); },
+  "closing the tab": (w, tab) => { w.main.requestCloseTab(tab.id); }
+};
+
+for (const [how, leave] of Object.entries(LEAVES)) {
+  for (const file of [true, false]) {
+    const setUp = (w) => {
+      const tab = w.tab(w.window(), "T1", { file: file ? w.existing : undefined });
+      if (how === "closing the tab") w.tab(w.main.windowsById.get(tab.windowId), "T2");
+      tab.ready = true;
+      w.start();
+      return tab;
+    };
+    const kind = file ? "a file" : "an untitled script";
+    const asks = (w) => w.dialogs.filter(({ options }) => options.message === "You have unsaved changes").length;
+
+    test(`${how} asks about words typed into ${kind} that its busy page has not reported yet`, async (w) => {
+      const tab = setUp(w);
+      w.flushes.set("T1", "ok");
+      w.onFlushAnswer = () => w.send(tab, "set-document-state", { title: "T1", dirty: true });
+      w.answers.push("cancel");
+      leave(w, tab);
+      await soon(() => asks(w));
+      await wait(50);
+      assert.equal(asks(w), 1, w.entries.join("\n"));
+      assert.equal(w.main.tabs.get(tab.id), tab);
+      assert.equal(w.entries.some((line) => line.startsWith("draft discard")), false);
+    });
+
+    test(`${how} asks nothing about ${kind} whose page answers with nothing unsaved`, async (w) => {
+      const tab = setUp(w);
+      w.flushes.set("T1", "ok");
+      leave(w, tab);
+      await w.until("view closed T1");
+      assert.equal(asks(w), 0);
+    });
+
+    test(`${how} asks about ${kind} whose page does not answer in time, and leaving still closes it`, async (w) => {
+      const tab = setUp(w);
+      w.answers.push("discard");
+      leave(w, tab);
+      await w.until("view closed T1");
+      assert.deepEqual(w.dialogs.map(({ options }) => [options.message, options.detail]), [[SILENT,
+        how === "closing the tab" ? "If you close this tab now, any unsaved changes will be lost." : "If you leave now, any unsaved changes will be lost."]]);
+    });
+  }
+}
+
+test("quitting says a silent page may have unsaved changes only beside what is known about the others", async (w) => {
+  const rec = w.window();
+  const silent = w.tab(rec, "T1");
+  silent.ready = true;
+  const other = w.tab(rec, "T2");
+  other.ready = true;
+  const messages = [SILENT, "2 documents are not responding and may have unsaved changes", "You may have unsaved changes in 2 documents", "You have unsaved changes in 2 documents"];
+  for (const [i, set] of [
+    () => { w.flushes.set("T2", "ok"); },
+    () => { w.flushes.delete("T2"); },
+    () => { other.dirty = true; },
+    () => { silent.dirty = true; }
+  ].entries()) {
+    set();
+    w.answers.push("cancel");
+    w.app.quit();
+    await soon(() => w.dialogs.length > i);
+    await wait(20);
+    assert.deepEqual(w.dialogs.map(({ options }) => options.message), messages.slice(0, i + 1));
+  }
+});
+
+for (const answers of [true, false]) {
+  test(`closing a shared script whose page ${answers ? "answers that it could not keep the words" : "does not answer"} says so`, async (w) => {
+    const { window, tab } = await sharedFileTab(w);
+    tab.sharedAttached = true;
+    await w.main.fileCopies.forget("relay/script");
+    if (answers) tab.view.webContents.send = (channel, reqId) => {
+      const answer = w.main.pendingDraftFlushes.get(reqId);
+      if (channel !== "splitpage:draft-flush" || !answer) return;
+      w.main.pendingDraftFlushes.delete(reqId);
+      answer({ ok: false, code: "EIO" });
+    };
+    window.win.close();
+    await soon(() => w.dialogs.length);
+    assert.deepEqual(w.dialogs.map(({ options }) => options.message), [answers ? "You have unsaved changes" : SILENT]);
+  }, true);
+}
 
 test("quit cancelled: nothing settled, session writes resume", async (w) => {
   const rec = w.window();

@@ -1,5 +1,6 @@
 import * as Y from "yjs";
-import { createFormat4Doc, trackFormat4Changes } from "./runtime.ts";
+import { trackNativeChanges } from "../native/shot-undo.ts";
+import { createFormat4Doc } from "./runtime.ts";
 import type { Format4Doc } from "./runtime.ts";
 import { declareFormat4Roots, FORMAT4_VERSION } from "./roots.ts";
 import { strandIndex } from "./strand-spans.ts";
@@ -14,7 +15,7 @@ export interface Format4Session {
   visualId: (text: Y.Text) => string | undefined;
   order: ReturnType<typeof orderIndex>;
   gallery: ReturnType<typeof galleryIndex>;
-  undoManager: ReturnType<typeof trackFormat4Changes>;
+  undoManager: Y.UndoManager;
   untouched: Map<string, { raw: string; canonical: string; keepForUndo?: boolean }>;
   rescueCounter: number;
   stopCapturing: () => void;
@@ -42,7 +43,7 @@ export function attachFormat4Session(
   roots: Format4Session["roots"],
 ): Format4Session {
   const { meta, fields, order, narration, visuals, headings, comments, replies, people, tags, shots, packaging } = roots;
-  const undoManager = trackFormat4Changes(doc, [
+  const undoManager = trackNativeChanges(doc, roots, [
     meta, fields, order, narration, visuals, headings, comments, replies, people, tags, shots, packaging
   ], LOCAL);
   const spans = strandIndex(roots.narration);

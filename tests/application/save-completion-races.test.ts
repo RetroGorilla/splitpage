@@ -193,9 +193,9 @@ function world(): World {
         const target = handle as Disk;
         return Promise.resolve(target.changedOnDisk ? { ok: false, current: { lastModified: target.lastModified } } : { ok: true });
       },
-      write: async (handle, body, stillSaving, settle) => {
+      write: async (handle, body, callbacks) => {
         const target = handle as Disk;
-        if (target.adapter) return writeToHandle(target.adapter, body, stillSaving, settle);
+        if (target.adapter) return writeToHandle(target.adapter, body, callbacks);
         const held = target.held;
         target.held = null;
         if (held) { held.arrived(); await held.released; }

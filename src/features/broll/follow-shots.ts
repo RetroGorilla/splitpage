@@ -1,7 +1,7 @@
 import type { BrollEntry } from "../../core/production/broll.ts";
 import type { TypedDraft, TypedDrafts } from "../common/typed-drafts.ts";
 
-export type SettledId = (id: string) => string;
+type SettledId = (id: string) => string;
 
 export const SHOT_TEXT_KEPT = ". The text is kept at the top of the b-roll list.";
 

@@ -30,7 +30,7 @@ import { createCollaborationState } from "../../src/application/collaboration/st
 import type { SharedScriptCatalogueStorage } from "../../src/application/collaboration/shared-script-catalogue.ts";
 import type { SharedScriptCatalogueEntry } from "../../shared/shared-script.ts";
 import { sharedScriptKey } from "../../shared/shared-script.ts";
-import type { CollaborationReads } from "../../src/application/collaboration/state.ts";
+import type { CollaborationState } from "../../src/application/collaboration/state.ts";
 import type { SharedCommandGuard } from "../../src/application/session/document-edits.ts";
 import type { Workspace, WorkspaceChange, WorkspaceId } from "../../src/application/workspace.ts";
 import {
@@ -75,7 +75,7 @@ export function recordListeners(targets: readonly EventTarget[], only?: Readonly
   return { added, removed };
 }
 
-export function fakeCollaboration(): CollaborationReads {
+export function fakeCollaboration(): CollaborationState {
   return createCollaborationState();
 }
 
