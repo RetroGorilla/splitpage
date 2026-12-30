@@ -14,6 +14,7 @@ import { NativeRegistryLabels } from "../native/registry-labels.ts";
 import { foldNativeBrollRecords, nativeShotLinePlan, nativeShotLinesChanged, projectNativeRegistries, projectNativeTags } from "../native/registry-projection.ts";
 import type { StrandEditingScript } from "../native/script.ts";
 import { deepFrozen, nativeFieldKey, sameNativeValue } from "../native/values.ts";
+import { joinedPlace } from "./comment-copies.ts";
 import { projectBeat } from "./convert.ts";
 import { beatKey, headingKey } from "./order.ts";
 import { get, readBeat, runs, visible } from "./reader.ts";
@@ -310,7 +311,7 @@ export function liveReader(s: Format4Session, isClosed: () => boolean, source?: 
     const raw = rawCommentsCache ??= readCommentRecords(roots);
     return anchoredCommentsCache ??= deepFrozen(raw.map(comment => {
       if (comment.kind === "conflict" || comment.field === "title") return inFileOrder(comment, commentKeys?.get(comment.id));
-      const at = commentAnchors().get(comment.anchorId || comment.id);
+      const at = commentAnchors().get(comment.anchorId || comment.id) ?? joinedPlace(s, comment);
       return inFileOrder(at ? { ...comment, ...at } : comment, commentKeys?.get(comment.id));
     }));
   }
