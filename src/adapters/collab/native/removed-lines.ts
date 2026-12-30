@@ -1,5 +1,6 @@
 import * as Y from "yjs";
 import { brollInCell } from "../../../core/production/broll.ts";
+import { nativeBrollMembers } from "./broll-claims.ts";
 import type { NativeReadRow } from "./reader.ts";
 import { planFields, SHOT_NAME_ORIGIN, stored } from "./registry-commands.ts";
 import type { NativeEditingScript } from "./script.ts";
@@ -22,8 +23,7 @@ export function keepRemovedLineWords(script: NativeEditingScript): void {
     });
     if (!lost.length) return;
     const live = new Set(now.flatMap(lineIds)), writes: (() => void)[] = [];
-    const claims = reader.brollClaims(), named = new Map<string, string[]>(), touched = new Map<unknown, ReadonlySet<string | null>>(transaction.changed);
-    for (const [id, { source, state }] of claims) if (state === "named") named.set(source, [...named.get(source) ?? [], id]);
+    const claims = reader.brollClaims(), members = nativeBrollMembers(claims), touched = new Map<unknown, ReadonlySet<string | null>>(transaction.changed);
     const nameOf = (id: string) => {
       const record = shots.get(id), name = record instanceof Y.Map ? stored(record, "name") : undefined;
       return typeof name === "string" ? name : undefined;
@@ -34,13 +34,13 @@ export function keepRemovedLineWords(script: NativeEditingScript): void {
       return record instanceof Y.Map && stored(record, "origin") === "script" ? nameOf(id) : undefined;
     };
     for (const { row, gone } of lost) for (const { id, name, desc } of brollInCell(row.visual, splitName)) {
-      const targets = name && gone.includes(id) ? named.get(claims.get(id)?.source ?? "") ?? [id] : [];
+      const targets = name && gone.includes(id) ? members.get(claims.get(id)?.source ?? "") ?? [id] : [];
       if (targets.some(target => live.has(target))) continue;
       for (const target of targets) {
         const record = shots.get(target);
-        if (!(record instanceof Y.Map) || record.get("removed") === true || !nameOf(target)) continue;
+        if (!(record instanceof Y.Map) || record.get("removed") === true) continue;
         // why: a field Redo left alone holds what someone wrote since the removal, which must stay
-        const words = Object.entries({ name, desc }).filter(([field]) => !redoing(transaction) || touched.get(record)?.has(nativeFieldKey(field)));
+        const words = Object.entries({ name, desc }).filter(([field]) => !redoing(transaction) || field === "name" && !nameOf(target) || touched.get(record)?.has(nativeFieldKey(field)));
         planFields(writes, record, Object.fromEntries(words));
       }
     }
