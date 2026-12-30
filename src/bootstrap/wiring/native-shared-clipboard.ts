@@ -15,7 +15,7 @@ import { flattenDirections } from "../../core/text/directions.ts";
 import { insertOnOwnLines, sliceCell } from "../../core/text/edits.ts";
 import { cellLength, cleanText, commentIds, holdsMedia, projection, tagIds, tagNameOf, tagStack, withTagStack } from "../../core/text/runs.ts";
 import type { Run } from "../../core/text/runs.ts";
-import { cellFromClipboard, clipboardOfCell, readCellPaste } from "../../features/clipboard/cell-clipboard.ts";
+import { cellFromClipboard, clipboardOfCell, readCellPaste, unnumberedCell } from "../../features/clipboard/cell-clipboard.ts";
 import { readSelection } from "../../features/common/cell-dom.ts";
 import { emojiPicturesToText } from "../../features/common/clipboard-html.ts";
 import { inheritOpenedTags } from "../../features/common/clipboard-tags.ts";
@@ -198,7 +198,10 @@ export function readSharedCellPaste(html: string, plain: string, cell: Element |
     original: options.writer ? undefined : original
   });
   // why: words that only the plain text holds must reach the script, even without their formatting
-  if (options.writer && losesPlainWords(() => inertBody(html), plain, pasted.cell)) pasted = readCellPaste("", plain, null, target, { extractMedia: false, cleanLinks: false });
+  const compared = () => unnumberedCell(html, plain, { extractMedia: false, cleanLinks: false }, pasted.cell);
+  if (options.writer && pasted.text === null && losesPlainWords(() => inertBody(html), plain, compared())) {
+    pasted = readCellPaste("", plain, null, target, { extractMedia: false, cleanLinks: false });
+  }
   const videos = pasted.attach.flatMap(item => item.kind === "video" ? [item.href] : []);
   if (pasted.media || pasted.attach.length) {
     if (!options.videoLinks || !videos.length || videos.length !== pasted.attach.length || pasted.lost

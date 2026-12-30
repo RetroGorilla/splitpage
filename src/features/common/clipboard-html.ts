@@ -180,8 +180,8 @@ function bulletWordLists(body: Element): void {
   });
 }
 
-export function tidyClipboardHtml(body: Element): boolean {
-  markListItems(body);
+export function tidyClipboardHtml(body: Element, listLabels = true): boolean {
+  if (listLabels) markListItems(body);
   bulletWordLists(body);
   body.querySelectorAll("style, script, template, noscript, title, meta, link").forEach(el => el.remove());
   let wordComments = false;

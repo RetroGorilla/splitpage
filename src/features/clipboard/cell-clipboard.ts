@@ -14,6 +14,7 @@ type ClipboardOptions = NormalizeOptions & {
   skipImages?: boolean | undefined;
   cleanLinks?: boolean | undefined;
   original?: string | undefined;
+  listLabels?: boolean | undefined;
 };
 export interface ClipboardMediaInput {
   attach?: Attachment[] | undefined;
@@ -140,7 +141,7 @@ function prepareHtml(html: string, plain: unknown, opts?: ClipboardOptions) {
   emojiPicturesToText(body);
   if (opts.extractMedia === false) body.querySelectorAll("img, .video-embed-card").forEach(element => element.remove());
   const attachments = opts.extractMedia === false ? { media: 0, lost: 0, attach: [] } : collectClipboardMedia(body, opts);
-  const wordComments = tidyClipboardHtml(body);
+  const wordComments = tidyClipboardHtml(body, opts.listLabels);
   const lines = layoutClipboardBlocks(body);
   const spaces = clipboardInlineSpaces(body, () => String(plain ?? ""));
   const endsInBlock = clipboardEndsInBlock(body);
@@ -208,6 +209,21 @@ function collectClipboardMedia(body: Element, opts: ClipboardOptions) {
   return { media, lost, attach };
 }
 
+function decodeHtml(raw: string, text: unknown, opts: ClipboardOptions, fromCut: boolean) {
+  const prep = prepareHtml(raw, text, opts);
+  const textPort = (ports as CellClipboardPorts).text;
+  let cell = textPort.fromHtml(prep.html, { hasComment: fromCut ? (opts.hasComment || always) : never });
+  if (!fromCut) cell = autoLinkCell(cell);
+  const linked: readonly Run[] = cell;
+  if (opts.cleanLinks !== false) cell = textPort.cleanPastedCell(cell);
+  return { ...prep, cell, linked };
+}
+
+// why: a list number the app writes is no word of either side; plain text must not stand in for an empty cell
+export function unnumberedCell(html: string, text: unknown, opts: ClipboardOptions, cell: readonly Run[]): readonly Run[] {
+  return /<li[\s>]/i.test(html) ? decodeHtml(html, text, { ...opts, listLabels: false }, false).cell : cell;
+}
+
 export function cellFromClipboard(html: unknown, text: unknown, opts?: ClipboardOptions) {
   opts = opts || {};
   let media = 0, lost = 0;
@@ -219,15 +235,12 @@ export function cellFromClipboard(html: unknown, text: unknown, opts?: Clipboard
   if (html) {
     const raw = String(html);
     fromCut = !!(opts.nonce && cutNonceIn(raw) === opts.nonce);
-    const prep = prepareHtml(raw, text, opts);
+    const prep = decodeHtml(raw, text, opts, fromCut);
     media = prep.media;
     lost = prep.lost;
     attach = prep.attach;
-    const textPort = (ports as CellClipboardPorts).text;
-    cell = textPort.fromHtml(prep.html, { hasComment: fromCut ? (opts.hasComment || always) : never });
-    if (!fromCut) cell = autoLinkCell(cell);
-    linked = cell;
-    if (opts.cleanLinks !== false) cell = textPort.cleanPastedCell(cell);
+    cell = prep.cell;
+    linked = prep.linked;
     endsInBlock = prep.endsInBlock;
     spaces = prep.spaces;
     lines = prep.lines;
@@ -246,10 +259,11 @@ export function cellFromClipboard(html: unknown, text: unknown, opts?: Clipboard
   // why: words that only the plain text holds must reach the script, even without their formatting
   if (original && content.text === null && !wordComments && !OWN_HTML.test(original)) {
     const links = [...linked.flatMap(run => run.marks.href ?? []), ...attach.flatMap(item => item.kind === "video" ? item.href : [])];
-    if (losesSplitWords(() => (ports as CellClipboardPorts).text.inertBody(original), String(text ?? ""), content.cell, links)) {
+    const compared = unnumberedCell(String(html), text, opts, content.cell);
+    if (losesSplitWords(() => (ports as CellClipboardPorts).text.inertBody(original), String(text ?? ""), compared, links)) {
       const words = plainWords();
       // why: some apps put a placeholder or a file name in the plain text, and it must not replace the HTML's words
-      if (words && holdsCellWords(words, content.cell)) content = clipboardContent([], false, () => words);
+      if (words && holdsCellWords(words, compared)) content = clipboardContent([], false, () => words);
     }
   }
   const keptCut = content.text === null && fromCut;
