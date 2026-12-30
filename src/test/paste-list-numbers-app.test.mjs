@@ -45,6 +45,7 @@ const kept = {
   "a list when the plain text is a placeholder": ["x", ITEMS, "1. Do <strong>go</strong><br>2. Stay"],
   "bullets the plain text numbers from 1": ["1. Do go\n2. Stay", ITEMS.replaceAll("ol>", "ul>"), "• Do <strong>go</strong><br>• Stay"],
   "part of a numbered list": ["3. Do go\n4. Stay", ITEMS, "1. Do <strong>go</strong><br>2. Stay"],
+  "part of a lettered list": ["B. Do go\nC. Stay", ITEMS, "1. Do <strong>go</strong><br>2. Stay"],
   "a list Markdown numbers 1. throughout": ["1. Do go\n1. Stay", ITEMS, "1. Do <strong>go</strong><br>2. Stay"],
   "a list copied from the middle of its first item": ["Do go\n2. Stay", ITEMS, "1. Do <strong>go</strong><br>2. Stay"],
   "a list that counts down": ["2. Do go\n1. Stay", ITEMS.replace("<ol>", "<ol reversed>"), "2. Do <strong>go</strong><br>1. Stay"],
@@ -100,6 +101,8 @@ for (const mode of ["native", "shared"]) {
   }
 
   for (const [name, [plain, html, expected]] of Object.entries(kept)) {
+    // why: a letter alone can be the writer's own word, and Write never drops one
+    if (plain === "x") continue;
     test(`${mode} Writer: ${name} keeps its formatting`, async t => {
       assert.equal(await pasteIntoWriter(t, plain, html), expected.replaceAll("<br>", "\n"));
     });

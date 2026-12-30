@@ -1,5 +1,7 @@
+import { linkSpans } from "../../core/text/links.ts";
 import { projection } from "../../core/text/runs.ts";
 import type { Run } from "../../core/text/runs.ts";
+import { VIDEO_FILE_EXT } from "../../../shared/video-path.ts";
 import { drawnListLabels, isWordComment } from "../common/clipboard-html.ts";
 
 export const LIST_MARKER = /^(?:[•‣⁃∙·▪▫■□●○◦*§o]|[-–—]|[0-9A-Za-z]{1,8}[.)])[^\S\n]+(?!\s)/;
@@ -84,9 +86,8 @@ function countsOn(items: readonly ListItem[], found: ReadonlyMap<ListItem, strin
   if (numbered ? !Number.isNaN(number) : number === 0 && outlines.has("")) return true;
   // why: one capital letter reads as an initial, so only several in a row can be a list's labels
   if (labels.length === 1 && /^[A-Z]/.test(labels[0] ?? "")) return false;
-  const roman = from(romanNumber);
-  return from(label => label.length === 1 ? label.toLowerCase().charCodeAt(0) - 96 : NaN) === 0 || roman === 0
-    || numbered && labels.length > 1 && !Number.isNaN(roman);
+  const letter = from(label => /^[A-Z]$/i.test(label) ? label.toLowerCase().charCodeAt(0) - 96 : NaN);
+  return [letter, from(romanNumber)].some(start => start === 0 || numbered && labels.length > 1 && !Number.isNaN(start));
 }
 
 // why: each list item vouches for one line, in order, so it cannot excuse a second line's symbol
@@ -134,7 +135,7 @@ function wordsOf(body: Element): string {
 }
 
 // why: the script never gets a Word note, so a word found only in the note must not count as kept
-export function withoutWordNotes(body: Element, plain: string): string {
+export function withoutWordNotes(body: Element, plain: string): { readonly script: string; readonly byAddress: boolean } {
   const parts = Array.from(body.querySelectorAll("*")).filter(isWordComment), marks = parts.filter(part => part.hasAttribute("href"));
   const names = new Set(marks.map(mark => mark.textContent.trim()).filter(name => /^\[[^[\]]+\]$/.test(name)));
   const unmarked = (written: string) => [...names].reduce((left, name) => left.replaceAll(name, " "), written);
@@ -148,10 +149,10 @@ export function withoutWordNotes(body: Element, plain: string): string {
   const longest = letters(held).length;
   for (let at = script.length, tail = ""; letters(tail).length <= longest; tail = beside.plain(script[at] ?? "") + "\n" + tail) {
     const wanted = withWrittenTitles(held, tail).replace(MARKS, mark => tail.includes(mark) ? mark : "");
-    if (letters(tail) === letters(wanted)) return script.slice(0, at).join("\n");
+    if (letters(tail) === letters(wanted)) return { script: script.slice(0, at).join("\n").trimEnd(), byAddress: tail.includes("\uE000") };
     if (--at < 0) break;
   }
-  return script.join("\n");
+  return { script: script.join("\n"), byAddress: false };
 }
 
 function sameAddress(address: string): string {
@@ -162,6 +163,16 @@ function sameAddress(address: string): string {
 function addressReadings(written: string): string[] {
   const shortest = written.replace(/[.,;:!?)\]]+$/, "").length;
   return Array.from({ length: written.length - shortest + 1 }, (_, cut) => written.slice(0, written.length - cut));
+}
+
+function addressesIn(plain: string): Set<string> {
+  return new Set(Array.from(plain.matchAll(ADDRESS)).flatMap(match => addressReadings(match[1] ?? "").map(sameAddress)));
+}
+
+export function givesAddresses(plain: string, links: readonly string[]): boolean {
+  // why: an address with no space in front of it is in the plain text, but the script would not make it a link
+  const given = new Set(linkSpans(plain).map(link => sameAddress(link.href)));
+  return links.every(link => given.has(sameAddress(link)));
 }
 
 function replaceAddresses(plain: string, standIn: (address: string) => string | undefined): string {
@@ -241,10 +252,10 @@ function addressesBesideTitles() {
   };
 }
 
-function lacksWordsOf(body: Element, cell: readonly Run[], plain: string): boolean {
+function lacksWordsOf(body: Element, cell: readonly Run[], plain: string, keepsAll: boolean): boolean {
   const pasted = projection(cell), read = listItems(body), items = read.length ? read : drawnItems(pasted);
-  // why: a label alone may not bring in a plain text that would lose a word of the HTML instead
-  const keepsLabels = holdsCellWords(plain, cell);
+  // why: a label alone may not bring in a plain text that would lose a word or a link's address of the HTML instead
+  const keepsLabels = keepsAll || holdsCellWords(plain, cell) && givesAddresses(plain, visibleLinks(cell));
   return [pasted, wordsOf(body)].every(held => lacksWords(held, plain, items, keepsLabels));
 }
 
@@ -312,21 +323,28 @@ function lacksPlaced(held: string, written: string, shown: string): boolean {
   return lacksLines(withWrittenTitles(held, written).replace(PLACES, place => shown.includes(place) ? place : ""), shown);
 }
 
-// why: some apps put only a stand-in such as image.png in the plain text, and it must not replace the HTML's words
+// why: some apps put only a media file's name or the sign for an object in the plain text, in place of the HTML's words
 function standsIn(plain: string, pasted: string): boolean {
-  const held = comparable(pasted).match(/\S+/g) ?? [], own = comparable(plain).match(/\S+/g) ?? [];
-  if (held.length <= own.length || plain.search(ADDRESS) >= 0) return false;
-  const words = new Set(own), letters = own.join("");
-  return !held.some(word => words.has(word) || word.length > 2 && letters.includes(word));
+  const name = plain.trim(), words = (text: string) => text.toUpperCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  if (/^[\uFFFC\s]+$/.test(name)) return !!joined(pasted);
+  if (!PICTURE_FILE.test(name) && (/[\s/\\]/.test(name) || !VIDEO_FILE_EXT.test(name))) return false;
+  const named = new Set(words(name)), held = words(pasted);
+  return held.length > 0 && !held.some(word => named.has(word));
 }
 
-export function losesPlainWords(parse: () => Element, plain: string, cell: readonly Run[]): boolean {
+function hidesAddress(plain: string, cell: readonly Run[]): boolean {
+  const shown = new Set(visibleLinks(cell).map(sameAddress));
+  return Array.from(plain.matchAll(ADDRESS)).some(match => !addressReadings(match[1] ?? "").some(address => shown.has(sameAddress(address))));
+}
+
+export function losesPlainWords(parse: () => Element, plain: string, cell: readonly Run[], keepsAll = false): boolean {
   const pasted = projection(cell);
+  if (keepsAll && hidesAddress(plain, cell)) return true;
   if (!lacksWords(pasted, plain) || standsIn(plain, pasted)) return false;
   const beside = addressesBesideTitles(), linked = beside.cell(cell), written = beside.plain(plain);
   if (!lacksLines(withWrittenTitles(linked, written), written)) return false;
   const body = parse(), linkedBody = beside.body(body), items = drawnListItems(body, beside.mark);
-  if (!lacksWordsOf(body, cell, plain)) return false;
+  if (!lacksWordsOf(body, cell, plain, keepsAll)) return false;
   if (written === plain) return true;
   const shown = withDrawnPlaces(written.replace(BRACKETED_ADDRESS, " "), items);
   return lacksPlaced(wordsOf(linkedBody), written, shown);
@@ -372,7 +390,7 @@ function withoutMarkdownBlocks(lines: readonly string[], body: Element): string[
 export function holdsCellWords(plain: string, cell: readonly Run[]): boolean {
   const left = new Map<string, number>();
   for (const word of comparable(plain).match(/\S+/g) ?? []) left.set(word, (left.get(word) ?? 0) + 1);
-  const addresses = new Set(Array.from(plain.matchAll(ADDRESS)).flatMap(match => addressReadings(match[1] ?? "").map(sameAddress)));
+  const addresses = addressesIn(plain);
   const words = projection(cell.map(run => run.marks.href && addresses.has(sameAddress(run.marks.href)) ? { text: " ", marks: {} } : run));
   return (comparable(words).match(/\S+/g) ?? []).every(word => {
     const count = left.get(word) ?? 0;
@@ -389,17 +407,21 @@ function holdsLinkedList(parsed: Element, plain: string, kept: ReadonlySet<strin
 }
 
 // why: some programs write a link whose title is its address as that address and again in brackets
-const REPEATED_ADDRESS = /((?:https?:\/\/|mailto:)[^\s<>"]+)([^\S\n]*[<(])\1\/?[>)]/gi;
+const REPEATED_ADDRESS = /((?:https?:\/\/|mailto:)[^\s<>"]+)[^\S\n]*[<(]((?:https?:\/\/|mailto:)[^\s<>"]+)[>)]/gi;
 
-export function losesSplitWords(parse: () => Element, plain: string, cell: readonly Run[], links: readonly string[], videos: readonly string[] = []): boolean {
+function withoutRepeats(plain: string): string {
+  return plain.replace(REPEATED_ADDRESS, (both, first: string, second: string) => sameAddress(first) === sameAddress(second) ? first : both);
+}
+
+export function losesSplitWords(parse: () => Element, plain: string, cell: readonly Run[], links: readonly string[], always: readonly string[] = [], keepsLabels = true): boolean {
   const pasted = projection(cell);
   if (!lacksLines(pasted, plain)) return false;
   // why: browsers copy a link as its title in HTML and its address in plain text, so each link holds one copy of it
   const left = new Map<string, number>();
   for (const address of links.map(sameAddress)) left.set(address, (left.get(address) ?? 0) + 1);
-  for (const address of videos.map(sameAddress)) left.set(address, Infinity);
+  for (const address of always.map(sameAddress)) left.set(address, Infinity);
   const kept = new Set(left.keys());
-  const written = replaceAddresses(plain.replace(REPEATED_ADDRESS, "$1"), address => {
+  const written = replaceAddresses(withoutRepeats(plain), address => {
     const count = left.get(address) ?? 0;
     left.set(address, count - 1);
     return count > 0 ? " " : undefined;
@@ -409,7 +431,7 @@ export function losesSplitWords(parse: () => Element, plain: string, cell: reado
   if (!lacksLines(held, withoutSyntax(written, () => false).join("\n"))) return false;
   const body = parse(), items = listItems(body);
   if (holdsLinkedList(body, plain, kept)) return false;
-  const lines = withoutMarkdownBlocks(written, body), wanted = withListLabels(items, listed => withoutSyntax(lines, listed)), words = wordsOf(body);
+  const lines = withoutMarkdownBlocks(written, body), wanted = withListLabels(items, listed => withoutSyntax(lines, listed), keepsLabels), words = wordsOf(body);
   if (!lacksLines(held, wanted) || !lacksLines(words, plain)) return false;
   spaceBlocks(body);
   return lacksLines(unaddressed(body.textContent), wanted);

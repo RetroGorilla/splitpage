@@ -47,7 +47,7 @@ import type { PasteLines } from "../../core/text/edits.ts";
 import { clipboardContent, clipboardEndsInBlock, clipboardInlineSpaces, layoutClipboardBlocks } from "../common/clipboard-blocks.ts";
 import { emojiPicturesToText, tidyClipboardHtml } from "../common/clipboard-html.ts";
 import { inheritOpenedTags } from "../common/clipboard-tags.ts";
-import { holdsCellWords, losesSplitWords, visibleLinks } from "./plain-words.ts";
+import { givesAddresses, holdsCellWords, losesSplitWords, visibleLinks } from "./plain-words.ts";
 import { pastedTagRemovalNotice, pastedTagWords } from "../../core/production/tag-rename.ts";
 import type { PastedTagRemoval } from "../../core/production/tag-rename.ts";
 import { flattenDirections } from "../../core/text/directions.ts";
@@ -259,8 +259,10 @@ export function cellFromClipboard(html: unknown, text: unknown, opts?: Clipboard
   // why: words that only the plain text holds must reach the script, even without their formatting
   if (original && content.text === null && !wordComments && !OWN_HTML.test(original)) {
     const videos = attach.flatMap(item => item.kind === "video" ? item.href : []);
-    const compared = unnumberedCell(String(html), text, opts, content.cell);
-    if (losesSplitWords(() => (ports as CellClipboardPorts).text.inertBody(original), String(text ?? ""), compared, visibleLinks(linked), videos)) {
+    const compared = unnumberedCell(String(html), text, opts, content.cell), links = visibleLinks(linked);
+    // why: a label or a repeated address may not bring in a plain text that would lose a titled link's address
+    const exact = givesAddresses(String(text ?? ""), links), always = exact ? videos : [...videos, ...linked.flatMap(run => run.marks.href ?? [])];
+    if (losesSplitWords(() => (ports as CellClipboardPorts).text.inertBody(original), String(text ?? ""), compared, links, always, exact)) {
       const words = plainWords();
       // why: some apps put a placeholder or a file name in the plain text, and it must not replace the HTML's words
       if (words && holdsCellWords(words, compared)) content = clipboardContent([], false, () => words);

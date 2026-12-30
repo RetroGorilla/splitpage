@@ -77,7 +77,7 @@ export function createWriterPaste(ports: WriterPastePorts) {
     }
     // why: a heading holds only words, so a copied link must give it the title and not the address in the plain text
     const linked = !beats && /<a\s/i.test(html) && !/<li[\s>]/i.test(html) && /https?:|mailto:/i.test(text);
-    if (!structured && !spansBlocks && !linked && !text.includes("\n") && (text || !html || !beats)) return false;
+    if (!structured && !spansBlocks && !linked && !text.includes("\n") && (cleanText(text) || !html || !beats)) return false;
     if (html) { pasteHtml(range, text, html); return true; }
     let commitPaste: (() => void) | undefined;
     const applied = applyFlow(range, (doc, flow, shown) => {

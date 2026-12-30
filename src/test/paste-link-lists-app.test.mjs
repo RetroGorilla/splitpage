@@ -53,11 +53,18 @@ const kept = {
     ["Plan", ...TITLES, "Do <strong>not</strong> go"]],
   "of one link whose address the plain text gives after itself": [`- ${A} <${A}>`, `<ul>${items(copied("Tides"))}</ul>`, [`• ${link("Tides")}`], ["Split"]],
   "of one address that is its own title and follows itself": [`- ${A} (${A})`, `<ul>${items(copied(A))}</ul>`, [`• ${link(A)}`], ["Split"]],
-  "with one partly bold link": [`- ${A}\n- Go`, `<ul>${items(copied("Tide <b>tables</b>"), "Go")}</ul>`, [`• ${link("Tide <strong>tables</strong>")}`, "• Go"]]
+  "with letters from its middle": ["B. Jones sits\nC. Brown leaves", `<ol>${items(`${copied("Jones")} sits`, "Brown leaves")}</ol>`, [`1. ${link("Jones")} sits`, "2. Brown leaves"]],
+  "with an initial, whose address the plain text lacks,": ["J. Smith enters\nHe sits", `<ol>${items(`${copied("Smith")} enters`, "He sits")}</ol>`, [`1. ${link("Smith")} enters`, "2. He sits"]],
+  "with an initial, whose address follows a word without a space,": [`a${A}\nA. INT. HOUSE`, `<ol>${items(`a ${copied(A)}`, "INT. HOUSE")}</ol>`, [`1. a ${link(A)}`, "2. INT. HOUSE"]],
+  "with scene numbers, whose address the plain text lacks,": ["12. INT. HOUSE\n13. EXT. ROAD", `<ul>${items(copied("INT. HOUSE"), "EXT. ROAD")}</ul>`, [`• ${link("INT. HOUSE")}`, "• EXT. ROAD"]],
+  "with a repeated address beside a link whose address the plain text lacks": [`- ${A}\n- ${A}\n- Boats`, `<ul>${items(copied("Tides"), copied("Boats", B))}</ul>`, [`• ${link("Tides")}`, `• ${link("Boats", B)}`], ["Split"]],
+  "with one partly bold link":[`- ${A}\n- Go`, `<ul>${items(copied("Tide <b>tables</b>"), "Go")}</ul>`, [`• ${link("Tide <strong>tables</strong>")}`, "• Go"]]
 };
 
 const lost = {
-  "a repeated address with one link": [`${A}\n${A}`, `<p>${copied("Tides")}</p>`, [link(A), link(A)]],
+  "a second address that differs only in capitals": [`${A}?id=AbC (${A}?id=abc)`, `<p>${copied("Tides", `${A}?id=AbC`)}</p>`, [`${link(`${A}?id=AbC`, `${A}?id=AbC`)} (${link(`${A}?id=abc`, `${A}?id=abc`)})`]],
+  "a second path that differs only in capitals": [`${A} <https://example.com/Tides>`, `<p>${copied("Tides")}</p>`, [`${link(A)} &lt;${link("https://example.com/Tides", "https://example.com/Tides")}&gt;`], ["Split"]],
+  "a repeated address with one link":[`${A}\n${A}`, `<p>${copied("Tides")}</p>`, [link(A), link(A)]],
   "a repeated address with one partly bold link": [`${A}\n${A}`, `<p>${copied("Tide <b>tables</b>")}</p>`, [link(A), link(A)]],
   "a repeated address that is its own title": [`${A}\n${A}\nGo`, `<p>${copied(A)}</p><p><b>Go</b></p>`, [link(A), link(A), "Go"]],
   "a third copy of an address with two links": [`${A}\n${A}\n${A}`, `<p>${copied("Tides")}</p><p>${copied("Tide tables")}</p>`, [link(A), link(A), link(A)]],
