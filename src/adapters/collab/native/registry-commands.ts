@@ -612,8 +612,7 @@ function planRuledRename(script: NativeEditingScript, id: string, fields: Fields
   }
   const stamp = encodeNativeEditStamp(attribution as NativeEditStamp | undefined);
   if (stamp === null) return refuseRecord("value");
-  writes.push(...planNativePropRenames(script, merged ? text.steps : [...text.steps, { cat: String(cat), from: shown, to: next }]));
-  writes.push(...text.writes);
+  writes.push(...planNativePropRenames(script, merged || mentioned ? text.steps : [...text.steps, { cat: String(cat), from: shown, to: next }]), ...text.writes);
   if (stamp) for (const row of text.rows) writes.push(() => writeNativeEditStamp(script, row, stamp));
   return { merged, renamed: Object.freeze({ updated: text.updated, steps: text.steps }) };
 }
@@ -722,6 +721,7 @@ function set(script: NativeEditingScript, collection: Collection, ids: readonly 
         const created = createMentioned(script, mentioned, entries);
         if (typeof created !== "string") return created;
         planCreatedTagFields(writes, script.roots.tags, created, owned);
+        if (rename) writes.push(...planNativePropRenames(script, [{ cat: mentioned.cat, from: mentioned.name, to: String(owned.name) }], created));
         continue;
       }
       const refusal = planTagFields(script, id, owned, false, document, writes);

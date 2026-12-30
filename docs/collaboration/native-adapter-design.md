@@ -1419,6 +1419,8 @@ commands all use its answer. An explicit merge uses `mergedInto` for the removed
 that link, while the Production panel closes the rename and keeps its draft for copying. The merge updates shot props
 it has seen. A prop added concurrently under the removed ID keeps its fallback name, as on 0.9.1.
 A rename writes the new name on the shot props it has seen, and moves a prop whose item was deleted to the item of that name.
+It stores only the id of an item that has a record: an item that stands only in the text is shown with an id that a later
+item of its old name takes over. A co-writer who removes a prop while a rename moves it removes the old entry, so the moved one stays.
 [Shared rename tests](../../tests/adapters/collab/native/tag-rename-shared.test.ts) and the
 [open box tests](../../src/test/open-boxes-co-writer-app.test.mjs) cover both.
 

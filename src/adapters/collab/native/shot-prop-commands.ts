@@ -11,6 +11,7 @@ import {
   shownNativeShotPropEntries
 } from "./shot-props.ts";
 import type { NativeShotPropEntry } from "./shot-props.ts";
+import { recordlessTag } from "./tag-identity.ts";
 import { encodeNativeValue } from "./values.ts";
 
 type PropWrite = (map: Y.Map<unknown>) => void;
@@ -100,41 +101,43 @@ export function replaceNativeShotProps(writes: Write[], shot: Y.Map<unknown>, ta
 }
 
 interface PropRename {
-  readonly ids: readonly string[];
-  readonly from: string;
+  readonly holds: (prop: BrollProp) => boolean;
+  readonly records: readonly string[];
   readonly to: BrollProp;
 }
 
-export function planNativePropRenames(script: NativeEditingScript, steps: readonly TagRenameStep[]): Write[] {
-  const tags = script.reader.document().productionTags, living = new Set(tags.map(tag => tag?.id));
-  const propNamed = (name: string) => tags.find(tag => tag?.cat === "prop" && normalizeTagName(tag.name) === normalizeTagName(name));
-  const renames = steps.flatMap(({ cat, from, to }): PropRename[] => {
-    const item = cat === "prop" ? propNamed(from) : undefined;
-    return item?.id ? [{ ids: script.reader.tagGroup(item.id) ?? [item.id], from, to: { id: item.id, name: to } }] : [];
+export function planNativePropRenames(script: NativeEditingScript, steps: readonly TagRenameStep[], created?: string): Write[] {
+  const document = script.reader.document(), tags = document.productionTags, living = new Set(tags.map(tag => tag?.id));
+  const { reader } = script, renames = steps.flatMap(({ cat, from, to }): PropRename[] => {
+    const name = normalizeTagName(from), item = cat === "prop" ? tags.find(tag => tag?.cat === cat && normalizeTagName(tag.name) === name) : undefined;
+    if (!item?.id) return [];
+    const { id: shown } = item, group = reader.tagGroup(shown) ?? [shown];
+    // why: an item that stands only in the text is shown with an id that a later item of its old name takes over
+    const recordless = !!recordlessTag(script, document, shown), id = created ?? (recordless ? "" : shown);
+    // why: a prop whose item was deleted shows the item standing under its name, so it goes where that item goes
+    const holds = (prop: BrollProp) => group.includes(reader.tagGroup(prop.id)?.[0] ?? prop.id) ||
+      !living.has(prop.id) && !reader.tagGroup(prop.id) && normalizeTagName(prop.name) === name;
+    return [{ holds, records: recordless ? [] : group, to: { id, name: to } }];
   });
   if (!renames.length) return [];
-  const lives = (id: string) => living.has(id) || !!script.reader.tagGroup(id);
   return [() => {
     for (const shot of script.roots.shots.values()) if (shot instanceof Y.Map && shot.get("removed") !== true) {
-      for (const rename of renames) renameNativeShotProp(shot, rename, lives);
+      for (const rename of renames) renameNativeShotProp(shot, rename);
     }
   }];
 }
 
-function renameNativeShotProp(shot: Y.Map<unknown>, { ids, from, to }: PropRename, lives: (id: string) => boolean): void {
+function renameNativeShotProp(shot: Y.Map<unknown>, { holds, records, to }: PropRename): void {
   const map = shot.get(NATIVE_SHOT_PROPS);
   if (!(map instanceof Y.Map)) return;
-  const entries = nativeShotPropEntries(map), target = nativeShotPropKey(to), name = normalizeTagName(from);
+  const entries = nativeShotPropEntries(map), target = nativeShotPropKey(to);
   let held = entries.find(entry => entry.key === target);
   for (const entry of entries) {
-    if (entry.removed) continue;
-    const { id } = entry.prop;
-    if (ids.includes(id)) {
+    if (entry.removed || !holds(entry.prop)) continue;
+    if (records.includes(entry.key) || !to.id && entry.prop.id) {
       if (entry.prop.name !== to.name) propRecord(map, entry.key).set("name", encodeNativeValue(to.name));
       continue;
     }
-    // why: a prop whose item was deleted shows the item standing under its name, so it goes where that item goes
-    if (lives(id) || normalizeTagName(entry.prop.name) !== name) continue;
     propRecord(map, entry.key).set("removed", true);
     if (held && !held.removed) continue;
     putProp(target, to, entry.rank, held)(map);
