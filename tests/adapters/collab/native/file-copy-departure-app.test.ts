@@ -191,13 +191,17 @@ for (const departure of ["leave", "stop"] as const) {
 
 for (const departure of ["leave", "stop"] as const) {
   for (const choice of ["continue", "new"] as const) {
-    test(`${departure} with refused drafts ${choice === "new" ? "erases the shared copy once its file is written" : "keeps the shared copy"}`, { timeout: 20_000 }, async () => {
+    test(`${departure} with refused drafts ${choice === "new" ? "erases the shared copy once its file is written" : "keeps the shared copy"}`, { timeout: 20_000 }, async t => {
+      const { notices } = await import("../../../../src/bootstrap/wiring/ports/effects.ts");
       const directory = await mkdtemp(join(tmpdir(), "splitpage-file-refused-draft-"));
       const h = await harness(directory, "changed", choice, departure);
       try {
         assert.deepEqual(await h.enter(), { ok: true });
         h.refuseDrafts();
+        const show = t.mock.method(notices, "show");
         await h.depart();
+        assert.deepEqual(show.mock.calls.map(call => String(call.arguments[0])).filter(text => text.includes("shared copy")), choice === "new" ? []
+          : [`${departure === "stop" ? "Sharing ended." : "You left the shared script."} Its shared copy could not be removed and is still on this device.`]);
         assert.deepEqual(h.facts(), { choices: 1, deletes: departure === "stop" ? 1 : 0, erased: choice === "new" ? 1 : 0 });
         assert.match(h.documentReader.current()?.rows[0]?.audioText ?? "", /Current shared narration/);
         if (choice === "new") assert.match(await readFile(h.replacement, "utf8"), /Current shared narration/);

@@ -2127,7 +2127,7 @@ const relaySetup = COLLAB_UI ? (() => {
             await fileCopies.releaseOrphan(name, ownsRecovery);
             if (!ownsRecovery()) return false;
           }
-          detachSharedTab(tab);
+          void detachSharedTab(tab);
           return true;
         }
       } else if (args.length !== 1 || (!reference && args[0] !== null)) return false;
@@ -2326,14 +2326,14 @@ function sharedReferenceFor(tab: DesktopMainTab) {
   return { deployment, script, address: address.origin };
 }
 
-function detachSharedTab(tab: DesktopMainTab): void {
+function detachSharedTab(tab: DesktopMainTab): Promise<boolean> {
   unindexTabSource(tab);
   const absPath = tab.fileId ? fileIds.pathOf(tab.fileId) : null;
   tab.source = absPath ? { kind: "file", absPath } : { kind: "blank" };
   tab.sharedAttached = false;
   indexTabSource(tab);
   if (absPath) recents.note(absPath, tab.title);
-  void persistShellState();
+  return persistShellState();
 }
 
 function focusSharedTab(name: string, except?: DesktopMainTab, leaseOwner?: number): boolean {
@@ -2485,8 +2485,8 @@ function nativeReplicaForDevice(sender: Electron.WebContents, request: unknown,
       if (!written) throw new Error("Could not remove the shared script from Recent.");
     },
     detached(name) {
-      if (!tab.sharedAttached || tab.source.kind !== "shared" || sharedScriptKey(tab.source) !== name) return;
-      detachSharedTab(tab);
+      if (!tab.sharedAttached || tab.source.kind !== "shared" || sharedScriptKey(tab.source) !== name) return persistShellState();
+      return detachSharedTab(tab);
     }
   } : undefined);
 }

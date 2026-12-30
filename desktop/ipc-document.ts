@@ -136,7 +136,7 @@ function createDocumentIpc({
       }
       const written = await (draftStore() as ReturnType<typeof createDraftStore>).write(tab.id, buildDraftHeader(tab, p), p.stateJson, baseJson, seq);
       // why: a page keeps no draft of a shared script, so it has left, and the next start must open this draft
-      if (written.ok && tab.sharedAttached) detachSharedTab?.(tab);
+      if (written.ok && tab.sharedAttached) void detachSharedTab(tab);
       return written;
     });
 

@@ -42,7 +42,7 @@ import type { BeatLinkSession, SharingOperation } from "../../features/collabora
 import { activateSharedHistory, createSharedHistory, noteSharedVersionStored } from "./shared-history.ts";
 import { relayHttpOrigin } from "./relay-address.ts";
 import { desktopHandoffHref, sharedBeatHref } from "../../../shared/shared-script.ts";
-import { setSharedMediaIdentity } from "./ports/shared-media.ts";
+import { setSharedMediaIdentity, sharedMediaIdentity } from "./ports/shared-media.ts";
 import { currentRowsRender } from "./render.ts";
 import { repaintWriterAfterPublish } from "./writer.ts";
 
@@ -924,7 +924,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
             }
             if (stopSharing && sessionCurrent()) {
               const left = await finishRetainedLeave(replica, written || null, true).catch(() => null).finally(() => ingress?.());
-              if (!left?.ok) notices.show("Sharing ended. This computer could not finish cleaning up the local shared copy.", "warn", true);
+              if (!left || (!left.ok && left.reason !== "shared-copy-erase-failed")) notices.show("Sharing ended. This computer could not finish cleaning up the local shared copy.", "warn", true);
             }
           }
         } satisfies RetainedSharingControls;
@@ -1092,12 +1092,12 @@ export async function leaveRetainedSharedScript(): Promise<SharedSwitchOutcome> 
 }
 
 async function finishRetainedLeave(copy: RetainedReplica, written?: FileCopyWritten | null, stopped = false): Promise<SharedSwitchOutcome> {
-  const only = stopped || inOlderFormat(copy.session), outcome = leaveRunningSharedSession(true, written?.file.docId);
+  const only = stopped || inOlderFormat(copy.session), key = sharedMediaIdentity(), outcome =leaveRunningSharedSession(true, written?.file.docId);
   if (!outcome.ok) return outcome;
   // why: once sharing has stopped, or for an older format, this copy is the only one the writer has
   if (only && !written) holdMergeBase(null);
   if (typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI && written) keepLandedFile(written);
-  return eraseOnceKept(kept => copy.discardOnClose?.(kept));
+  return eraseOnceKept(mayStart => copy.discardOnClose?.(mayStart), key, stopped);
 }
 
 export function retainedSharedScriptActive(): boolean {

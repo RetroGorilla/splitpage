@@ -11,6 +11,7 @@ import { bootApp } from "../../../../src/test/_app-boot.mjs";
 import { splitCell, typeAt } from "../../../../src/test/_solo-format4.mjs";
 import { makeFakeDesktopBackend } from "../../../../src/adapters/desktop/fake-desktop.ts";
 import { createDesktopNativeLocalStore } from "../../../../src/adapters/collab/native/desktop-local-store.ts";
+import { startNewScript } from "../../../../src/bootstrap/wiring/file-menu-controls.ts";
 import { currentDocument, sharedSession } from "../../../../src/bootstrap/wiring/session-owner.ts";
 import { readNativeMembership } from "../../../../shared/native-membership.ts";
 import { readSharedScriptCatalogueEntry, readSharedScriptIdentity, sharedScriptKey } from "../../../../shared/shared-script.ts";
@@ -31,7 +32,8 @@ const { createSessionRestore } = require("../../../../desktop/session-restore.ts
 
 Reflect.set(globalThis, "SPLITPAGE_COLLAB_UI", true);
 
-const { phase, directory, format = 4, killAt, typing = false, refuse, hang = false } = JSON.parse(process.argv[2]);
+const { phase, directory, format = 4, killAt, typing = false, refuse, hang = false, draftDelay = 0, eraseDelay = 0, stateRefused = false,
+  replace = false, waitMs = 0 } = JSON.parse(process.argv[2]);
 const TAB = "f".repeat(32), WINDOW = "e".repeat(32);
 const IDENTITY = { deployment: "crash", script: "left" }, NAME = sharedScriptKey(IDENTITY);
 const WORDS = "Words kept nowhere else";
@@ -60,8 +62,11 @@ const replicas = createNativeReplicaIpc(directory, readNativeMembership, undefin
   desktopTestCipher(crypto.createHash("sha256").update("leave crash").digest()));
 const sender = Object.assign(new EventEmitter(), { id: 1, isDestroyed: () => false });
 
+let leaving = false;
+const writeState = change => leaving && stateRefused ? Promise.resolve(false) : state.write(change);
+
 function persist() {
-  return state.write(current => ({ ...current, windows: [{
+  return writeState(current => ({ ...current, windows: [{
     windowId: WINDOW, bounds: null, maximized: false, activeTabId: TAB,
     tabs: [{ tabId: TAB, source: tab.source, lastKnownTitle: tab.title }]
   }] }));
@@ -75,7 +80,7 @@ function setSource(source, sharedAttached) {
 
 function detachSharedTab() {
   setSource({ kind: "blank" }, false);
-  void persist();
+  return persist();
 }
 
 const catalogue = {
@@ -89,13 +94,16 @@ const catalogue = {
   },
   async forgot() {
     reached("copy-erased");
-    await state.write(current => ({ ...current, sharedScripts: [] }));
+    if (!await writeState(current => ({ ...current, sharedScripts: [] }))) throw new Error("The state was not written.");
   },
-  detached() { if (tab.sharedAttached) detachSharedTab(); }
+  detached: () => tab.sharedAttached ? detachSharedTab() : persist()
 };
 
 async function invoke(request) {
-  if (request[0] === "forget") reached("before-erase");
+  if (request[0] === "forget") {
+    reached("before-erase");
+    await delay(eraseDelay);
+  }
   return structuredClone(await replicas(sender, structuredClone(request), undefined, catalogue));
 }
 
@@ -141,9 +149,12 @@ function useDesktop(launchIntent) {
   const backend = Object.assign(makeFakeDesktopBackend({ history: true, blobs: true }), {
     tabId: TAB, launchIntent, hasDraftToRestore: launchIntent.type === "restore-draft", hadPriorSession: phase === "restart",
     nativeReplica: invoke,
+    listRecents: async () => listed() ? [{ shared: true, fileId: `shared:${NAME}`, name: "Left", title: "Left", at: 1 }] : [],
     setDocumentState: docState => { void send("set-document-state", docState); },
     async writeDraft(payload) {
       reached("draft-not-written");
+      if (replace && currentDocument().docId === payload.docId) assert.equal(startNewScript(), true);
+      await delay(draftDelay);
       const result = await send("draft-write", payload);
       if (result.ok) reached("draft-written");
       return result;
@@ -183,13 +194,15 @@ async function leave() {
   reached("before-leave");
   const started = performance.now();
   let left = false;
-  const leaving = sharedHook().leave().finally(() => { left = true; });
+  leaving = true;
+  const leave = sharedHook().leave().finally(() => { left = true; });
   if (typing) {
     const id = currentDocument().rows[0].id;
     while (!left) { typeAt(splitCell(id), 0, "k"); await delay(20); }
   }
-  const outcome = await leaving;
-  report({ outcome, ms: Math.round(performance.now() - started), shared: sharedSession(), notices: notices() });
+  const outcome = await leave, ms = Math.round(performance.now() - started);
+  await delay(waitMs);
+  report({ outcome, ms, shared: sharedSession(), notices: notices() });
   die();
 }
 

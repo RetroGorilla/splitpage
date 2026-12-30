@@ -14,6 +14,11 @@ interface Settings {
   readonly typing?: true;
   readonly refuse?: string;
   readonly hang?: true;
+  readonly draftDelay?: number;
+  readonly eraseDelay?: number;
+  readonly stateRefused?: true;
+  readonly replace?: true;
+  readonly waitMs?: number;
 }
 interface Left {
   readonly killed?: string;
@@ -55,6 +60,7 @@ async function leaveAndRestart(settings: Settings): Promise<{ left: Left; found:
   } finally { await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
 }
 
+const STAYED = "You left the shared script. Its shared copy could not be removed and is still in Recent.";
 const COPY = { words: true, role: "owner" };
 const STILL_SHARED = { launch: "open-shared", source: "shared", listed: true, copy: COPY };
 const DRAFT_AND_COPY = { launch: "restore-draft", source: "blank", listed: true, copy: COPY, onScreen: true, shared: false };
@@ -101,9 +107,42 @@ describe("leaving a shared script on the desktop", { concurrency: 3 }, () => {
       assert.deepEqual(left.outcome, { ok: false, reason: "shared-copy-erase-failed" });
       assert.equal(left.shared, false, "the script on screen is the ordinary one");
       assert.ok(left.notices?.some(notice => notice.includes("Crash recovery is paused") && notice.includes(reason)), JSON.stringify(left.notices));
+      assert.ok(left.notices?.some(notice => notice.includes(STAYED)), JSON.stringify(left.notices));
       assert.deepEqual(found, COPY_IN_RECENT);
     });
   }
+
+  for (const [name, settings] of [
+    ["an erase that takes longer than the limit", { eraseDelay: 5500 }],
+    ["an erase that starts just before the limit", { draftDelay: 4000, eraseDelay: 2000 }]
+  ] as const) {
+    test(`${name} is waited for and reported as done`, { timeout: 90_000 }, async () => {
+      const { left, found } = await leaveAndRestart(settings);
+      assert.deepEqual(left.outcome, { ok: true });
+      assert.ok(Number(left.ms) >= 5400, `Leave took ${left.ms} ms`);
+      assert.equal(left.notices?.some(notice => notice.includes(STAYED)), false, JSON.stringify(left.notices));
+      assert.deepEqual(found, DRAFT_ONLY);
+    });
+  }
+
+  test("a draft stored after the limit erases nothing", { timeout: 90_000 }, async () => {
+    const { left, found } = await leaveAndRestart({ draftDelay: 7000, waitMs: 3500 });
+    assert.deepEqual(left.outcome, { ok: false, reason: "shared-copy-erase-failed" });
+    assert.deepEqual(found, DRAFT_AND_COPY);
+  });
+
+  test("the shared copy stays when the state file does not take the tab's departure", { timeout: 90_000 }, async () => {
+    const { left, found } = await leaveAndRestart({ stateRefused: true });
+    assert.deepEqual(left.outcome, { ok: false, reason: "shared-copy-erase-failed" });
+    assert.ok(left.notices?.some(notice => notice.includes(STAYED)), JSON.stringify(left.notices));
+    assert.deepEqual({ ...found, ...STILL_SHARED }, found);
+  });
+
+  test("the shared copy stays when another script replaced the one that was left during the write", { timeout: 90_000 }, async () => {
+    const { left, found } = await leaveAndRestart({ replace: true });
+    assert.deepEqual(left.outcome, { ok: false, reason: "shared-copy-erase-failed" });
+    assert.deepEqual({ ...found, copy: COPY, listed: true }, found);
+  });
 
   test("a drive that never answers does not hang Leave and keeps the shared copy", { timeout: 90_000 }, async () => {
     const { left, found } = await leaveAndRestart({ hang: true });
