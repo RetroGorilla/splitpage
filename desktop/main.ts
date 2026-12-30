@@ -13,8 +13,7 @@ import type * as NodeChildProcess from "node:child_process";
 import type * as Drafts from "./drafts.ts";
 import type * as FileService from "./file-service.ts";
 import type { createSharedFileCopies as CreateSharedFileCopies } from "./shared-file-copy.ts";
-import type { SharedFileRecord } from "../shared/shared-file-copy.d.ts";
-import type { SharedFileResult } from "../shared/shared-file-copy.d.ts";
+import type { FileCopyProblem, SharedFileRecord, SharedFileResult } from "../shared/shared-file-copy.d.ts";
 import type { NativeReplicaReply } from "../shared/native-replica.d.ts";
 import type * as DocClaims from "./doc-claims.ts";
 import type * as Recents from "./recents.ts";
@@ -2210,13 +2209,14 @@ function dialogParentFor(event: DesktopIpcEvent) {
   return BrowserWindow.fromWebContents(event.sender) || undefined;
 }
 
-async function askFileCopyChoice(tab: DesktopMainTab, problem: "changed" | "unavailable" | "missing",
+async function askFileCopyChoice(tab: DesktopMainTab, problem: FileCopyProblem,
   verb: string): Promise<Extract<SharedFileResult, { kind: "file-copy-choice" }>["choice"]> {
   const answer = consumeTestDialogAnswer();
   if (answer === "retry" || answer === "new" || answer === "continue" || answer === "cancel") return answer;
   const reasons = {
     changed: "The file copy changed outside Splitpage.",
     unavailable: "Could not update the file copy.",
+    "maybe-original": "The file you chose may be one that a shared script already keeps. Save the new copy under a different name.",
     missing: "Some pictures are missing from this device."
   };
   const options: Electron.MessageBoxOptions = {
@@ -2426,7 +2426,7 @@ function nativeReplicaForDevice(sender: Electron.WebContents, request: unknown,
     if (tab.sharedAttached && operation === "file-copy-stop" && request.length === 2) return fileCopies.forget(key).then<NativeReplicaReply>(ok => ok
       ? { kind: "file-copy", file: null } : { kind: "file-copy-problem", problem: "unavailable" });
     if (operation === "file-copy-choice" && request.length === 4 &&
-        (bytes === "changed" || bytes === "unavailable" || bytes === "missing") && (missing === "leave" || missing === "stop")) {
+        (bytes === "changed" || bytes === "unavailable" || bytes === "missing" || bytes === "maybe-original") && (missing === "leave" || missing === "stop")) {
       const reason = missing === "leave" ? "leave the shared script" : "stop sharing";
       return askFileCopyChoice(tab, bytes, reason).then<NativeReplicaReply>(choice => ({ kind: "file-copy-choice", choice }));
     }

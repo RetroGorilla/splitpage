@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import fsp, { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import fsp, { mkdtemp, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { symlinkSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -452,6 +452,8 @@ for (const mode of ["new", "export"]) {
   });
 }
 
+const maybeOriginal = { kind: "file-copy-problem", problem: "maybe-original" };
+
 function cutOffDrive(t, folder, failure) {
   const realpath = fsp.realpath;
   const drive = { reachable: false, asked: 0 };
@@ -491,7 +493,7 @@ for (const mode of ["new", "export"]) for (const [state, cutOff] of [
 
   test(`${mode} refuses the original by its real path when its recorded drive ${state}`, async t => {
     const h = await whenCutOff(t);
-    assert.deepEqual(await h.write(h.original), unavailable);
+    assert.deepEqual(await h.write(h.original), maybeOriginal);
     assert.deepEqual(await readFile(h.original), h.external);
     assert.deepEqual(h.store.read().sharedFileCopies, [h.record]);
   });
@@ -500,7 +502,7 @@ for (const mode of ["new", "export"]) for (const [state, cutOff] of [
     const h = await whenCutOff(t);
     for (const held of [h.body("Another script", "d" + "c".repeat(32)), h.copy]) {
       await writeFile(h.original, held);
-      assert.deepEqual(await h.write(h.original), unavailable);
+      assert.deepEqual(await h.write(h.original), maybeOriginal);
       assert.deepEqual(await readFile(h.original), held);
     }
     assert.deepEqual(h.store.read().sharedFileCopies, [h.record]);
@@ -510,7 +512,7 @@ for (const mode of ["new", "export"]) for (const [state, cutOff] of [
     const h = await whenCutOff(t);
     const picked = join(h.healthy, "Renamed.splitpage");
     await writeFile(picked, h.external);
-    assert.deepEqual(await h.write(picked), unavailable);
+    assert.deepEqual(await h.write(picked), maybeOriginal);
     assert.deepEqual(await readFile(picked), h.external);
   });
 
@@ -547,11 +549,11 @@ for (const mode of ["new", "export"]) {
     const service = h.reopen(), copy = h.body("Current script", anotherId), theirs = h.body("Another script", "d" + "c".repeat(32));
     const picked = join(linked, "Pilot.splitpage");
     const write = () => service.write(key, copy, 0, mode, anotherId, async () => picked);
-    assert.deepEqual(await write(), unavailable);
+    assert.deepEqual(await write(), maybeOriginal);
     unlinkSync(linked);
     symlinkSync(elsewhere, linked, "junction");
     await writeFile(picked, theirs);
-    assert.deepEqual(await write(), unavailable);
+    assert.deepEqual(await write(), maybeOriginal);
     assert.deepEqual(await readFile(picked), theirs);
     drive.reachable = true;
     assert.equal((await write()).kind, "file-copy-written");
@@ -577,8 +579,39 @@ for (const mode of ["new", "export"]) {
     const second = { ...h.record, script: "second-script", absPath: join(mapped, "Second.splitpage"), docId: otherId };
     assert.ok(await h.store.write(state => { state.sharedFileCopies = [h.record, second]; }));
     cutOffDrive(t, mapped, "hangs");
-    assert.deepEqual(await h.reopen().write(key, h.body("Current script", anotherId), 0, mode, anotherId, async () => original), unavailable);
+    assert.deepEqual(await h.reopen().write(key, h.body("Current script", anotherId), 0, mode, anotherId, async () => original), maybeOriginal);
     assert.deepEqual(await readFile(original), theirs);
+  });
+}
+
+for (const mode of ["new", "export"]) {
+  test(`${mode} can replace the original in a folder that was renamed on a working disk`, async t => {
+    const h = await setup(t);
+    const old = join(h.root, "Old"), renamed = join(h.root, "New");
+    await mkdir(old);
+    await writeFile(join(old, "Pilot.splitpage"), h.body("Original"));
+    const record = { ...h.record, absPath: join(old, "Pilot.splitpage") };
+    assert.ok(await h.store.write(state => { state.sharedFileCopies = [record]; }));
+    await rename(old, renamed);
+    const service = h.reopen(), copy = h.body("Current script", anotherId), picked = join(renamed, "Pilot.splitpage");
+    assert.equal((await service.write(key, copy, 0, mode, anotherId, async () => picked)).kind, "file-copy-written");
+    assert.deepEqual(await readFile(picked), copy);
+    assert.equal(h.store.read().sharedFileCopies[0].absPath, mode === "new" ? picked : record.absPath);
+    if (mode === "new") {
+      const edited = h.body("Peer edit", anotherId);
+      assert.equal((await service.write(key, edited, 0, "check", anotherId, h.neverPick)).kind, "file-copy-written");
+      assert.deepEqual(await readFile(picked), edited);
+    }
+  });
+
+  test(`${mode} replaces an unrelated file named like another script's original whose folder was deleted`, async t => {
+    const h = await setup(t);
+    const second = { ...h.record, script: "second-script", absPath: join(h.root, "Deleted", "deeper", "Script.splitpage"), docId: "d" + "c".repeat(32) };
+    assert.ok(await h.store.write(state => { state.sharedFileCopies = [h.record, second]; }));
+    const picked = join(h.root, "Script.splitpage"), copy = h.body("Current script", anotherId);
+    await writeFile(picked, "Replaced on purpose");
+    assert.equal((await h.reopen().write(key, copy, 0, mode, anotherId, async () => picked)).kind, "file-copy-written");
+    assert.deepEqual(await readFile(picked), copy);
   });
 }
 

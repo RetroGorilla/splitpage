@@ -1,7 +1,6 @@
-import type { SharedFileInfo, SharedFileResult } from "../../../shared/shared-file-copy.d.ts";
+import type { FileCopyProblem, SharedFileInfo, SharedFileResult } from "../../../shared/shared-file-copy.d.ts";
 
 export type FileCopyMode = "check" | "overwrite" | "new" | "export";
-export type FileCopyProblem = "changed" | "unavailable" | "missing";
 export type FileCopyWritten = Extract<SharedFileResult, { kind: "file-copy-written" }>;
 type DepartureChoice = Extract<SharedFileResult, { kind: "file-copy-choice" }>["choice"];
 export interface FileCopyReads {

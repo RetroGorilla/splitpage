@@ -31,6 +31,7 @@ function createSharedFileCopies(store: Store, files: Registry, occupied: (absPat
   const orphans = new Set<string>();
   const changed = { kind: "file-copy-problem", problem: "changed" } as const;
   const unavailable = { kind: "file-copy-problem", problem: "unavailable" } as const;
+  const maybeOriginal = { kind: "file-copy-problem", problem: "maybe-original" } as const;
   const none = { kind: "file-copy", file: null } as const;
   const lookup = (name: string) => orphans.has(name) ? undefined
     : store.read().sharedFileCopies?.find(record => scriptKey(record) === name);
@@ -137,7 +138,7 @@ function createSharedFileCopies(store: Store, files: Registry, occupied: (absPat
       if (newFile && taken) return unavailable;
       const held = await contentOf(absPath);
       // why: with an original's drive silent, only the chosen file's own name and text can show that it may be that original
-      if (held && unanswered.some(original => mayBe(original, keys, held))) return unavailable;
+      if (held && unanswered.some(original => mayBe(original, keys, held))) return maybeOriginal;
       const observed = held && fileFingerprint(held);
       const allowed = newFile || observed === (pendingFingerprints.get(name) ?? record.fingerprint) ||
         (mode === "overwrite" && conflicts.has(name) && observed === conflicts.get(name));
