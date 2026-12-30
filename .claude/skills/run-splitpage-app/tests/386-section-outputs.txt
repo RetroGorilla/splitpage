@@ -49,8 +49,8 @@ viewport 1400 900
 jsclick #pp-skip-shot
 wait document.getElementById('pp-skip-shot').getAttribute('aria-pressed') === 'true'
 expect !document.getElementById('prompter-content').textContent.includes('Opening words.')
-expect !document.getElementById('pp-section').hidden && document.getElementById('pp-section').textContent === 'A'
-jsclick #pp-scene-next
+expect !document.getElementById('pp-section').hidden && document.getElementById('pp-section').textContent === 'C Ending cue'
+jsclick #pp-scene-prev
 wait document.getElementById('pp-section').textContent === 'B Opening cue'
 expect document.getElementById('prompter-content').textContent.includes('Folded words.')
 jsclick #pp-close

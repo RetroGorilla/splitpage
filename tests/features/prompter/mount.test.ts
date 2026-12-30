@@ -181,7 +181,7 @@ export function setup() {
     followPrompterLayout: h.log("followPrompterLayout"),
     buildPrompterContent: h.log("buildPrompterContent"),
     updateVoiceAvailability: h.log("updateVoiceAvailability"),
-    cueBeatForCurrentPosition: h.log("cueSceneForCurrentPosition"),
+    rebuildForBeatChange: h.log("rebuildForBeatChange"),
     updateBeatReadout: h.log("updateSceneReadout"),
     setPrompterMirror: h.log("setPrompterMirror"),
     setPrompterFlip: h.log("setPrompterFlip"),
@@ -414,18 +414,20 @@ test("prompter: Help's earlier Escape handler can hide its modal and consume the
   }
 });
 
-test("prompter: shot skip rebuild order, scene readout and playback stay unchanged", () => {
+for (const beats of [false, true]) test("prompter: shot skip rebuild order and playback, beat mode " + beats, () => {
   const h = setup();
   let skip = false;
   const owner = mountPrompter({ window: h.window, ports: {
-    ...h.p2, skipShot: () => skip, setSkipShot: (value) => { skip = value; }, beatMode: () => true
+    ...h.p2, skipShot: () => skip, setSkipShot: (value) => { skip = value; }, beatMode: () => beats
   } });
   h.el("prompter-scroll").scrollTop = 100;
   h.fire(h.el("pp-skip-shot"), "click");
   assert.equal(skip, true);
   assert.equal(h.el("pp-skip-shot").classList.contains("is-active"), true);
-  assert.equal(h.el("prompter-scroll").scrollTop, 0);
-  assert.deepEqual(h.calls.map((call) => call.name), ["stopVoiceFollow", "setPrompterPlaying", "buildPrompterContent", "applyPrompterSize", "updateVoiceAvailability", "cueSceneForCurrentPosition"]);
+  assert.equal(h.el("prompter-scroll").scrollTop, beats ? 100 : 0);
+  assert.deepEqual(h.calls.map((call) => call.name), ["stopVoiceFollow", "setPrompterPlaying", ...(beats
+    ? ["rebuildForBeatChange", "updateVoiceAvailability"]
+    : ["buildPrompterContent", "applyPrompterSize", "updateVoiceAvailability", "updateSceneReadout"])]);
   assert.deepEqual(h.calls[1]?.args, [false]);
   owner.dispose();
   h.window.close();

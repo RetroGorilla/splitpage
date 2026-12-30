@@ -138,4 +138,26 @@ expect document.getElementById('pp-scene-prev').hidden
 expect localStorage.getItem('splitpage-prompter-scene-mode') == 0
 jsclick #pp-close
 
+# --- part way through a read, Beats and Skip filmed stay with the reader ----
+eval window.F=window.__splitpageFormats;window.words=(p,n)=>Array.from({length:n},(_,i)=>p+i).join(' ');window.read=()=>document.querySelector('#pp-scene-readout').textContent;window.pos=()=>document.querySelector('#pp-scene-pos').textContent;F.openFile(new File([JSON.stringify({schema:2,title:'Beats place',wordsPerMinute:120,paragraphsDecided:true,rows:['a','b','c','d','e'].map((p,i)=>({id:'r'+(i+1),audioText:words(p,60)+'.',visualText:'v',status:i===2?'shot':'todo'}))})],'beats.splitpage'));true
+wait F.state().title === 'Beats place'
+caret #rows .cell-editable[data-id="r2"][data-field="audioText"]
+sleep 200
+jsclick #btn-present
+wait !document.getElementById('prompter').hidden
+eval document.querySelectorAll('.pp-rd-block')[3].click();true
+wait pos() === 'A.4'
+jsclick #pp-scene-mode
+wait read() === 'Beat A.4 of 5'
+key End
+eval document.querySelectorAll('.pp-rd-block')[4].click();true
+wait read() === 'Beat A.5 of 5'
+jsclick #pp-skip-shot
+wait document.getElementById('pp-skip-shot').getAttribute('aria-pressed') === 'true'
+expect read() === 'Beat A.5 of 5'
+expect pos() === 'A.5'
+jsclick #pp-skip-shot
+jsclick #pp-scroll-mode
+jsclick #pp-close
+
 quit

@@ -147,11 +147,16 @@ export function mountPrompter(mount: { window: Window; ports: PrompterPorts }): 
     e.currentTarget.classList.toggle("is-active", ports.skipShot());
     ports.stopVoiceFollow();
     ports.setPrompterPlaying(false);
+    if (ports.beatMode()) {
+      ports.rebuildForBeatChange();
+      ports.updateVoiceAvailability();
+      return;
+    }
     ports.buildPrompterContent();
     ports.applyPrompterSize();
     element("prompter-scroll").scrollTop = 0;
     ports.updateVoiceAvailability();
-    if (ports.beatMode()) ports.cueBeatForCurrentPosition(); else ports.updateBeatReadout();
+    ports.updateBeatReadout();
   });
   life.listen(element("pp-mirror"), "click", function () {
     ports.setPrompterMirror(!ports.mirror());

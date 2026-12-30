@@ -774,7 +774,7 @@ function advanceBeatAfterAutoPause(): void {
 export function setPrompterBeatMode(on: boolean): void {
   on = !!on;
   if (on === ports.preferences.prompterFlag("prompterSceneMode") && on === state.promptBeatMode) return;
-  applyBeatMode(on, false);
+  applyBeatMode(on, state.cuedWord !== -1 || (document.getElementById("prompter-scroll") as HTMLElement).scrollTop > 0);
   ports.preferences.setPrompterFlag("prompterSceneMode", on);
 }
 
@@ -1676,7 +1676,7 @@ export function startPrompter(nextPorts: PrompterFeaturePorts): PrompterRuntime 
     openPrompter, closePrompter, stopVoiceFollow, startVoiceFollow,
     setPrompterPlaying, setPrompterSpeed, applyPrompterSize, stepPrompterSpeed, stepPrompterSize,
     updatePrompterStatus, updatePrompterLayout, followPrompterLayout, buildPrompterContent, updateVoiceAvailability,
-    cueBeatForCurrentPosition, updateBeatReadout, setPrompterMirror, setPrompterFlip,
+    cueBeatForCurrentPosition, rebuildForBeatChange, updateBeatReadout, setPrompterMirror, setPrompterFlip,
     setPrompterBeatMode, setPrompterControlsHidden, seekBeat, stepBeat, acquireWakeLock,
     disposeRuntime,
     voiceActive: function () { return ports.state.voiceFollowing(); },

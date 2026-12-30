@@ -261,7 +261,8 @@ function liveBeatHarness(
   t: TestContext,
   initial: { id: string; audioText: string; status?: string }[],
   beatMode: boolean,
-  voice?: Partial<PrompterFeaturePorts["voice"]>
+  voice?: Partial<PrompterFeaturePorts["voice"]>,
+  caretRow: string | null = null
 ) {
   harness();
   const rows = (list: typeof initial) => migrateRows({ rows: list }, fakeMigration().ports);
@@ -277,7 +278,7 @@ function liveBeatHarness(
     scrollHeight: { get: () => 400 + words().length * 100 }
   });
   let hear: SessionListener | null = null;
-  const runtime = startPrompter({ ...h.ports, voice: { ...h.ports.voice, ...voice }, document: { ...h.ports.document, onChange: (listener) => {
+  const runtime = startPrompter({ ...h.ports, focus: { lastRow: () => caretRow }, voice: { ...h.ports.voice, ...voice }, document: { ...h.ports.document, onChange: (listener) => {
     hear = listener;
     return () => { hear = null; };
   } } });
@@ -2860,4 +2861,54 @@ test("Beats mode keeps cue continuity when removing the cued beat before an empt
     change(initial.filter(row => row.id === "b1" || row.id === "b3"), { rowsRemoved: ["b4"] });
     assert.equal(readout(), "Beat A.1 of 2");
   } finally { runtime.dispose(); }
+});
+
+const threeWordBeats = (filmed?: string) => ["a", "b", "c", "d", "e"].map(id =>
+  ({ id, audioText: "One two three.", status: id === filmed ? "shot" : "todo" }));
+
+test("Beats turned on part way through a read stays at the beat being read, not the caret's", (t) => {
+  const { runtime, scroller } = liveBeatHarness(t, threeWordBeats(), false, undefined, "b");
+  const readout = () => document.getElementById("pp-scene-readout")?.textContent;
+  const beatsOn = () => { runtime.setPrompterBeatMode(false); runtime.setPrompterBeatMode(true); };
+  try {
+    runtime.openPrompter();
+    beatsOn();
+    assert.equal(readout(), "Beat A.2 of 5", "Present just opened takes the caret's beat");
+
+    runtime.setPrompterBeatMode(false);
+    scroller.scrollTop = 1000;
+    runtime.setPrompterBeatMode(true);
+    assert.equal(readout(), "Beat A.4 of 5");
+    assert.equal(scroller.scrollTop, 1000);
+
+    runtime.setPrompterBeatMode(false);
+    runtime.seekBeat("first");
+    runtime.setPrompterBeatMode(true);
+    assert.equal(readout(), "Beat A.1 of 5", "a reader who went back to the start stays there");
+  } finally { runtime.setPrompterBeatMode(false); runtime.dispose(); }
+});
+
+test("Skip filmed clicked in Beats stays at the beat being read, or takes the next one shown", (t) => {
+  const { runtime } = liveBeatHarness(t, threeWordBeats("c"), true, undefined, "b");
+  const mounted = mountPrompter({ window: win as unknown as Window, ports: runtime });
+  const readout = () => document.getElementById("pp-scene-readout")?.textContent;
+  const skip = () => (document.getElementById("pp-skip-shot") as HTMLElement).click();
+  const reading = () => {
+    const top = (document.getElementById("prompter-scroll") as HTMLElement).scrollTop + 200;
+    return Array.from(document.querySelectorAll<HTMLElement>("#prompter-content .w")).findIndex(word => word.offsetTop === top);
+  };
+  try {
+    runtime.openPrompter();
+    runtime.seekBeat(4);
+    skip();
+    assert.equal(readout(), "Beat A.5 of 5");
+    assert.equal(reading(), 9, "the first word of the last beat, one beat fewer above it");
+
+    skip();
+    runtime.seekBeat(2);
+    assert.equal(readout(), "Beat A.3 of 5");
+    skip();
+    assert.equal(readout(), "Beat A.4 of 5");
+    assert.equal(reading(), 6);
+  } finally { runtime.setSkipShot(false); mounted.dispose(); runtime.dispose(); }
 });

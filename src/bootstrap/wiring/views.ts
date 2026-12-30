@@ -376,7 +376,7 @@ export function mountPrompterFeature(): ReturnType<typeof mountPrompter> {
       followPrompterLayout: () => { prompterControls()?.followPrompterLayout(); },
       buildPrompterContent: () => { prompterControls()?.buildPrompterContent(); },
       updateVoiceAvailability: () => { prompterControls()?.updateVoiceAvailability(); },
-      cueBeatForCurrentPosition: () => { prompterControls()?.cueBeatForCurrentPosition(); },
+      rebuildForBeatChange: () => { prompterControls()?.rebuildForBeatChange(); },
       updateBeatReadout: () => { prompterControls()?.updateBeatReadout(); },
       setPrompterPlaying: (value) => { prompterControls()?.setPrompterPlaying(value); },
       setPrompterSpeed: (value) => { prompterControls()?.setPrompterSpeed(value); },
