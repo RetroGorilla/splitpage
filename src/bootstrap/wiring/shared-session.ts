@@ -16,6 +16,7 @@ import type { ReplicaPort, SharedDocumentSession, SharedSessionPorts } from "../
 import type { ValidatedDocument } from "../../core/document/validated.ts";
 import { upgradeStandalone, adoptReplacement, adoptShared, collectReplacementErrors, currentDocument, holdMergeBase, holdSessionCommands, landStandalone, mergeBase, projectedSession, sessionEntryRefusal, sessionStarted, sharedRecoverySession, sharedSession } from "./session-owner.ts";
 import type { OwnerSwap } from "./session-owner.ts";
+import { withFilePlaces } from "./shared-file-copy.ts";
 import type { SharedUndoRoute } from "./undo.ts";
 import { routeSharedUndo, undoOwner } from "./undo.ts";
 import { documentReader } from "./ports/document.ts";
@@ -438,7 +439,7 @@ function leaveAvailableSession(ports: SharedSwitchPorts, preserveSelection: bool
     resumeIngress = now.backend.stopIngress?.();
     // why: the copy is taken after the bindings settled on restart, and admission stays closed until it has landed
     const current = now.backend.landing();
-    landed = ports.migrate({ ...(current ? cloneState(current) : now.kept), docId: fileDocId ?? ports.docId() });
+    landed = ports.migrate(withFilePlaces({ ...(current ? cloneState(current) : now.kept), docId: fileDocId ?? ports.docId() }, explicitLeave));
     if (explicitLeave) {
       // why: leaving erases the copy on this device, so edits the relay never confirmed are then only in this script
       unconfirmed = now.backend.unconfirmedEdits?.() ?? false;

@@ -2411,9 +2411,9 @@ function nativeReplicaForDevice(sender: Electron.WebContents, request: unknown,
     throw new TypeError("Native replica requests require deployment and script identities.");
   }
   const tab = tabs.get(webContentsIdToTabId.get(sender.id));
-  const [operation, key, bytes, missing, mode, copyDocId]: unknown[] = request;
+  const [operation, key, bytes, missing, mode, copyDocId, readFrom]: unknown[] = request;
   if (fileCopies && typeof key === "string" && tab?.source.kind === "shared" && sharedScriptKey(tab.source) === key) {
-    if (operation === "file-copy-status" && request.length === 2) return fileCopies.status(key);
+    if ((operation === "file-copy-status" || operation === "file-copy-read") && request.length === 2) return fileCopies[operation === "file-copy-read" ? "read" : "status"](key);
     if (tab.sharedAttached && operation === "file-copy-stop" && request.length === 2) return fileCopies.forget(key).then<NativeReplicaReply>(ok => ok
       ? { kind: "file-copy", file: null } : { kind: "file-copy-problem", problem: "unavailable" });
     if (operation === "file-copy-choice" && request.length === 4 &&
@@ -2421,7 +2421,7 @@ function nativeReplicaForDevice(sender: Electron.WebContents, request: unknown,
       const reason = missing === "leave" ? "leave the shared script" : "stop sharing";
       return askFileCopyChoice(tab, bytes, reason).then<NativeReplicaReply>(choice => ({ kind: "file-copy-choice", choice }));
     }
-    if (tab.sharedAttached && operation === "file-copy-write" && request.length === 6 && bytes instanceof Uint8Array && bytes.byteLength > 0 &&
+    if (tab.sharedAttached && operation === "file-copy-write" && (request.length === 6 || request.length === 7 && (readFrom === null || typeof readFrom === "string")) && bytes instanceof Uint8Array && bytes.byteLength > 0 &&
         bytes.buffer instanceof ArrayBuffer && typeof missing === "number" && Number.isSafeInteger(missing) && missing >= 0 &&
         typeof copyDocId === "string" && DOC_ID_RE.test(copyDocId) &&
         (mode === "check" || mode === "overwrite" || mode === "new" || mode === "export")) {
@@ -2435,7 +2435,7 @@ function nativeReplicaForDevice(sender: Electron.WebContents, request: unknown,
           properties: ["showOverwriteConfirmation"]
         });
         return !result.canceled && result.filePath && /\.splitpage$/i.test(result.filePath) ? result.filePath : null;
-      });
+      }, readFrom as string | null | undefined);
     }
   }
   handleReplica ??= createNativeReplicaIpc(app.getPath("userData"), readNativeMembership, undefined, {

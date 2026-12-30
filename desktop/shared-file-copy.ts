@@ -120,6 +120,17 @@ function createSharedFileCopies(store: Store, files: Registry, occupied: (absPat
     return record ? { kind: "file-copy", file: fileInfo(record) } : none;
   }
 
+  async function read(name: string): Promise<SharedFileResult> {
+    const record = lookup(name);
+    if (!record) return none;
+    try {
+      // why: a script opened again can ask while its last session's write still runs, and would be refused as busy
+      await busyScripts.get(name);
+      const bytes = await contentOf(record.absPath);
+      return { kind: "file-copy-read", bytes, fingerprint: bytes && fileFingerprint(bytes) };
+    } catch { return unavailable; }
+  }
+
   async function forget(name: string, canRemove?: () => boolean, orphan = false): Promise<boolean> {
     if (busyScripts.has(name) || canRemove?.() === false) return false;
     if (!store.read().sharedFileCopies?.some(record => scriptKey(record) === name)) return true;
@@ -146,7 +157,7 @@ function createSharedFileCopies(store: Store, files: Registry, occupied: (absPat
   }
 
   async function write(name: string, data: Uint8Array, missing: number, mode: "check" | "overwrite" | "new" | "export", docId: string,
-    pick: () => Promise<string | null>): Promise<SharedFileResult> {
+    pick: () => Promise<string | null>, readFrom?: string | null): Promise<SharedFileResult> {
     const record = lookup(name);
     if (!record) return none;
     const newFile = mode === "new" || mode === "export";
@@ -182,6 +193,8 @@ function createSharedFileCopies(store: Store, files: Registry, occupied: (absPat
         conflicts.set(name, observed);
         return changed;
       }
+      // why: the text to write holds what was read from the file, so it may only replace the bytes that were read
+      if (!newFile && readFrom !== undefined && readFrom !== observed) return { kind: "file-copy-stale" };
       const buffer = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
       const digest = fileFingerprint(buffer);
       let lastModified: number | undefined;
@@ -233,7 +246,7 @@ function createSharedFileCopies(store: Store, files: Registry, occupied: (absPat
     }
   }
 
-  return { lookup, recorded, forPath, reserved, mayBeOriginal, stillLinked, readIdentities, matches, status, forget, releaseOrphan, write };
+  return { lookup, recorded, forPath, reserved, mayBeOriginal, stillLinked, readIdentities, matches, status, read, forget, releaseOrphan, write };
 }
 
 export type { createSharedFileCopies };

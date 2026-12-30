@@ -37,7 +37,7 @@ import { undoOwner } from "./undo.ts";
 import { holdDesktopDocumentPublication } from "./desktop-owners.ts";
 import { autoSavePolicy, openBoxes, saveBusy, scheduleAutoSave } from "./save-owners.ts";
 import { mountFileCopyBanner } from "../../features/collaboration/file-copy-banner.ts";
-import { sharedFileCopy } from "./shared-file-copy.ts";
+import { outgoingPlaces, sharedFileCopy } from "./shared-file-copy.ts";
 import { announceCollaboration, mountCollaborationAnnouncements } from "../../features/collaboration/announcements.ts";
 import { shareHostIdentity } from "../../application/collaboration/share-host.ts";
 import type { ShareHost } from "../../application/collaboration/share-host.ts";
@@ -158,14 +158,14 @@ function registerCollaboration(registry: Pick<ActionRegistry, "invoke" | "regist
         },
         async enter(created, state, owns, release, complete) {
           const relayUrl = relaySocketUrl(created.address) as string;
-          const publish = holdDesktopDocumentPublication();
+          const publish = holdDesktopDocumentPublication(), outgoing = outgoingPlaces();
           try {
             return await enterCreatedSharedScript({
               deployment: created.deployment,
               script: created.scriptId,
               relayUrl,
               created: { state, membership: { token: created.owner, role: "owner", guestLinkToken: created.guest,
-                ...(created.passwordRequired && { linkPasswordRequired: true }) }, complete }
+                ...(created.passwordRequired && { linkPasswordRequired: true }) }, complete, outgoing }
             }, { owns, release });
           } finally { publish(); }
         }
