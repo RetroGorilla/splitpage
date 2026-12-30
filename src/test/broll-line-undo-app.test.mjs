@@ -525,7 +525,7 @@ for (const shared of [false, true]) {
     type(cellOf("visualText"), cellOf("visualText").textContent.length - "B-roll:".length + 1, "drone");
     await click(cellOf("audioText", "r2"));
     await undo();
-    assert.deepEqual([script()[0][0].trim(), shots()], [shared ? "B-roll: drone" : "B-roll:", []]);
+    assert.deepEqual([script()[0][0].trim(), shots().map(([, name]) => name)], shared ? ["B-roll: drone", ["drone"]] : ["B-roll:", []]);
     await redo();
     await tickAndNote(t, "Dawn only");
     const kept = () => currentDocument().brollShots.map(({ status, notes }) => [status, notes]);
@@ -779,6 +779,36 @@ test("shared: Undo at an added shot a co-writer wrote on says so once and leaves
   assert.deepEqual(shown.mock.calls.map(call => call.arguments), [["That step could not be undone because someone else changed it.", "warn"]]);
   await undo();
   assert.deepEqual([script()[1][1], shots()], ["Other", [[id, "crane"]]]);
+});
+
+test("shared: a typed shot two people renamed at once stays in the list and in a saved file after both people's Undo", async t => {
+  await open(t, true);
+  type(cellOf("visualText"), 0, "B-roll: drone");
+  await click(cellOf("audioText", "r2"));
+  await tickAndNote(t, "Dawn");
+  const [[id]] = shots();
+  hook.nativePeer.hold();
+  assert.equal(hook.nativePeer.registry({ kind: "renameScriptShot", id, rowId: "r1", previous: "drone", name: "pier" }).kind, "written");
+  await click(cellOf("audioText", "r2"));
+  nativeEditorRecords().registry.renameScriptShot({ id, name: "drone", rowId: "r1", markerless: false, ordinal: 0 }, "quay");
+  await settled();
+  hook.nativePeer.deliver();
+  await settled();
+  const kept = () => {
+    const name = script()[0][0].replace("B-roll:", "").trim(), expected = [[id, name, "shot", "Dawn"]];
+    const read = document => document.brollShots.map(({ id, name, status, notes }) => [id, name, status, notes]);
+    assert.ok(name);
+    assert.deepEqual(read(currentDocument()), expected);
+    assert.deepEqual(read(migrateRows(JSON.parse(buildSplitpageFile(exportDocumentOf(currentDocument()))))), expected);
+    assert.deepEqual(currentBrollRecords().brollEntries().map(({ id, name, notes, orphaned }) => [id, name, notes, orphaned]), [[id, name, "Dawn", false]]);
+    const { app, peer } = hook.read();
+    assert.deepEqual(app, peer);
+  };
+  assert.deepEqual(currentDocument().brollShots.map(({ id, status, notes }) => [id, status, notes]), [[id, "shot", "Dawn"]]);
+  await undo();
+  assert.equal(hook.nativePeer.undoPeer().kind, "written");
+  await settled();
+  kept();
 });
 
 test("shared: one narration edit gives two waiting beats their shots", async t => {

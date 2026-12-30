@@ -388,7 +388,7 @@ function commentLocationHtml(rowId: string, field: string, archived = false) {
 }
 
 function commentThreadNumbers() {
-  const spans: HTMLElement[] = Array.prototype.slice.call(document.querySelectorAll("#rows .cmt-anchor:not(.resolved)"));
+  const spans: HTMLElement[] = Array.prototype.slice.call(document.querySelectorAll("#rows .cmt-anchor:not(.resolved, .stray)"));
   spans.sort(function (a, b) {
     if (a.contains(b)) return 1;
     if (b.contains(a)) return -1;

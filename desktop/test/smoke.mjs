@@ -411,6 +411,11 @@ async function addMarkerRow(cdp, marker) {
   return ok;
 }
 
+async function turnOffAutosave(...pages) {
+  await evalPage(pages[0], "window.__desktopTest.runMenuCommand('autosave'); true");
+  for (const cdp of pages) await poll(cdp, "document.getElementById('menu-autosave').getAttribute('aria-checked') === 'false'", 5000);
+}
+
 async function flushDraft(cdp) {
   return evalPage(cdp, "window.__desktopTest.drafts.flushNow()");
 }
@@ -6021,6 +6026,7 @@ async function caseQuitWithoutSavingDeletesDrafts(target, fixturesDir) {
     const tabBId = listing0.windows.flatMap((w) => w.tabs.map((t) => t.tabId)).find((id) => id !== tabAId);
     cdpB = await connectTab(app, tabBId);
     await waitForRows(cdpB, 20000);
+    await turnOffAutosave(app.cdp, cdpB);
 
     await addMarkerRow(app.cdp, markerA);
     const writeA = await flushDraft(app.cdp);
@@ -6061,6 +6067,36 @@ async function caseQuitWithoutSavingDeletesDrafts(target, fixturesDir) {
   }
 }
 
+async function caseLeavingWhilePageIsBusy(target, fixturesDir, how) {
+  const tag = target.name + " draft: " + how + " while the page is busy asks about the words just typed";
+  const words = "MARKER-BUSY-" + Date.now();
+  const fixtures = ["a", "b"].map((name) => writeFixture(fixturesDir, "case-busy-" + name + "-" + Date.now() + ".splitpage", "Busy " + name, [["a", "b"]]));
+  const request = how === "quit" ? "__testRequestQuit" : how === "tab close" ? "__testRequestCloseTab" : "__testRequestClose";
+  let app = null;
+  try {
+    app = await launchApp(target, { label: "busy-" + how.replace(/\W+/g, "-"), fixtures: how === "quit" ? [] : how === "tab close" ? fixtures : fixtures.slice(0, 1), dialogs: ["cancel"] });
+    const { cdp } = app;
+    await waitForRows(cdp, 20000);
+    const tabId = await tabIdOfTarget(cdp);
+    await shell(cdp, "activateTab", { tabId });
+    const ready = await evalPage(cdp, "(function(){ var all = document.querySelectorAll('#rows .cell-editable[data-field=\"visualText\"]'); " +
+      "var el = all[all.length - 1]; el.focus(); getSelection().selectAllChildren(el); return document.activeElement === el; })()");
+    const before = (await shell(cdp, "listTargets", {})).windows.flatMap((w) => w.tabs).find((t) => t.tabId === tabId);
+    record(tag + ": the tab starts with nothing unsaved", ready && before.dirty === false, JSON.stringify(before));
+
+    const busy = fireEval(cdp, "(function(){ var spin = function(ms){ var end = Date.now() + ms; while (Date.now() < end); }; " +
+      "spin(500); window.splitpageDesktop." + request + "(); spin(500); })()", { awaitPromise: false });
+    await sleep(100);
+    cdp.send("Input.insertText", { text: words }).catch(() => {});
+    await busy;
+    const asked = await waitForDialogAnswered(cdp, 0, 5000, 40);
+    record(tag + ": the question comes up", !!asked && app.proc.exitCode === null, "exitCode=" + app.proc.exitCode);
+    record(tag + ": the words are still there after 'Stay'", !!(await waitForMarker(cdp, words, 5000)));
+  } finally {
+    if (app) { await teardown(app, tag, { expectForceKill: ENDS_DIRTY }); rmrf(app.userDataDir); }
+  }
+}
+
 async function caseLeaveWithoutSavingDeletesOnlyThatDraft(target, fixturesDir) {
   const tag = target.name + " draft: closing one tab without saving discards only that draft";
   const aPath = writeFixture(fixturesDir, "case-n-leave-a-" + Date.now() + ".splitpage", "Leave Discard A", [["a", "b"]]);
@@ -6078,6 +6114,7 @@ async function caseLeaveWithoutSavingDeletesOnlyThatDraft(target, fixturesDir) {
     const tabBId = listing0.windows.flatMap((w) => w.tabs.map((t) => t.tabId)).find((id) => id !== tabAId);
     cdpB = await connectTab(app, tabBId);
     await waitForRows(cdpB, 20000);
+    await turnOffAutosave(app.cdp, cdpB);
 
     await addMarkerRow(app.cdp, markerA);
     await flushDraft(app.cdp);
@@ -7848,6 +7885,9 @@ export function smokeGroups(target, fixturesDir) {
     ["draft: file changed on disk while down (merge)", () => caseDraftFileChangedOnDisk(target, fixturesDir)],
     ["draft: file deleted while down (unsaved copy)", () => caseDraftFileDeleted(target, fixturesDir)],
     ["draft: quit without saving discards every draft", () => caseQuitWithoutSavingDeletesDrafts(target, fixturesDir)],
+    ["draft: leaving while the page is busy (quit)", () => caseLeavingWhilePageIsBusy(target, fixturesDir, "quit")],
+    ["draft: leaving while the page is busy (window close)", () => caseLeavingWhilePageIsBusy(target, fixturesDir, "window close")],
+    ["draft: leaving while the page is busy (tab close)", () => caseLeavingWhilePageIsBusy(target, fixturesDir, "tab close")],
     ["draft: closing one tab without saving discards only that draft", () => caseLeaveWithoutSavingDeletesOnlyThatDraft(target, fixturesDir)],
     ["draft: moved file, close tab asks and keeps a copy (#258)", () => caseMovedFileCloseTabKeepsCopy(target, fixturesDir)],
     ["draft: moved file, quit keeps the drafts (#258)", () => caseMovedFileQuitKeepsCopies(target, fixturesDir)],

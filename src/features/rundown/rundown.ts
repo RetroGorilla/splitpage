@@ -16,9 +16,9 @@ import type { RundownPorts } from "./ports.ts";
 import { animateRundownClick } from "./click-scroll.ts";
 import { holdDistantRows } from "./resize-rows.ts";
 import { rundownTicks, tenth } from "./ticks.ts";
-import { blockLabel, blockTitle, paintRundownSegments, patchRundownBlock, placeRundownPlayhead, stepRundownKeyFocus, updateRundownFocusInPlace } from "./focus-update.ts";
-import type { RundownBlockEntry } from "./focus-update.ts";
-import { brollTicksHtml, keptBlocks, patchRundownVisual, sameView } from "./focus-update.ts";
+import { blockHtml, keptBlocks, patchRundownBlock, patchRundownVisual, sameView } from "./blocks.ts";
+import type { RundownBlockEntry } from "./blocks.ts";
+import { paintRundownSegments, placeRundownPlayhead, rundownTabStop, stepRundownKeyFocus, updateRundownFocusInPlace } from "./focus-update.ts";
 import { prefersReducedMotion } from "../common/glide.ts";
 import { restartAnimation } from "../common/motion.ts";
 
@@ -420,8 +420,6 @@ export function rundownLayout(): LayoutView {
 
 const GEOMETRY_STYLE = / style="left:[^"]*"/g;
 
-const CHECK_SVG ='<svg class="rd-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
-
 function beatSnippet(row: BeatRow): string {
   if (!state.snippetOf) {
     state.snippetOf = contentMemo(function (html) {
@@ -439,21 +437,6 @@ function blockView(row: BeatRow, b: RundownBlock, current: boolean, tabStop: boo
     id: row.id, status: st.id, statusLabel: st.label, number: number?.full ?? "", short: number?.short ?? "",
     length: formatDuration(b.seconds), snippet: beatSnippet(row), brolls: brollCountIn(row, ports.text.productionReaders), current, tabStop
   };
-}
-
-function blockHtml(v: BlockView, b: RundownBlock): string {
-  return '<button type="button" class="rd-block is-' + escapeHtml(v.status) + (v.current ? ' is-current' : '') +
-    '" data-row="' + escapeHtml(v.id) + '" data-i="' + b.index + '" tabindex="' + (v.tabStop ? '0' : '-1') + '"' +
-    (v.current ? ' aria-current="true"' : '') +
-    ' style="left:' + b.left + 'px;width:' + b.width + 'px" aria-label="' + escapeHtml(blockLabel(v)) +
-    '" title="' + escapeHtml(blockTitle(v)) + '">' +
-    '<span class="rd-in"><span class="rd-num">' + v.short + '</span>' +
-    (v.status === "shot" ? CHECK_SVG : '') +
-    '<span class="rd-len">' + v.length + '</span>' +
-    '<span class="rd-stat">' + escapeHtml(v.statusLabel) + '</span>' +
-    (v.snippet ? '<span class="rd-snip">' + escapeHtml(v.snippet) + '</span>' : '') +
-    '</span>' + brollTicksHtml(v.brolls) +
-    '</button>';
 }
 
 export function refreshRundownVisuals(ids: ReadonlySet<string>): void {
@@ -543,8 +526,6 @@ function updateBlocks(blocksEl: HTMLElement, blocks: readonly RundownBlock[], vi
     else {
       patchRundownBlock(el, state.blockViews[from] as BlockView, v);
       if (from !== i) el.setAttribute("data-i", String(i));
-      const stop = v.tabStop ? "0" : "-1";
-      if (el.getAttribute("tabindex") !== stop) el.setAttribute("tabindex", stop);
     }
     before = el;
   }
@@ -619,6 +600,35 @@ function overLength(x: number): boolean {
   return state.lengthAt.left !== null && x >= state.lengthAt.left - 2 && x <= state.lengthAt.left + state.lengthAt.width + 2;
 }
 
+function paintScenes(scenesEl: HTMLElement, blocks: readonly RundownBlock[]): void {
+  const groups = ports.document.numbering().scenes;
+  scenesEl.hidden = !groups.length || state.minimized;
+  const labels = groups.flatMap(({ start, end, letter, name }) => {
+    const first = blocks[start], last = blocks[end - 1];
+    return first && last ? [{ start, end, left: first.left, width: last.left + last.width - first.left, text: escapeHtml(letter + (name ? " " + name : "")) }] : [];
+  });
+  const html = labels.map(label => '<span class="rd-section" data-start="' + label.start + '" data-end="' + label.end + '" title="' + label.text +
+    '" style="left:' + label.left + 'px;width:' + label.width + 'px">' + label.text + '</span>').join("");
+  if (html === state.lastScenesHtml) return;
+  const shape = html.replace(GEOMETRY_STYLE, "");
+  if (shape === state.lastScenesShape && state.sceneLabels.length === labels.length && state.sceneLabels[0]?.el.parentElement === scenesEl) {
+    state.sceneLabels.forEach(({ el }, i) => {
+      const { left, width } = labels[i] as { left: number; width: number };
+      el.style.left = left + "px";
+      el.style.width = width + "px";
+    });
+  } else {
+    scenesEl.innerHTML = html;
+    state.lastScenesShape = shape;
+    state.sceneLabels = Array.from(scenesEl.querySelectorAll<HTMLElement>(".rd-section"), (el, i) => {
+      const { start, end } = labels[i] as { start: number; end: number };
+      return { el, start, end };
+    });
+    paintScope();
+  }
+  state.lastScenesHtml = html;
+}
+
 export function renderRundown(): void {
   const strip = document.getElementById("rundown");
   if (!strip || !ports) return;
@@ -643,49 +653,15 @@ export function renderRundown(): void {
   const right = Math.max(0, tenth(trackWidth - width)) + "px";
   if (blocksEl.style.right !== right) blocksEl.style.right = right;
 
-  const hasScenes = !!rows.length;
-  const scenesEl = hasScenes || state.lastScenesHtml ? strip.querySelector<HTMLElement>(".rundown-sections") : null;
-  if (scenesEl) {
-    const groups = ports.document.numbering().scenes;
-    scenesEl.hidden = !groups.length || state.minimized;
-    if (groups.length || state.lastScenesHtml) {
-      const labels = groups.map(group => {
-        const first = blocks[group.start], last = blocks[group.end - 1];
-        if (!first || !last) return "";
-        return '<span class="rd-section" data-start="' + group.start + '" data-end="' + group.end + '" title="' + escapeHtml(group.letter + (group.name ? " " + group.name : "")) + '" style="left:' + first.left +
-          'px;width:' + (last.left + last.width - first.left) + 'px">' + escapeHtml(group.letter + (group.name ? " " + group.name : "")) + '</span>';
-      }).join("");
-      if (labels !== state.lastScenesHtml) {
-        const shape = labels.replace(GEOMETRY_STYLE, "");
-        const placed = groups.filter(group => blocks[group.start] && blocks[group.end - 1]);
-        if (shape === state.lastScenesShape && state.sceneLabels.length === placed.length && state.sceneLabels[0]?.el.parentElement === scenesEl) {
-          placed.forEach((group, i) => {
-            const first = blocks[group.start] as RundownBlock, last = blocks[group.end - 1] as RundownBlock;
-            const el = (state.sceneLabels[i] as { el: HTMLElement }).el;
-            el.style.left = first.left + "px";
-            el.style.width = (last.left + last.width - first.left) + "px";
-          });
-        } else {
-          scenesEl.innerHTML = labels;
-          state.lastScenesShape = shape;
-          state.sceneLabels = Array.from(scenesEl.querySelectorAll<HTMLElement>(".rd-section"), el => ({
-            el, start: Number(el.dataset.start), end: Number(el.dataset.end)
-          }));
-          paintScope();
-        }
-        state.lastScenesHtml = labels;
-      }
-    }
-  }
+  const scenesEl = strip.querySelector<HTMLElement>(".rundown-sections");
+  if (scenesEl) paintScenes(scenesEl, blocks);
 
   const rowIndex = new Map<string, number>();
   for (let j = 0; j < rows.length; j++) rowIndex.set((rows[j] as BeatRow).id, j);
   state.rowIndex = rowIndex;
   const at = state.currentRowId ? (rowIndex.get(state.currentRowId) ?? -1) : -1;
   const current = at !== -1 ? state.currentRowId : null;
-  const keyed = blocksEl.contains(document.activeElement) ? blocksEl.querySelector('.rd-block[tabindex="0"]')?.getAttribute("data-row") : null;
-  const keyedAt = keyed ? (rowIndex.get(keyed) ?? -1) : -1;
-  const tabAt = keyedAt !== -1 ? keyedAt : (at !== -1 ? at : 0);
+  const tabAt = rundownTabStop(blocksEl, rowIndex, at);
   const tabRow = (rows[tabAt] as BeatRow).id;
   if (state.minimized) paintSegments(blocksEl, rows, blocks, at);
   else paintBlocks(blocksEl, lay, rows.map((row, i) => blockView(row, blocks[i] as RundownBlock, row.id === current, row.id === tabRow)));
@@ -1304,7 +1280,7 @@ export function startRundown(given: RundownPorts): RundownOwner {
     else if (e.key === "End") { const all = (b.parentNode as ParentNode).querySelectorAll<HTMLElement>(".rd-block"); next = all[all.length - 1]; }
     else return;
     e.preventDefault();
-    if (next && next.classList.contains("rd-block")) stepRundownKeyFocus(b, next, state);
+    if (next && next.classList.contains("rd-block")) stepRundownKeyFocus(next, state);
   });
 
   const track = strip.querySelector(".rundown-track");

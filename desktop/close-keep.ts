@@ -52,6 +52,22 @@ function releaseKeep(tab: Pick<DesktopMainTab, "keepHolders" | "keepDraftOnClose
   if (!tab.keepHolders.size) tab.keepDraftOnClose = false;
 }
 
+function mayHoldUnreadTyping(tab: DesktopMainTab | null | undefined): tab is DesktopMainTab {
+  return !!(tab?.ready && tab.view && !tab.dirty && !tab.crashedNotReloaded && tab.source.kind !== "shared");
+}
+
+function noteFailedFlush(unanswered: Map<DesktopMainTab, boolean>, tab: DesktopMainTab, result: { ok?: unknown; code?: unknown }) {
+  if (!result.ok) unanswered.set(tab, result.code === "NO_ANSWER");
+}
+
+// why: a busy page has not yet read the last keys typed into it, so its tab still counts as saved until it answers
+async function hearFromPages(tabs: (DesktopMainTab | undefined)[], flush: (tab: DesktopMainTab) => Promise<object>, unanswered: Map<DesktopMainTab, boolean>) {
+  await Promise.all(tabs.filter(mayHoldUnreadTyping).map(async (tab) => {
+    const answer = await flush(tab) as { code?: unknown };
+    if (answer.code === "NO_ANSWER") unanswered.set(tab, true);
+  }));
+}
+
 function runCloseCheck(io: CloseCheckIo, tabIdsNow: () => (string | undefined)[], verb: string, parentOf: (tabs: DesktopMainTab[]) => BrowserWindow | undefined, stillWanted: () => boolean) {
   const holder = { verb };
   const held: DesktopMainTab[] = [];
@@ -106,6 +122,6 @@ function runCloseCheck(io: CloseCheckIo, tabIdsNow: () => (string | undefined)[]
     });
 }
 
-export type { checkFileGone, copyKept, holdKeep, releaseKeep, runCloseCheck, FILE_CHECK_TIMEOUT_MS };
+export type { checkFileGone, copyKept, hearFromPages, holdKeep, mayHoldUnreadTyping, noteFailedFlush, releaseKeep, runCloseCheck, FILE_CHECK_TIMEOUT_MS };
 
-module.exports = { checkFileGone, copyKept, holdKeep, releaseKeep, runCloseCheck, FILE_CHECK_TIMEOUT_MS };
+module.exports = { checkFileGone, copyKept, hearFromPages, holdKeep, mayHoldUnreadTyping, noteFailedFlush, releaseKeep, runCloseCheck, FILE_CHECK_TIMEOUT_MS };

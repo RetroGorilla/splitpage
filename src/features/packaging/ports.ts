@@ -37,7 +37,7 @@ export interface PackagingPorts {
   readonly pictures: PackagingPictures;
   readonly compress: (file: Blob, maxDim: number, quality: number) => Promise<string>;
   readonly ownership: Operations;
-  readonly collaboration: Pick<CollaborationReads, "snapshot" | "onChange">;
+  readonly collaboration: Pick<CollaborationReads, "snapshot" | "onChange" | "restoredThrough">;
   readonly notices: Pick<NoticePort, "show">;
   readonly clipboard: ClipboardPort;
   readonly readSeconds: () => number;

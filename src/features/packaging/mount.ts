@@ -36,7 +36,6 @@ export function startPackaging(ports: PackagingPorts): PackagingMount {
   let drag: PackagingDrag | null = null;
   let drawn: { raw: unknown; duration: number } | null = null;
   let disposed = false;
-  let lastRestore = ports.collaboration.snapshot().restoredSequence;
   let arrivedUnseen = false;
   const requested = new Set<string>();
 
@@ -113,10 +112,10 @@ export function startPackaging(ports: PackagingPorts): PackagingMount {
     if (room <= 0) { notice(FULL); return; }
     const take = images.slice(0, room);
     const owner = ports.ownership.capture();
-    const restoredAt = lastRestore;
+    const restoredAt = ports.collaboration.restoredThrough();
     function canAdd(): boolean {
       if (!sameScript(ports.ownership, owner)) { notice(LATE); return false; }
-      if (lastRestore !== restoredAt) {
+      if (ports.collaboration.restoredThrough() !== restoredAt) {
         notice("The shared script was restored, so we stopped adding pictures.");
         return false;
       }
@@ -205,11 +204,7 @@ export function startPackaging(ports: PackagingPorts): PackagingMount {
     drawn = null;
     refresh();
   });
-  const offRestore = ports.collaboration.onChange(function (snapshot) {
-    // why: dismissing the restore banner clears its sequence but must not revive a pending batch.
-    if (!snapshot.active || snapshot.restoredSequence !== null) lastRestore = snapshot.restoredSequence;
-    markup?.checkRestore();
-  });
+  const offRestore = ports.collaboration.onChange(function () { markup?.checkRestore(); });
   const offArrived = ports.pictures.onArrived(showArrived);
   document.addEventListener("paste", onPaste);
 

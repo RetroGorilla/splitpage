@@ -7,7 +7,7 @@ import type { Snapshot } from "yjs";
 import type { scriptAccess } from "./access.ts";
 import type { historyStorage, RestoreActor } from "./history-storage.ts";
 import { RETRY_AFTER_SECONDS } from "./limits.ts";
-import { body, RequestError } from "./request-body.ts";
+import { body, readJsonBody, RequestError } from "./request-body.ts";
 import type { versionStorage } from "./version-storage.ts";
 import { presenceName } from "../shared/collaboration-presence.ts";
 import { HISTORY_RESTORE_PATH, HISTORY_RESTORE_PROTOCOL } from "../shared/collaboration-restore.ts";
@@ -102,9 +102,7 @@ export function historyRequests(
         return;
       }
       if (action === "name") {
-        const raw = await body(request, 2048);
-        let name: unknown;
-        try { name = JSON.parse(raw.toString("utf8")); } catch { throw new RequestError(400); }
+        const name = await readJsonBody(request);
         if (name !== null && (typeof name !== "string" || !name.trim() || name.length > 100 || /[\r\n]/.test(name))) {
           throw new RequestError(400);
         }

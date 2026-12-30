@@ -100,7 +100,7 @@ export function localFilesOwnerPorts(menu: () => LocalFileMenuControls): LocalFi
       },
       detectTwoColumnFormat,
       parseImportRows,
-      docxToRows: (file, afterRead) => docxToRows(file as Parameters<typeof docxToRows>[0], afterRead),
+      docxToRows: (file, afterRead, leftOut) => docxToRows(file as Parameters<typeof docxToRows>[0], afterRead, leftOut),
       csvToRows,
       normalizeImportedRows: (rows, sanitize) => normalizeImportedRows(rows as Parameters<typeof normalizeImportedRows>[0], sanitize)
     },

@@ -3,7 +3,8 @@ import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import { captureNotices, openEditor, splitCell, typeAt } from "./_solo-format4.mjs";
 import { keydown, root, select } from "./_shared-writer.mjs";
-import { currentDocument, projectedSession, sharedSession } from "../bootstrap/wiring/session-owner.ts";
+import { removeSceneCommand } from "../application/commands/scenes.ts";
+import { currentDocument, liveSession, projectedSession, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { settleBeforeCapture } from "../bootstrap/wiring/settle-document-input.ts";
 import { nativeEditorRecords } from "../bootstrap/wiring/shared-session.ts";
 import { undoOwner } from "../bootstrap/wiring/undo.ts";
@@ -119,6 +120,24 @@ for (const mode of ["legacy", "solo", "shared"]) {
     await cutThenPaste(point("r3", 0), point("r4", 2), point("r5", 4));
     assert.deepEqual(told.filter(([, tone]) => tone === "warn"), []);
     assert.deepEqual(beats().map(([audio]) => audio), ["One Two", "ur", "Five", "Three", "Fo"]);
+    agreed();
+  });
+
+  test(`${mode}: a scene cut in Write keeps its name where it is pasted, and the next header's beats join the scene above when it goes`, async t => {
+    await open(t, mode, { schema: 5, title: "Scenes", paragraphsDecided: true, rows: [
+      { id: "r1", audioText: "One" }, { id: "r2", audioText: "Two" }, { id: "r3", audioText: "Three" }, { id: "r4", audioText: "Four" }
+    ], sections: [{ id: "s1", name: "Intro", firstSceneId: "r1" }, { id: "s2", name: "Kitchen", firstSceneId: "r2" }, { id: "s3", name: "Garden", firstSceneId: "r3" }] });
+    const scenes = () => (currentDocument().sections ?? []).map(scene => [scene.name, plain(currentDocument().rows.find(row => row.id === scene.firstSceneId).audioText)]);
+    const before = [beats(), scenes()];
+    await cutThenPaste({ kind: "heading", sceneId: "s2", offset: 0 }, point("r2", 3), point("r4", 4));
+    assert.deepEqual(beats().map(([audio]) => audio), ["One", "Three", "Four", "Two"]);
+    assert.deepEqual(scenes(), [["Intro", "One"], ["Garden", "Three"], ["Kitchen", "Two"]]);
+    assert.equal(liveSession().run(removeSceneCommand("s3")).kind, "applied");
+    await settled();
+    assert.deepEqual(scenes(), [["Intro", "One"], ["Kitchen", "Two"]]);
+    agreed();
+    for (let step = 0; step < 3; step++) await undo();
+    assert.deepEqual([beats(), scenes()], before);
     agreed();
   });
 

@@ -648,7 +648,7 @@ export class NativeScriptReader {
     for (const id of dirtyRows) {
       const previous = this.rowCache.get(id), row = this.buildRow(id);
       if (this.registryLabels?.update(row, previous)) this.registryCache = null;
-      if (this.shotLines && previous && nativeShotLinesChanged(this.shotLines.seeded, previous, row, this.brollClaims())) {
+      if (previous && nativeShotLinesChanged(this.shotLines?.seeded, previous, row, this.brollClaims())) {
         this.registryCache = null;
         this.shotLines = undefined;
       }

@@ -152,6 +152,10 @@ as the notes alternative "Other name: …", because older versions drop an unmer
 not know. Names that differ only in case or spaces make none. A comment's `assignee` takes the side that changed it, clearing
 included; when both changed it, or with no base, a set person stays.
 
+**An archived beat in Format 4** has `b:<id>/archived` set to `true`; `false` and a missing key both mean that it is
+not archived. A restore writes `false` instead of deleting the key, because Yjs cannot undo past a deleted key that was
+set again.
+
 **A beat's length** (#179) is `rowSeconds(row)` (`src/core/production/timing.ts`):
 `rows[].lengthSeconds` when it is set, which replaces the estimate outright,
 otherwise the Audio words at `wordsPerMinute`. Every consumer — the gutter's

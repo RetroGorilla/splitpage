@@ -81,9 +81,10 @@ function setup(t: TestContext, existingMarks = 0) {
   const ownership = fakeOwnership();
   const edits: { rowId: string; message: string; row: DocumentRow }[] = [];
   let accepted = true, held = false;
+  const collaboration = fakeCollaboration();
   const ports: GalleryPorts = {
     document: reader.document, notices: notices.notices,
-    collaboration: fakeCollaboration(),
+    collaboration,
     pictures: { ...store.pictures, store: picture => { void store.pictures.persist([picture.sha256]); return picture; } },
     ownership: ownership.ownership,
     cells: { editGallery: (rowId, message, edit) => {
@@ -109,7 +110,7 @@ function setup(t: TestContext, existingMarks = 0) {
     assert.equal(win.__annotateTest?.state()?.ready, true);
   };
   const dispose = () => { holder.current?.dispose(); holder.current = null; unregister(); };
-  return { ports, registry, reader, store, ref, notices, ownership, edits, frames, mount, loaded, dispose,
+  return { ports, collaboration, registry, reader, store, ref, notices, ownership, edits, frames, mount, loaded, dispose,
     refuse: () => { accepted = false; }, hold: () => { held = true; } };
 }
 
@@ -437,6 +438,61 @@ for (const how of ["Cancel button", "Escape"]) {
     await settle();
     await settle();
     assert.equal(h.edits.length, 0);
+  });
+}
+
+for (const earlier of ["none", "still announced", "dismissed"]) {
+  test(`a shared restore while an annotation saves closes the drawing at once and saves nothing (earlier restore: ${earlier})`, { timeout: 5000 }, async (t) => {
+    const h = setup(t);
+    t.after(h.dispose);
+    const encode = deferEncoding(t);
+    h.collaboration.enter();
+    h.mount();
+    if (earlier !== "none") h.collaboration.noteRestore(7);
+    if (earlier === "dismissed") h.collaboration.dismissRestore();
+    await h.loaded();
+    pointer("pointerdown", 10);
+    pointer("pointerup", 10);
+    click("annotate-done");
+    await settle();
+    h.collaboration.noteRestore(9);
+    assert.equal(annotate.annotatorOpen(), false);
+    encode();
+    await settle();
+    await settle();
+    assert.equal(h.edits.length, 0);
+    assert.deepEqual(h.notices.shown.map((n) => n.message), ["The annotations were not saved because the script changed."]);
+  });
+}
+
+const notRestoredWhileSaving: [string, (h: ReturnType<typeof setup>) => void, (h: ReturnType<typeof setup>) => void][] = [
+  ["a restore during the drawing", (h) => { h.collaboration.noteRestore(9); }, () => {}],
+  ["dismissing an earlier restore", () => {}, (h) => { h.collaboration.dismissRestore(); }],
+  ["another change to the shared state", () => {}, (h) => { h.collaboration.setLocalPending(true); }],
+  ["the shared session ending", () => {}, (h) => { h.collaboration.leave(); }]
+];
+
+for (const [name, drawing, saving] of notRestoredWhileSaving) {
+  test(name + " does not stop an annotation from saving", { timeout: 5000 }, async (t) => {
+    const h = setup(t);
+    t.after(h.dispose);
+    const encode = deferEncoding(t);
+    h.collaboration.enter();
+    h.collaboration.noteRestore(7);
+    h.mount();
+    await h.loaded();
+    pointer("pointerdown", 10);
+    pointer("pointerup", 10);
+    drawing(h);
+    click("annotate-done");
+    await settle();
+    saving(h);
+    assert.equal(annotate.annotatorOpen(), true);
+    encode();
+    await settle();
+    await settle();
+    assert.equal(savedMarks(h.edits)?.length, 1);
+    assert.deepEqual(h.notices.shown, []);
   });
 }
 
