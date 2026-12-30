@@ -236,11 +236,9 @@ export function liveReader(s: Format4Session, isClosed: () => boolean, source?: 
     if (layout.beatArchived.get(id)) {
       docRow.archivePosition = layout.archivedPositions.get(id);
       archivedCache = undefined;
-    } else {
-      if (registryLabels?.update(next, previous)) registryCache = undefined;
-      if (previous && nativeShotLinesChanged(shotLines?.seeded, previous, next, brollClaims())) {
-        registryCache = shotLines = undefined;
-      }
+    } else if (registryLabels?.update(next, previous)) registryCache = undefined;
+    if (previous && nativeShotLinesChanged(shotLines?.seeded, previous, next, brollClaims())) {
+      registryCache = shotLines = undefined;
     }
     docRows.set(id, deepFrozen(inFileOrder(docRow, rowKeys?.get(id))));
     const marks: Anchor[] = [];
