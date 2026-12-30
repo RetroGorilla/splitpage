@@ -64,12 +64,12 @@ async function diskPathOf(given: string): Promise<DiskPath> {
   catch { return { real: given, isNew, found: false }; }
 }
 
-type FileMark = { number: string; state: string };
+type FileMark = { number: string; state: string | null };
 
 // why: a server may report no number or zero, which proves nothing, so such files are told apart by name alone
 async function fileMark(absPath: string): Promise<FileMark | null> {
   const { dev, ino, size, mtimeNs, birthtimeNs } = await fsp.stat(absPath, { bigint: true });
-  return dev && ino ? { number: dev + ":" + ino, state: [size, mtimeNs, birthtimeNs].join(":") } : null;
+  return dev && ino ? { number: dev + ":" + ino, state: mtimeNs ? [size, mtimeNs, birthtimeNs].join(":") : null } : null;
 }
 
 async function inTime<T>(answer: Promise<T>): Promise<T | null> {
@@ -178,8 +178,11 @@ function createFileKeys(platform: string = process.platform, mountFolders: reado
     return keysOf(given, await diskPathOf(given));
   }
 
-  function markOf(absPath: string): Promise<FileMark | null> {
-    return inTime(joined(openMarks, path.resolve(absPath), fileMark).catch(() => null));
+  // why: undefined means no answer in time, which leaves open what null rules out: that the file has a number
+  async function markOf(absPath: string): Promise<FileMark | null | undefined> {
+    const answer = await inTime(joined(openMarks, path.resolve(absPath), fileMark).then(mark => ({ mark }),
+      (error: NodeJS.ErrnoException | null) => error?.code === "ENOENT" ? { mark: null } : null));
+    return answer?.mark;
   }
 
   // why: a file that does not exist yet has no number, so its folder's number and its name stand for it

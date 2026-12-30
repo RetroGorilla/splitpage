@@ -67,8 +67,9 @@ function createSharedFileCopies(store: Store, files: Registry, occupied: (absPat
     // why: a save between two reads changes the file's number or times, so either reading may match
     const after = before && await fileKeys.markOf(absPath);
     // why: some servers report one number for many files, so the size and times must agree as well
-    const kept = read.some(({ mark }) => mark && [before, after].some(own => own?.number === mark.number && own.state === mark.state));
-    return { kept, unanswered: read.filter(({ answered }) => !answered).map(({ record }) => record) };
+    const kept = read.some(({ mark }) => mark && [before, after].some(own => own?.state && own.number === mark.number && own.state === mark.state));
+    const unknown = before === undefined || after === undefined;
+    return { kept, unanswered: read.filter(({ answered }) => unknown || !answered).map(({ record }) => record) };
   }
 
   // why: with an original's drive silent, only the chosen file's own name and text can show that it may be that original

@@ -761,6 +761,62 @@ test("a chosen file whose number never comes is told apart by name", { timeout: 
   assert.equal(await h.reopen().mayBeOriginal(picked), null);
 });
 
+for (const [what, time] of [["missing", undefined], ["zero", 0n]]) {
+  test(`an unrelated file with the original's size and number is replaced as asked when its times are ${what}`, async t => {
+    const h = await setup(t), picked = join(h.root, "Unrelated.splitpage"), copy = h.body("Current script", anotherId);
+    fileNumbers(t, () => ({ ...oneNumber(), mtimeNs: time, birthtimeNs: time }));
+    const service = h.reopen();
+    for (const mode of ["new", "export"]) {
+      await writeFile(picked, "x".repeat((await readFile(h.absPath)).length));
+      assert.equal(await service.mayBeOriginal(picked), null);
+      assert.equal((await service.write(key, copy, 0, mode, anotherId, async () => picked)).kind, "file-copy-written");
+      assert.ok(await h.store.write(state => { state.sharedFileCopies = [h.record]; }));
+    }
+  });
+}
+
+test("the original picked through another server name is not replaced when its number comes too late", { timeout: 15_000 }, async t => {
+  const h = await underTwoServerNames(t), before = await readFile(h.absPath);
+  fileNumbers(t, async given => {
+    if (given === h.picked) await new Promise(resolve => setTimeout(resolve, 1100));
+    return {};
+  });
+  assert.equal(await h.reopen().mayBeOriginal(h.picked), "maybe");
+  for (const mode of ["new", "export"]) {
+    assert.deepEqual(await h.reopen().write(key, h.copy, 0, mode, anotherId, async () => h.picked), maybeOriginal);
+  }
+  assert.deepEqual(await readFile(h.absPath), before);
+});
+
+test("a later pick that joins a number request that never ends refuses only the original's name or document id", { timeout: 15_000 }, async t => {
+  const h = await underTwoServerNames(t), service = h.reopen();
+  const renamed = join(h.other, "Renamed.splitpage"), unrelated = join(h.other, "Unrelated.splitpage");
+  await writeFile(renamed, h.body("An older copy"));
+  await writeFile(unrelated, "Replaced on purpose");
+  let silent = true;
+  fileNumbers(t, given => silent && given.startsWith(h.other) ? new Promise(() => {}) : {});
+  const picks = () => Promise.all([h.picked, renamed, unrelated].map(service.mayBeOriginal));
+  assert.deepEqual(await picks(), ["maybe", "maybe", null]);
+  silent = false;
+  assert.deepEqual(await picks(), ["maybe", "maybe", null]);
+  assert.deepEqual(await service.write(key, h.copy, 0, "export", anotherId, async () => h.picked), maybeOriginal);
+  assert.equal((await service.write(key, h.copy, 0, "export", anotherId, async () => unrelated)).kind, "file-copy-written");
+});
+
+test("the save dialog knows the original through another server name when it is replaced just after its number was read", async t => {
+  const h = await underTwoServerNames(t);
+  let replaced = false;
+  fileNumbers(t, async given => {
+    if (given !== h.picked || replaced) return {};
+    replaced = true;
+    await writeFile(join(h.root, "incoming"), h.body("External edit"));
+    await rename(join(h.root, "incoming"), h.absPath);
+    return {};
+  });
+  assert.equal(await h.reopen().mayBeOriginal(h.picked), "kept");
+  assert.ok(replaced);
+});
+
 for (const mode of ["new", "export"]) for (const adopts of [false, true]) {
   test(`${mode} does not replace a copy that another script ${adopts ? "adopted" : "wrote"} and registered while this one was being checked`, async t => {
     const h = await twoScripts(t);
