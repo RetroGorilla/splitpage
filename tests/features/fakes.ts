@@ -7,7 +7,7 @@ import type { ActionRegistry, ActionSource } from "../../src/application/actions
 import type { PreferenceChanges, PreferenceNotice, Preferences } from "../../src/application/preferences/preferences.ts";
 import type { SaveChange, SaveState } from "../../src/application/save/save-state.ts";
 import type { Blocker, ScreenState } from "../../src/application/screen.ts";
-import type { DocumentDestination } from "../../src/application/transitions/ports.ts";
+import type { DocumentDestination, DocumentEntryAdmission } from "../../src/application/transitions/ports.ts";
 import type { Arrived, Incoming, Transitions } from "../../src/application/transitions/transitions.ts";
 import type { ValidatedDocument } from "../../src/core/document/validated.ts";
 import type { PictureStore } from "../../src/application/media/picture-store.ts";
@@ -204,6 +204,10 @@ import type { PdfPrinter } from "../../src/application/export/pdf-printer.ts";
 import type { ExportDocument } from "../../src/core/document/export-document.ts";
 import type { Capability, CapabilityPort } from "../../src/application/session/ports.ts";
 
+export function fakeEntry(answer: DocumentEntryAdmission["before"] = () => null): DocumentEntryAdmission {
+  return { before: answer, replacing: answer };
+}
+
 export function fakeCapabilities(overrides: Partial<CapabilityPort> = {}): CapabilityPort {
   const allowed = (): Capability => ({ allowed: true });
   const defaults = {
@@ -328,7 +332,7 @@ export function fakePrompterPorts(initial: DocumentView | null = null) {
   const flags = { prompterMirror: false, prompterFlip: false, prompterSceneMode: false, prompterUnderlines: true };
   const cellOf: TextServices["cellOf"] = (html) => [{ text: String(html ?? ""), marks: {} }];
   const ports: PrompterFeaturePorts = {
-    entry: { before: () => null }, openingActivity: { track: work => work() },
+    entry: fakeEntry(), openingActivity: { track: work => work() },
     document: reader.document,
     text: { cellOf, productionReaders: {
       wordCount: (html) => String(html ?? "").trim().split(/\s+/).filter(Boolean).length

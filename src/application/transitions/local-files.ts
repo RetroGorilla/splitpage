@@ -113,7 +113,7 @@ async function openProjectFile(input: LocalFileData | null | undefined | (() => 
 
 function adoptProjectState(project: OpenedProjectState, file: LocalFileData | null | undefined, handle: LocalFileReference | null | undefined, opts?: FileOptions | null) {
   if (!active) return false;
-  if (ports.entry.before()) return false;
+  if (ports.entry.replacing()) return false;
   opts = opts || {};
   if ((opts.resumed || opts.reload) && ports.settleInput() === false) return false;
   ports.panels.close("newtab-page");

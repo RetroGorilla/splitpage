@@ -519,7 +519,7 @@ test("opening another script says the words are still being saved only until a w
   assert.equal((await replica.flush()).kind, "stored");
 
   typeAt(replica.session, 0, "Pending: ");
-  assert.deepEqual(documentEntry.before(), { refused: "shared-copy-unsaved" });
+  assert.deepEqual(documentEntry.replacing(), { refused: "shared-copy-unsaved" });
   assert.equal(said.at(-1), "Your last words are still being saved on this device. Try again in a moment.");
   assert.equal((await replica.flush()).kind, "stored");
 
@@ -528,7 +528,7 @@ test("opening another script says the words are still being saved only until a w
   assert.equal((await replica.flush()).kind, "failed");
   await waitUntil(() => el("btn-save").textContent === "Could not save on this device", t.signal);
   el("save-error-dismiss").click();
-  assert.deepEqual(documentEntry.before(), { refused: "shared-copy-unsaved" });
+  assert.deepEqual(documentEntry.replacing(), { refused: "shared-copy-unsaved" });
   assert.equal(said.at(-1), "Your last words could not be saved on this device. " + localWriteErrorMessage("quota"));
   assert.equal(el("save-error-banner").hidden, false, "the banner with Try again and Export a copy is back");
 
@@ -767,7 +767,7 @@ test("picture persist failure shows Could not save on this device, opens banner,
   setCellSelection(narration, 0);
   narration.dispatchEvent(new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertText", data: "Unstored " }));
   assert.match(narration.textContent ?? "", /^Unstored /);
-  assert.deepEqual(documentEntry.before(), { refused: "shared-copy-unsaved" });
+  assert.deepEqual(documentEntry.replacing(), { refused: "shared-copy-unsaved" });
   assert.equal(said.at(-1), "Your last words are still being saved on this device. Try again in a moment.",
     "only the picture failed, so the words are not said to be lost");
 

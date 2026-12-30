@@ -32,7 +32,7 @@ before(async () => { await bootApp(JSON.stringify(SOURCE)); await localFilesOwne
 after(() => { restoreDesktop(); stopApp(); closeApp(); });
 
 function switcher() {
-  const log: string[] = [], errors: unknown[] = [], standalone = currentCapabilities(); let held: string | null = null;
+  const log: string[] = [], errors: unknown[] = [], standalone = currentCapabilities(); let held: string | null = null, unstored = false;
   const ports: SharedSwitchPorts = { opening: openingStatus, commandRefused: undefined, refusal: () => { log.push("refusal"); return null; },
     settle: () => { log.push("settle"); }, detach: () => { setHome("none"); },
     common: standalone, standalone, migrate: migrateRows, docId: () => { log.push("id"); return "d" + String(serial++).padStart(32, "0"); },
@@ -43,9 +43,10 @@ function switcher() {
     opened.native = native;
     return { ...backend, bind: session => { log.push("enter"); backend.bind(session); },
       settle: () => { log.push("binding-settle"); return held ?? backend.settle(); },
+      beforeDocumentSwitch: () => unstored ? "shared-copy-unsaved" : null,
       unbind: () => { log.push("leave"); backend.unbind(); } };
   });
-  return { enter, opened, log, errors, hold: (reason: string | null) => { held = reason; } };
+  return { enter, opened, log, errors, hold: (reason: string | null) => { held = reason; }, storing: (pending: boolean) => { unstored = pending; } };
 }
 
 function reset() {
@@ -113,8 +114,10 @@ for (const withHandle of [false, true]) test("a file of the shared script that i
   const opening = openDocument({ kind: "file", file: input.file, handle });
   try {
     await atRead(input.ready.promise, opening);
-    assert.equal(page.native.ydoc.isDestroyed, true);
-    documentTransitions().restore({ from: { raw: { ...structuredClone(SOURCE), docId, title: "Changed meanwhile" } } });
+    assert.deepEqual([sharedSession(), page.native.ydoc.isDestroyed], [true, false]);
+    const at = page.native.commands.anchorText({ beat: "R1", cell: "narration" }, 0);
+    assert.ok(at.kind === "anchored");
+    assert.equal(page.native.commands.typeText(at.range, "Changed meanwhile ", {}).kind, "written");
     input.read.resolve(text);
     assert.equal(await opening, true);
     assert.equal(currentDocument()?.title, "Opened target");
@@ -185,7 +188,7 @@ test("C8 desktop open-with keeps entry pending from file read through standalone
   }
 });
 
-for (const kind of ["direct open", "direct new", "New", "demo", "dropped file", "recent file", "preparsed inbound"] as const) test("C8 leaves first for " + kind, async () => {
+for (const kind of ["direct open", "direct new", "New", "demo", "dropped file", "recent file", "preparsed inbound"] as const) test("C8 leaves before the next script lands for " + kind, async () => {
   const page = await share();
   const file = Object.assign(new File([], "Target.splitpage"), { text: async () => JSON.stringify(TARGET) });
   const handle = { getFile: async () => file, name: file.name };
@@ -200,7 +203,9 @@ for (const kind of ["direct open", "direct new", "New", "demo", "dropped file", 
     assert.equal(page.native.isClosingOrClosed(), true);
     await Promise.resolve();
     assert.equal(page.native.ydoc.isDestroyed, true);
-    assert.equal(page.log.filter(item => item === "binding-settle").length, 1); assert.equal(page.log.filter(item => item === "leave").length, 1);
+    const asked = page.log.filter(item => item === "binding-settle" || item === "leave");
+    assert.deepEqual(asked.slice(-2), ["binding-settle", "leave"]); assert.equal(asked.indexOf("leave"), asked.length - 1);
+    if (["direct open", "direct new", "New", "demo"].includes(kind)) assert.equal(asked.length, 2);
     assert.deepEqual(page.errors, []);
     if (kind !== "New" && kind !== "demo") assert.equal(currentDocument()?.title, "Opened target");
     if (kind === "New") assert.equal(currentDocument()?.title, "Untitled Script");
@@ -208,35 +213,52 @@ for (const kind of ["direct open", "direct new", "New", "demo", "dropped file", 
   } finally { close(); }
 });
 
-for (const resumed of [false, true]) test("C8 " + (resumed ? "manual resume" : "plain Open") + " leaves before local access and blocks shared entry until landing", async () => {
+for (const resumed of [false, true]) test("C8 " + (resumed ? "manual resume" : "plain Open") + " stays shared through local access and leaves when the file lands", async () => {
   const page = await share(), input = heldFile("Chosen.splitpage"), ready = Promise.withResolvers<undefined>();
   let reads = 0;
   const handle = { getFile: async () => input.file, queryPermission: async () => "granted", requestPermission: async () => "granted" },
     owner = createLocalFilesOwner(), base = localFilesOwnerPorts(localFileMenuControls);
   const stop = owner.startLocalFiles({ ...base, files: { ...base.files,
-    openPicker: async () => { assert.equal(sharedSession(), false); return [handle]; },
-    read: async () => { assert.equal(sharedSession(), false); reads++; ready.resolve(undefined); return input.file; } } });
+    openPicker: async () => { assert.equal(sharedSession(), true); return [handle]; },
+    read: async () => { assert.equal(sharedSession(), true); reads++; ready.resolve(undefined); return input.file; } } });
   const opening = resumed ? owner.resumeFromHandle(handle) : owner.openLocalFile();
   try {
     await atRead(ready.promise, opening); await atRead(input.ready.promise, opening);
-    assert.equal(reads, 1); assert.equal(page.native.ydoc.isDestroyed, true);
-    const next = switcher(); await refusedDuringOpening(next);
+    assert.equal(reads, 1); assert.equal(documentOpenings.openingPending(), true);
+    assert.deepEqual([sharedRecoverySession() === page.session, page.native.ydoc.isDestroyed, page.log.includes("leave")], [true, false, false]);
     input.read.resolve(JSON.stringify(TARGET)); await opening;
-    await enterAfterLanding(next, "Opened target");
+    assert.equal(page.native.ydoc.isDestroyed, true);
+    await enterAfterLanding(switcher(), "Opened target");
   } finally { input.read.resolve(JSON.stringify(TARGET)); await opening.catch(() => {}); stop(); close(); }
 });
 
-test("C8 external prompter opens leave first and hold admission through fetching the script", async () => {
+test("C8 external prompter opens stay shared through fetching the script and leave when it lands", async () => {
   const page = await share(), ready = Promise.withResolvers<undefined>(), response = Promise.withResolvers<Response>(), previous = globalThis.fetch;
   const hooks = window as unknown as { __prompterTest: { launchFromScript: (token: string) => Promise<boolean> } };
-  globalThis.fetch = async () => { assert.equal(sharedSession(), false); ready.resolve(undefined); return response.promise; };
+  globalThis.fetch = async () => { assert.equal(sharedSession(), true); ready.resolve(undefined); return response.promise; };
   const opening = hooks.__prompterTest.launchFromScript("1".repeat(64));
   const reply = () => new Response(JSON.stringify({ name: "Reading.splitpage", text: JSON.stringify(TARGET) }), { status: 200 });
   try {
-    await atRead(ready.promise, opening); assert.equal(page.native.ydoc.isDestroyed, true);
-    const next = switcher(); await refusedDuringOpening(next);
-    response.resolve(reply()); assert.equal(await opening, true); await enterAfterLanding(next, "Opened target");
+    await atRead(ready.promise, opening); assert.equal(documentOpenings.openingPending(), true);
+    assert.deepEqual([sharedRecoverySession() === page.session, page.native.ydoc.isDestroyed, page.log.includes("leave")], [true, false, false]);
+    response.resolve(reply()); assert.equal(await opening, true);
+    assert.equal(page.native.ydoc.isDestroyed, true);
+    await enterAfterLanding(switcher(), "Opened target");
   } finally { response.resolve(reply()); await opening.catch(() => {}); globalThis.fetch = previous; close(); }
+});
+
+for (const imported of [false, true]) test("a chosen " + (imported ? "document" : "script") + " waits outside while the last shared words are not stored on this device", async () => {
+  const page = await share(), doc = currentDocument();
+  const file = Object.assign(new File([], imported ? "Words.txt" : "Target.splitpage"), { text: async () => imported ? "Imported words" : JSON.stringify(TARGET) });
+  try {
+    page.storing(true);
+    assert.equal(await openDocument({ kind: "file", file, handle: null }).catch(String), false);
+    assert.equal(startNewScript(), false);
+    assert.deepEqual([sharedRecoverySession() === page.session, currentDocument() === doc, page.log.includes("leave")], [true, true, false]);
+    page.storing(false);
+    assert.equal(await openDocument({ kind: "file", file, handle: null }), true);
+    assert.deepEqual([sharedSession(), currentDocument()?.title], [false, imported ? "Words" : "Opened target"]);
+  } finally { page.storing(false); close(); }
 });
 
 test("C8 a held binding refuses all entry boundaries before source access or New side effects", async () => {
@@ -255,7 +277,10 @@ test("C8 a held binding refuses all entry boundaries before source access or New
     assert.equal(await openDocument({ kind: "file", file }), false);
     assert.equal(await openDocument({ kind: "custom-entry" }), false);
     assert.equal(startNewScript(), false); assert.equal(openLongDemo(), false);
-    await owner.openLocalFile(); await owner.resumeFromHandle(null);
+    await owner.openLocalFile();
+    const resuming = owner.resumeFromHandle(null);
+    assert.equal(documentOpenings.openingPending(), false, "a refused resume never starts an opening");
+    await resuming;
     const hooks = window as unknown as { __prompterTest: { launchFromScript: (token: string) => Promise<boolean> } };
     assert.equal(await hooks.__prompterTest.launchFromScript("1".repeat(64)), false);
     assert.equal(reads, 0); assert.equal(currentDocument() === doc, true);

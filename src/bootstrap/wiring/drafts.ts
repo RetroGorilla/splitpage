@@ -156,7 +156,7 @@ export function openUnsavedCopy(doc: ValidatedDocument, keep: string, notice: st
     lateNotices.show(wordsLeftNotice(openBoxNames()), "warn");
     return false;
   }
-  if (documentEntry.before()) return false;
+  if (documentEntry.replacing()) return false;
   mounted.openUnsavedCopy(doc, keep, notice);
   return true;
 }

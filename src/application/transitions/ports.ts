@@ -45,6 +45,8 @@ export type LeavingPort = (outgoing: DocumentView, kept: KeptOnLeaving) => Promi
 
 export interface DocumentEntryAdmission {
   readonly before: () => { readonly refused: string } | null;
+  // why: this ends a shared session, so it is asked only when the next script is ready to take its place
+  readonly replacing: () => { readonly refused: string } | null;
 }
 
 export interface DocumentOpeningActivity {

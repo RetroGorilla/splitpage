@@ -7,7 +7,7 @@ import { startPrompter } from "../../../src/features/prompter/prompter.ts";
 import { mountPrompter } from "../../../src/features/prompter/mount.ts";
 import { migrateRows } from "../../../src/core/migrate.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
-import { fakePrompterPorts } from "../fakes.ts";
+import { fakeEntry, fakePrompterPorts } from "../fakes.ts";
 import type { PrompterFeaturePorts } from "../../../src/features/prompter/ports.ts";
 import type { PreferenceNotice } from "../../../src/application/preferences/preferences.ts";
 import { createDesktopRecognition, forgetDesktopVoice } from "../../../src/adapters/desktop/desktop-voice.ts";
@@ -97,7 +97,7 @@ test("C8 refused external launch does not skip onboarding or fetch a script", as
   dom.reconfigure({ url: "https://splitpage.test/#script=" + "1".repeat(64) });
   let skipped = 0, reads = 0;
   globalThis.fetch = async () => { reads++; throw new Error("refused fetch"); };
-  const runtime = startPrompter({ ...h.ports, entry: { before: () => ({ refused: "buffer-composition" }) },
+  const runtime = startPrompter({ ...h.ports, entry: fakeEntry(() => ({ refused: "buffer-composition" })),
     preferences: { ...h.ports.preferences, skipOnboardingForPrompter: () => { skipped++; } } });
   try {
     const hooks = win as unknown as { __prompterTest: { launchFromScript: (token: string) => Promise<boolean> } };

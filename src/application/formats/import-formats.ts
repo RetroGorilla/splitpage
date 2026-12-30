@@ -2,7 +2,7 @@ import type { ImageRef } from "../../core/document/ports.ts";
 import type { DocumentRow, ValidatedDocument } from "../../core/document/validated.ts";
 import type { LocalFileAccess } from "../files/local-file-access.ts";
 
-export type ImportIntoNewDocument = (rows: DocumentRow[], scan: (doc: ValidatedDocument) => void) => void;
+export type ImportIntoNewDocument = (rows: DocumentRow[], scan: (doc: ValidatedDocument) => void) => boolean | undefined;
 
 export interface ImportTextRow {
   readonly visualText?: string | null | undefined;

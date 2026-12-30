@@ -4,7 +4,7 @@ import { mountSaveRecovery, mountConflicts, mountSave, mountFileMenu } from "../
 import type { SaveRecoveryPorts, ConflictsPorts, SavePorts, FileMenuPorts } from "../../../src/features/file-menu/mount.ts";
 import { viewHarness } from "../view-harness.ts";
 import type { Registration } from "../view-harness.ts";
-import { fakeCapabilities, fakeNotices } from "../fakes.ts";
+import { fakeCapabilities, fakeEntry, fakeNotices } from "../fakes.ts";
 
 const expected: readonly Registration[] = [
   [
@@ -117,7 +117,7 @@ const expected: readonly Registration[] = [
 export function setup() {
   const h = viewHarness();
   const p0: SaveRecoveryPorts = {
-    entry: { before: () => null },
+    entry: fakeEntry(),
     opening: { track: work => work() },
     hideResumeBanner: h.log("hideResumeBanner"),
     resumeFromHandle: async () => false,
@@ -167,7 +167,7 @@ test("C8 refused manual resume does not ask permission, capture, track or hide t
   const h = setup(); let asked = 0, tracked = 0, captured = 0;
   const owner = mountSaveRecovery({ window: h.window, ports: { ...h.p0,
     pendingHandle: () => ({ requestPermission: async () => { asked++; return "granted"; } }),
-    entry: { before: () => ({ refused: "buffer-composition" }) },
+    entry: fakeEntry(() => ({ refused: "buffer-composition" })),
     opening: { track: work => { tracked++; return work(); } },
     capture: () => { captured++; return () => true; } } });
   try { h.fire(h.el("resume-continue"), "click"); assert.deepEqual([asked, tracked, captured, h.calls], [0, 0, 0, []]); }

@@ -99,7 +99,7 @@ export function startTransitions(ports: LegacyTransitionPorts, beforeFileReplace
   function entered<T>(run: () => T, leaveFirst: boolean, replacing = true): T {
     const shared = leaveFirst && sharedSession();
     const permission = leaveFirst ? null : entryCapabilities.documentEntry();
-    const refusal = leaveFirst ? documentEntry.before() : permission && !permission.allowed ? { refused: permission.reason } : null;
+    const refusal = leaveFirst ? documentEntry.replacing() : permission && !permission.allowed ? { refused: permission.reason } : null;
     if (refusal) throw new Error(refusal.refused);
     if (!leaveFirst) writeOpenBoxes();
     if (!shared) {

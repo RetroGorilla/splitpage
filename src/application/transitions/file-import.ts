@@ -85,6 +85,7 @@ async function loadFileIntoEditor(file: LocalFileData | null | undefined, handle
   if (ports.entry.before()) return false;
   if (!newRows || !newRows.length) { showToast("No beats found in that file.", "warn"); return false; }
   if (!admit(permitted, finishRead)) return false;
+  if (ports.entry.replacing()) return false;
 
   if ((opts.reload || opts.resumed || reloadingProject) && ports.settleInput() === false) return false;
   newRows.forEach(stampRow);

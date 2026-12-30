@@ -184,7 +184,7 @@ for (const format4 of [false, true]) {
     const open = currentDocument().docId;
     const failure = new Error("the document could not be opened");
     const logged = t.mock.method(console, "error", () => {});
-    const entry = t.mock.method(documentEntry, "before", () => ({ refused: "shared-session" }));
+    const entry = t.mock.method(documentEntry, "replacing",() => ({ refused: "shared-session" }));
     for (const answer of [null, () => { throw failure; }]) {
       if (answer) entry.mock.mockImplementation(answer);
       await press(OPEN);
