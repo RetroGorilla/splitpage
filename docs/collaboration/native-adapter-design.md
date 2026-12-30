@@ -1485,6 +1485,24 @@ If a peer renames the orphaned entry before Redo, the restored mark shows its or
 
 **5b2. Formatting lost when a replace is undone.** A replaces a word while B bolds letters in it at the same time. When A undoes the replace, both copies end with those letters plain: on receiving the undo, B's own formatting clean-up deletes B's bold marker, and that deletion reaches A. Plain `Y.Text` with `Y.UndoManager` does the same on yjs 13.6.33 ([#2174](https://github.com/RetroGorilla/splitpage/issues/2174)). Accepted with no repair writes (Owner, 2026-12-21).
 
+**5b3. A mark lost when its word is undone and redone.** Ann types a word, Ben puts a comment or tag on just that word, and Ann undoes and redoes it. The word comes back without the mark, on every copy. Receiving the undo, Ben's formatting clean-up deletes the start of his own mark, and Redo inserts the word as new text. A mark that also covers a neighbouring word survives. Plain `Y.Text` with `Y.UndoManager` does the same on yjs 13.6.33 ([late-marks.test.ts](../../tests/adapters/collab/format4/late-marks.test.ts)). Accepted with no repair writes ([#2908](https://github.com/RetroGorilla/splitpage/issues/2908)).
+
+**5b4. A mark lost when its beat is joined at the same moment.** Ben marks a word in the lower beat, and Ann joins that beat to the one above before the mark reaches her. No words are lost and all copies agree. The same tests pin which marks survive, for a comment and a tag:
+
+| Where the word is | The mark |
+| --- | --- |
+| Narration stored right after the upper beat's | Kept, also when the join is undone |
+| Narration of a beat that was moved or added on its own, or at the edge of a 60-beat block | Lost |
+| Visual | Always lost |
+
+In the last two rows the join copies the words and deletes the originals, so the mark lands on deleted letters. Undoing the join does not bring it back. The comment's card keeps its quoted words, the tag keeps its Production entry, and tagging the word again reuses that entry.
+
+Accepted, because no small repair was found (#2908). The first way was judged from the code, the other two were tried on 2026-12-30 with two and three local copies:
+
+- **Joining without a copy.** Each Visual is its own `Y.Text`, and Yjs cannot move letters between two of them. One beat would have to be read from several texts in a stored order, which older versions cannot read.
+- **Writing the mark onto the copied words when it arrives.** A trial put it back for 36 bytes. Ben's Undo then no longer removed his mark, because he did not write the copy. Ann's Undo of her join was skipped, because the copied words had changed. When two people both wrote the repair, a mark one of them had already taken off came back. By its design it would also not be written when every copy that had the join first is closed.
+- **Reading the mark from the deleted letters, with no write.** The stored traces do not say enough. After a third copy received both changes, the clean-up had deleted one of the mark's two ends, which looks the same as a mark someone took off.
+
 **5c. Shot props.** The earlier candidate exposed 41 props in two of 144 histories and core reload kept 40. The keyed
 reader now caps the projection before reload. All 144 command histories keep the projected document through reload.
 Stock Yjs still picks one writer when both add the same existing tag ID or move the same entry. Undo of the winning
