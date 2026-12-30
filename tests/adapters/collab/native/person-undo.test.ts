@@ -6,7 +6,7 @@ import { documentToFormat4 } from "../../../../src/adapters/collab/format4/conve
 import type { NativeRegistryChange } from "../../../../src/adapters/collab/native/registry-commands.ts";
 import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
 import { cells } from "./helpers.ts";
-import { open, receive, seed, written } from "./restore-harness.ts";
+import { anchor, open, receive, seed, written } from "./restore-harness.ts";
 import type { RestoreTestSession as Session } from "./restore-harness.ts";
 
 after(() => { dom.window.close(); });
@@ -57,6 +57,8 @@ const newOwner = (session: Session, collection: "tags" | "shots" = "tags", id = 
   assert.ok(person);
   return person.id;
 };
+const newestOwner = (session: Session, collection: "tags" | "shots", id: string) =>
+  (collection === "tags" ? session.document().productionTags : session.document().brollShots).find(record => record?.id === id)?.owner;
 const names = (session: Session) => session.document().people.map(({ name }) => name);
 function owners(session: Session) {
   const { people: listed, productionTags, brollShots } = session.document();
@@ -170,6 +172,60 @@ for (const [storage, state] of Object.entries(STORAGE)) {
       meet(ann, ben);
       assert.equal(owners(ann).Net, "Cy");
     }
+  });
+
+  test(`${storage}: an owner a co-writer cleared and brought back with Undo is still the new owner's own work`, t => {
+    for (const [annId, benId] of IDS) for (const annFirst of [true, false]) for (const [collection, id, name, before] of [["tags", "t_rope", "Rope", "Jo"], ["shots", "bs1", "pier", ""]] as const) {
+      const { ann, ben } = people(t, state(), annId, benId);
+      written(ann.commands.typeText(anchor(ann, 5), "s", {}));
+      ann.stopCapturing();
+      const cy = newOwner(ann, collection, id);
+      meet(ann, ben, annFirst);
+      own(ben, collection, id, "");
+      written(ben.commands.undo());
+      meet(ann, ben, annFirst);
+      assert.equal(owners(ann)[name], "Cy");
+      ann.commands.undo();
+      meet(ann, ben, annFirst);
+      assert.deepEqual([names(ann), owners(ann)[name], ann.document().rows[0]?.audioText], [["Jo"], "", "alphas"], before);
+      written(ann.commands.redo());
+      meet(ann, ben, annFirst);
+      assert.deepEqual([names(ann), owners(ann)[name]], [["Jo", "Cy"], "Cy"]);
+      assert.equal(newestOwner(ann, collection, id), cy);
+    }
+  });
+
+  test(`${storage}: Undo stops at a person added in People whom a co-writer has given work, and leaves older edits alone`, t => {
+    for (const [annId, benId] of IDS) {
+      const { ann, ben } = people(t, state(), annId, benId);
+      written(ann.commands.typeText(anchor(ann, 5), "s", {}));
+      ann.stopCapturing();
+      change(ann, { kind: "create", collection: "people", fields: { name: "Cy" } });
+      meet(ann, ben);
+      const cy = ben.document().people.find(({ name }) => name === "Cy")?.id;
+      assert.ok(cy);
+      own(ben, "tags", "t_lamp", cy);
+      meet(ann, ben);
+      const before = ann.document();
+      assert.deepEqual(ann.commands.undo(), { kind: "unchanged", spent: true });
+      meet(ann, ben);
+      assert.deepEqual(ann.document(), before);
+      written(ann.commands.undo());
+      meet(ann, ben);
+      assert.deepEqual([ann.document().rows[0]?.audioText, names(ann), owners(ann).Lamp], ["alpha", ["Jo", "Cy"], "Cy"]);
+    }
+  });
+
+  for (const from of ["a new owner", "People"]) test(`${storage}: alone, undoing everything after adding an item owned by a person from ${from} takes the person, and an owner from before stays`, t => {
+    const { ann } = people(t, state());
+    change(ann, { kind: "create", collection: "tags", fields: { cat: "prop", name: "Mast", owner: "p1" } });
+    if (from === "People") change(ann, { kind: "create", collection: "people", fields: { name: "Cy" } });
+    else newOwner(ann);
+    const cy = ann.document().people.find(({ name }) => name === "Cy")?.id;
+    assert.ok(cy);
+    change(ann, { kind: "create", collection: "tags", fields: { cat: "prop", name: "Net", owner: cy } });
+    for (let press = 0; press < 4; press++) ann.commands.undo();
+    assert.deepEqual([names(ann), owners(ann)], [["Jo"], { Rope: "Jo", Lamp: "", Mast: "Jo", Net: "", pier: "" }]);
   });
 
   test(`${storage}: an owner still on its way when the new owner is undone reads as nobody until Redo, and the copies agree`, t => {

@@ -3,6 +3,7 @@ import { after, test } from "node:test";
 import type { TestContext } from "node:test";
 import * as Y from "yjs";
 import { dom } from "../../../../src/test/_dom.mjs";
+import { prng } from "../../../../src/test/_paste-gen.mjs";
 import { documentToFormat4 } from "../../../../src/adapters/collab/format4/convert.ts";
 import { nativeBrollShotId } from "../../../../src/adapters/collab/native/broll-claims.ts";
 import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
@@ -14,13 +15,14 @@ after(() => { dom.window.close(); });
 
 const FIELDS = {
   rows: [{ id: "A", audioText: "alpha" }, { id: "B", audioText: "beta" }],
-  people: [{ id: "p1", name: "Jo" }], productionTags: [{ id: "t_lamp", cat: "prop", name: "Lamp" }], brollShots: []
+  people: [{ id: "p1", name: "Jo" }, { id: "p2", name: "Al" }], productionTags: [{ id: "t_lamp", cat: "prop", name: "Lamp" }], brollShots: []
 };
 const STORAGE: Record<string, () => Uint8Array> = {
   "Format 4": () => documentToFormat4(migrateRows({ schema: 2, title: "Shots", docId: "shot-undo", ...FIELDS }), cells),
   "older storage": () => seed(FIELDS)
 };
 const IDS = [[2001, 3001], [3001, 2001]] as const;
+const RUNS = 40;
 
 function people(t: TestContext, state: Uint8Array, annId = 2001, benId = 3001) {
   const ann = open(state, annId), ben = open(state, benId);
@@ -247,6 +249,138 @@ for (const [storage, state] of Object.entries(STORAGE)) {
     meet(ann, ben);
     written(ben.commands.undo());
     meet(ann, ben);
-    assert.deepEqual(ben.document().people.map(person => person.name), ["Jo"]);
+    assert.deepEqual(ben.document().people.map(person => person.name), ["Jo", "Al"]);
+  });
+
+  test(`${storage}: a co-writer's detail the undoer changed and brought back with Undo still keeps the shot`, t => {
+    const cases: readonly (readonly [Record<string, unknown>, Record<string, unknown>])[] = [
+      [{ notes: "Dawn" }, { notes: "Dusk" }], [{ status: "shot" }, { status: "unshot" }], [{ owner: "p1" }, { owner: "p2" }],
+      [{ status: "shot", notes: "Dawn" }, { status: "unshot", notes: "Dusk" }]
+    ];
+    for (const [annId, benId] of IDS) for (const annFirst of [true, false]) for (const [theirs, mine] of cases) for (const retyped of [false, true]) {
+      const { ann, ben } = people(t, state(), annId, benId);
+      addLine(ben);
+      ben.stopCapturing();
+      meet(ann, ben, annFirst);
+      set(ann, theirs);
+      ann.stopCapturing();
+      meet(ann, ben, annFirst);
+      const kept = only(ben), fields = Object.entries(mine);
+      for (const [field, value] of fields) {
+        set(ben, { [field]: value });
+        ben.stopCapturing();
+      }
+      meet(ann, ben, annFirst);
+      for (let step = 0; step < fields.length; step++) written(ben.commands.undo());
+      meet(ann, ben, annFirst);
+      if (retyped) {
+        set(ann, mine);
+        meet(ann, ben, annFirst);
+        written(ann.commands.undo());
+        meet(ann, ben, annFirst);
+      }
+      assert.deepEqual([words(ben), only(ben)], ["[B-roll:] drone", kept]);
+      written(ben.commands.undo());
+      meet(ann, ben, annFirst);
+      assert.deepEqual([words(ben), only(ben)], [LINE, kept], JSON.stringify([theirs, retyped]));
+      if (retyped) continue;
+      for (let step = 0; step <= fields.length; step++) written(ben.commands.redo());
+      meet(ann, ben, annFirst);
+      assert.deepEqual([words(ben), only(ben)], ["[B-roll:] drone", { ...kept, ...mine }]);
+    }
+  });
+
+  test(`${storage}: Undo stops at an added shot that a co-writer's note keeps, and leaves older edits alone`, t => {
+    for (const [annId, benId] of IDS) {
+      const { ann, ben } = people(t, state(), annId, benId);
+      const spoken = () => ben.document().rows[0]?.audioText;
+      written(ben.commands.typeText(anchor(ben, 5), " more", {}));
+      ben.stopCapturing();
+      written(ben.commands.changeRegistry({ kind: "create", collection: "shots", fields: { name: "crane" } }));
+      ben.stopCapturing();
+      meet(ann, ben);
+      set(ann, { notes: "Dawn" });
+      meet(ann, ben);
+      const before = ben.document();
+      assert.deepEqual(ben.commands.undo(), { kind: "unchanged", spent: true });
+      meet(ann, ben);
+      assert.deepEqual([ben.document(), spoken()], [before, "alpha more"]);
+      written(ben.commands.undo());
+      meet(ann, ben);
+      assert.deepEqual([spoken(), only(ben).name, only(ben).notes], ["alpha", "crane", "Dawn"]);
+    }
+  });
+
+  test(`${storage}: a prop a co-writer added keeps the shot only until someone removes it`, t => {
+    for (const remover of ["ann", "ben"] as const) {
+      const both = people(t, state()), { ann, ben } = both;
+      addLine(ben);
+      ben.stopCapturing();
+      meet(ann, ben);
+      written(ann.commands.changeRegistry({ kind: "addProp", id: only(ann).id, prop: "Lamp" }));
+      ann.stopCapturing();
+      meet(ann, ben);
+      written(both[remover].commands.changeRegistry({ kind: "removeProp", id: only(ann).id, prop: "t_lamp" }));
+      both[remover].stopCapturing();
+      meet(ann, ben);
+      if (remover === "ben") {
+        written(ben.commands.undo());
+        assert.deepEqual(only(ben).props?.map(prop => prop?.name), ["Lamp"]);
+        written(ben.commands.redo());
+      }
+      if (remover === "ann") {
+        written(ben.commands.undo());
+        meet(ann, ben);
+        assert.deepEqual([words(ben), shots(ben)], [LINE, []]);
+      } else {
+        written(ben.commands.undo());
+        written(ben.commands.undo());
+        meet(ann, ben);
+        assert.deepEqual([words(ben), only(ben).props?.map(prop => prop?.name)], [LINE, ["Lamp"]]);
+      }
+    }
+  });
+
+  test(`${storage}: in random turns of writing and undoing, a co-writer's detail always keeps the shot, and in step nothing else does until they undo`, t => {
+    for (let run = 1; run <= RUNS; run++) {
+      const rand = prng(run), pick = (count: number) => Math.floor(rand() * count);
+      const [annId, benId] = IDS[run % 2] ?? IDS[0];
+      const { ann, ben } = people(t, state(), annId, benId);
+      addLine(ben);
+      ben.stopCapturing();
+      meet(ann, ben);
+      let exact = !!pick(2);
+      const inStep = exact, fields = ["notes", "location"] as const, trail: string[] = [];
+      const undoAndCheck = () => {
+        const before = only(ben), theirs = fields.some(field => before[field]?.startsWith("Ann"));
+        const outcome = ben.commands.undo().kind;
+        trail.push("ben undo " + outcome);
+        if (words(ben) !== LINE) return true;
+        if (theirs || exact || shots(ben).length) assert.deepEqual(shots(ben), theirs || !exact ? [before] : [], run + ": " + trail.join(", "));
+        return false;
+      };
+      let going = true;
+      for (let turn = 0; going && turn < 12; turn++) {
+        const who = pick(2) ? ann : ben, name = who === ann ? "Ann" : "Ben";
+        const field = fields[pick(2)] ?? "notes";
+        if (pick(3)) {
+          set(who, { [field]: `${name} ${turn}` });
+          who.stopCapturing();
+          trail.push(`${name} ${field}`);
+        } else if (who === ben) going = undoAndCheck();
+        else {
+          trail.push("ann undo " + ann.commands.undo().kind);
+          exact = false;
+        }
+        if (pick(4) || inStep) { meet(ann, ben, !!pick(2)); trail.push("meet"); }
+      }
+      for (let press = 0; going; press++) {
+        assert.ok(press < 20, run + ": " + trail.join(", "));
+        going = undoAndCheck();
+      }
+      meet(ann, ben);
+      ann.close();
+      ben.close();
+    }
   });
 }

@@ -8,10 +8,14 @@ import { decodeNativeValue, nativeFieldKey, sameNativeValue } from "./values.ts"
 type Records = Pick<NativeRoots, "shots" | "people" | "tags">;
 
 const OWNER = nativeFieldKey("owner");
-const keptShots = new WeakSet<object>();
+const keptShots = new WeakSet<object>(), stepsKeepingRecords = new WeakSet<object>();
 
 export function nativeShotKeptByUndo(record: Y.Map<unknown>): boolean {
   return keptShots.has(record);
+}
+
+export function nativeStepKeptRecord(step: object): boolean {
+  return stepsKeepingRecords.has(step);
 }
 
 function recordItemOf(roots: Records, item: Y.Item): Y.Item | null {
@@ -20,19 +24,44 @@ function recordItemOf(roots: Records, item: Y.Item): Y.Item | null {
   return at;
 }
 
-// why: undoing one's own change writes the earlier value again, so a co-writer's undone detail is not theirs any more
-function repeatsOwnValue(item: Y.Item, own: ReadonlySet<number>): boolean {
-  let prior = item.left;
-  while (prior && !own.has(prior.id.client)) prior = prior.left;
-  return !!prior && !(item.content instanceof Y.ContentType) && sameNativeValue(prior.content.getContent(), item.content.getContent());
+type Authorship = (id: Y.ID) => boolean;
+const idKey = ({ client, clock }: Y.ID) => client + ":" + clock;
+
+function nativeAuthorship({ store }: Y.Doc, own: ReadonlySet<number>): Authorship {
+  const restored = new Map<string, Y.ID>();
+  for (const items of store.clients.values()) for (const item of items) {
+    if (!(item instanceof Y.Item) || !item.redone || item.parentSub === null) continue;
+    const { id, redone } = item;
+    for (let at = 0; at < item.length; at++) restored.set(idKey(Y.createID(redone.client, redone.clock + at)), Y.createID(id.client, id.clock + at));
+  }
+  const valueOf = (id: Y.ID): unknown => {
+    const item = Y.getItem(store, id);
+    return item instanceof Y.Item ? item.content.getContent()[id.clock - item.id.clock] : undefined;
+  };
+  // why: `origin` names the value a write replaced on its writer's copy, whatever else arrived in between
+  const replacedBy = (id: Y.ID): Y.ID | null => {
+    const item = Y.getItem(store, id);
+    if (!(item instanceof Y.Item)) return null;
+    return id.clock > item.id.clock ? Y.createID(id.client, id.clock - 1) : item.origin;
+  };
+  return function byAnother(id): boolean {
+    // why: Yjs writes a value that Undo brings back under the presser's id, and only `redone` still names its writer
+    for (let first = restored.get(idKey(id)); first; first = restored.get(idKey(id))) id = first;
+    if (own.has(id.client)) return false;
+    let prior = replacedBy(id);
+    while (prior && !own.has(prior.client)) prior = replacedBy(prior);
+    // why: a co-writer who undoes their own change writes the earlier value again, which is not a detail of theirs
+    return !prior || !sameNativeValue(valueOf(prior), valueOf(id)) || byAnother(prior);
+  };
 }
 
-function writtenByAnother(type: Y.AbstractType<unknown>, own: ReadonlySet<number>): boolean {
-  for (const item of type._map.values()) {
+function writtenByAnother(map: Y.Map<unknown>, byAnother: Authorship): boolean {
+  for (const item of map._map.values()) {
     if (item.deleted) continue;
-    if (!own.has(item.id.client)) {
-      if (!repeatsOwnValue(item, own)) return true;
-    } else if (item.content instanceof Y.ContentType && writtenByAnother(item.content.type as Y.AbstractType<unknown>, own)) return true;
+    const inner = item.content instanceof Y.ContentType ? item.content.type : null;
+    if (!(inner instanceof Y.Map)) {
+      if (byAnother(item.lastId)) return true;
+    } else if (!(inner.get("removed") === true && byAnother(item.lastId)) && writtenByAnother(inner as Y.Map<unknown>, byAnother)) return true;
   }
   return false;
 }
@@ -43,10 +72,12 @@ function hasOtherShot({ shots }: Records, id: string | null): boolean {
   return !!source && [...claims].some(([other, claim]) => other !== id && claim.source === source && claim.state === "named");
 }
 
-function ownsSomething({ tags, shots }: Records, person: string | null): boolean {
+// why: an owner Undo wrote again for the new owner's setter, or one inside an entry whose step is undone, is no other use
+function ownsSomething({ tags, shots }: Records, person: string | null, counts: (item: Y.Item) => boolean): boolean {
   for (const root of [tags, shots]) for (const record of root.values()) {
     if (!(record instanceof Y.Map) || record.get("removed") === true) continue;
-    if (decodeNativeValue(record.get(OWNER))?.value === person) return true;
+    const owner = record._map.get(OWNER);
+    if (owner && decodeNativeValue(record.get(OWNER))?.value === person && counts(owner)) return true;
     if (root === tags && storedNativeTagAlternatives(record).some(({ field, value }) => field === "owner" && value === person)) return true;
   }
   return false;
@@ -70,15 +101,17 @@ export function trackNativeChanges(doc: Y.Doc, roots: Records, scope: Constructo
     const step = steps[manager.undoStack.length], created = step && recordItemOf(roots, item);
     if (!created || !Y.isDeleted(step.insertions, created.id) || !(created.content instanceof Y.ContentType)) return false;
     // why: Yjs asks about each field before the record itself, and deleting some fields must not change the answer
-    const keeps = answers.get(created) ?? keeping(created, created.content.type as Y.AbstractType<unknown>);
+    const keeps = answers.get(created) ?? keeping(created, created.content.type as Y.Map<unknown>);
     answers.set(created, keeps);
+    if (keeps) stepsKeepingRecords.add(step);
     return keeps;
   }
 
-  function keeping({ parent, parentSub: id, id: { client } }: Y.Item, record: Y.AbstractType<unknown>): boolean {
+  function keeping({ parent, parentSub: id, id: { client } }: Y.Item, record: Y.Map<unknown>): boolean {
+    const own = new Set([client, doc.clientID]), byAnother = nativeAuthorship(doc, own);
     // why: Yjs deletes a step's newest writes first, so the owner fields it set are already gone here
-    if (parent === roots.people) return ownsSomething(roots, id);
-    const keeps = writtenByAnother(record, new Set([client, doc.clientID])) && !hasOtherShot(roots, id);
+    if (parent === roots.people) return ownsSomething(roots, id, item => own.has(item.id.client) ? allowsTagUndo(item) : byAnother(item.lastId));
+    const keeps = writtenByAnother(record, byAnother) && !hasOtherShot(roots, id);
     if (keeps) keptShots.add(record);
     return keeps;
   }
