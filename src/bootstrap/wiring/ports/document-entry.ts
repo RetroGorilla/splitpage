@@ -2,7 +2,7 @@ import type { DocumentEntryAdmission } from "../../../application/transitions/po
 import { wordsLeftNotice } from "../../../application/editing/open-boxes.ts";
 import { openBoxes } from "../save-owners.ts";
 import { sharedSession } from "../session-owner.ts";
-import { activeBackend, leaveRunningSharedSession } from "../shared-session.ts";
+import { leaveRunningSharedSession, settleRunningSession } from "../shared-session.ts";
 import { desktopPort } from "../../../adapters/desktop/desktop-port.ts";
 import { notices } from "./effects.ts";
 import { entryCapabilities } from "./capabilities.ts";
@@ -13,25 +13,28 @@ declare const SPLITPAGE_COLLAB_UI: boolean | undefined;
 
 type Refusal = ReturnType<DocumentEntryAdmission["before"]>;
 
-function unavailable(reason: string): Refusal {
-  notices.show("This is not available in a shared session yet.", "warn");
+const notOpened = (landing?: string) => landing ? landing + " was not opened. " : "";
+
+function unavailable(reason: string, landing?: string): Refusal {
+  notices.show(landing ? notOpened(landing) + "The shared script is still busy. Try again in a moment."
+    : "This is not available in a shared session yet.", "warn");
   return { refused: reason };
 }
 
-function guarded(): Refusal {
+function guarded(landing?: string): Refusal {
   const permission = entryCapabilities.documentEntry();
-  if (!permission.allowed) return unavailable(permission.reason);
+  if (!permission.allowed) return unavailable(permission.reason, landing);
   if (writeOpenBoxes() || !openBoxes.blocksEntry()) return null;
   notices.show(wordsLeftNotice(openBoxes.names()), "warn");
   return { refused: "open-box" };
 }
 
-function settled(): Refusal {
-  const reason = activeBackend()?.settle();
-  return reason ? unavailable(reason) : null;
+function settled(landing?: string): Refusal {
+  const reason = settleRunningSession();
+  return reason ? unavailable(reason, landing) : null;
 }
 
-function left(): Refusal {
+function left(landing?: string): Refusal {
   const result = leaveRunningSharedSession(false);
   if (result.ok) {
     if (typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI) {
@@ -44,15 +47,15 @@ function left(): Refusal {
     }
     return null;
   }
-  if (result.reason !== "shared-copy-unsaved") return unavailable(result.reason);
+  if (result.reason !== "shared-copy-unsaved") return unavailable(result.reason, landing);
   const failed = sharedTextWriteError();
-  notices.show(failed ? "Your last words could not be saved on this device. " + failed.message
-    : "Your last words are still being saved on this device. Try again in a moment.", "warn");
+  notices.show(notOpened(landing) + (failed ? "Your last words could not be saved on this device. " + failed.message
+    : "Your last words are still being saved on this device. Try again in a moment."), "warn");
   if (failed) showSharedRecovery();
   return { refused: result.reason };
 }
 
 export const documentEntry: DocumentEntryAdmission = {
-  before: () => guarded() ?? (sharedSession() ? settled() : null),
-  replacing: () => guarded() ?? (sharedSession() ? left() : null)
+  before: landing => guarded(landing) ?? (sharedSession() ? settled(landing) : null),
+  replacing: landing => guarded(landing) ?? (sharedSession() ? left(landing) : null)
 };

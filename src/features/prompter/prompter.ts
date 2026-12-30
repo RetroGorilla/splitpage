@@ -1498,11 +1498,6 @@ function whenInitialStateReady(): Promise<unknown> {
   });
 }
 
-function showPrompterForLaunch(): void {
-  ports.panels.close("newtab-page");
-  if (!ports.state.isOpen()) openPrompter();
-}
-
 function launchPrompterFromScript(token: string): Promise<boolean> {
   if (ports.entry.before()) return Promise.resolve(false);
   return ports.openingActivity.track(() => readPrompterScript(token));
@@ -1534,8 +1529,10 @@ async function readPrompterScript(token: string): Promise<boolean> {
     ports.notices.show("Could not read the script the desktop app sent.", "error", true);
     return false;
   }
+  if (ports.entry.replacing(file.name)) return false;
   ports.opening.open({ kind: "file", file: file, handle: null, parsed: parsed, options: { skipSnapshot: true, silent: true } });
-  showPrompterForLaunch();
+  ports.panels.close("newtab-page");
+  if (!ports.state.isOpen()) openPrompter();
   ports.notices.show("A copy from the desktop app, for reading — edit the script there; changes made here are not saved back.", "ok");
   return true;
 }

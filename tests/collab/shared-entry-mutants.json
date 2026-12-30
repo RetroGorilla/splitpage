@@ -31,8 +31,8 @@
     {
       "label": "automatic resume parses after its file read became shared",
       "file": "src/application/transitions/local-files.ts",
-      "find": "if (!file || !readingNow() || !asked.permitted() || ports.entry.before()) return false;",
-      "replace": "if (!file || !readingNow() || ports.entry.before()) return false;"
+      "find": "if (!file || !readingNow() || !asked.permitted() || ports.entry.before(file.name)) return false;",
+      "replace": "if (!file || !readingNow() || ports.entry.before(file.name)) return false;"
     },
     {
       "label": "automatic resume omits its check from project and import parsing",
@@ -118,10 +118,28 @@
     {
       "label": "opening tokens survive epoch invalidation",
       "file": "src/bootstrap/wiring/transition-owners.ts",
-      "find": "for (const context of mine.openings) if (context.epoch !== epoch) context.finish();",
-      "replace": "for (const context of [...mine.openings]) if (context.epoch !== epoch) { context.finish(); mine.openings.add(context); }",
+      "find": "if (!context.shared && context.epoch !== epoch) context.finish();",
+      "replace": "void epoch;",
       "tests": [
         "tests/bootstrap/shared-ports-transitions.test.ts"
+      ]
+    },
+    {
+      "label": "a file chosen in a shared script stops keeping others out after Leave",
+      "file": "src/bootstrap/wiring/transition-owners.ts",
+      "find": "if (!context.shared && context.epoch !== epoch) context.finish();",
+      "replace": "if (context.epoch !== epoch) context.finish();",
+      "tests": [
+        "tests/bootstrap/shared-entry-paths.test.ts"
+      ]
+    },
+    {
+      "label": "a presenting link opens Present after a refused landing",
+      "file": "src/features/prompter/prompter.ts",
+      "find": "  if (ports.entry.replacing(file.name)) return false;\n",
+      "replace": "",
+      "tests": [
+        "tests/bootstrap/shared-entry-paths.test.ts"
       ]
     },
     {
@@ -136,8 +154,8 @@
     {
       "label": "document entry bypasses the shared leave",
       "file": "src/bootstrap/wiring/ports/document-entry.ts",
-      "find": "  replacing: () => guarded() ?? (sharedSession() ? left() : null)",
-      "replace": "  replacing: () => guarded()",
+      "find": "  replacing: landing => guarded(landing) ?? (sharedSession() ? left(landing) : null)",
+      "replace": "  replacing: landing => guarded(landing)",
       "tests": [
         "tests/bootstrap/shared-entry-paths.test.ts"
       ]
@@ -145,8 +163,8 @@
     {
       "label": "document entry leaves before another script is ready",
       "file": "src/bootstrap/wiring/ports/document-entry.ts",
-      "find": "  before: () => guarded() ?? (sharedSession() ? settled() : null),",
-      "replace": "  before: () => guarded() ?? (sharedSession() ? left() : null),",
+      "find": "  before: landing => guarded(landing) ?? (sharedSession() ? settled(landing) : null),",
+      "replace": "  before: landing => guarded(landing) ?? (sharedSession() ? left(landing) : null),",
       "tests": [
         "src/test/open-keeps-share-app.test.mjs"
       ]
@@ -154,7 +172,7 @@
     {
       "label": "document entry accepts a held binding",
       "file": "src/bootstrap/wiring/ports/document-entry.ts",
-      "find": "  return reason ? unavailable(reason) : null;",
+      "find": "  return reason ? unavailable(reason, landing) : null;",
       "replace": "  void reason; return null;",
       "tests": [
         "tests/bootstrap/shared-entry-paths.test.ts"
@@ -172,7 +190,7 @@
     {
       "label": "an opened document goes on after a refused leave",
       "file": "src/application/transitions/file-import.ts",
-      "find": "  if (ports.entry.replacing()) return false;\n",
+      "find": "  if (ports.entry.replacing((file as LocalFileData).name)) return false;\n",
       "replace": "",
       "tests": [
         "tests/bootstrap/shared-entry-paths.test.ts"
@@ -379,7 +397,7 @@
     {
       "label": "parsed project adoption resets panels after admission refuses",
       "file": "src/application/transitions/local-files.ts",
-      "find": "  if (!active) return false;\n  if (ports.entry.replacing()) return false;",
+      "find": "  if (!active) return false;\n  if (ports.entry.replacing(file?.name)) return false;",
       "replace": "  if (!active) return false;",
       "tests": [
         "tests/application/local-files.test.ts"
@@ -388,7 +406,7 @@
     {
       "label": "parsed import stamps rows after admission refuses",
       "file": "src/application/transitions/file-import.ts",
-      "find": "  if (!permitted()) return false;\n  if (ports.entry.before()) return false;",
+      "find": "  if (!permitted()) return false;\n  if (ports.entry.before((file as LocalFileData).name)) return false;",
       "replace": "  if (!permitted()) return false;",
       "tests": [
         "tests/application/local-files.test.ts"
@@ -544,8 +562,8 @@
     {
       "label": "standalone entry ignores its refused permission",
       "file": "src/bootstrap/wiring/ports/document-entry.ts",
-      "find": "  if (!permission.allowed) return unavailable(permission.reason);",
-      "replace": "  if (!permission.allowed && sharedSession()) return unavailable(permission.reason);",
+      "find": "  if (!permission.allowed) return unavailable(permission.reason, landing);",
+      "replace": "  if (!permission.allowed && sharedSession()) return unavailable(permission.reason, landing);",
       "tests": [
         "tests/bootstrap/shared-entry-inventory-enter.test.ts"
       ]

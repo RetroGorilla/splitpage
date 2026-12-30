@@ -38,6 +38,7 @@ export type LegacyDocumentSources = DocumentSources<LegacyOpening>;
 
 interface PendingOpening {
   readonly epoch: number;
+  readonly shared: boolean;
   readonly settled: Promise<void>;
   readonly finish: () => void;
 }
@@ -152,7 +153,8 @@ export function startTransitions(ports: LegacyTransitionPorts, beforeFileReplace
     if (!restoring) mine.tickets.invalidate();
     invalidateOpeningLifetime(mine);
     const epoch = liveSession().epoch();
-    for (const context of mine.openings) if (context.epoch !== epoch) context.finish();
+    // why: a file chosen in a shared script still lands after Leave, so no other shared script may start before that
+    for (const context of mine.openings) if (!context.shared && context.epoch !== epoch) context.finish();
   });
   return function () {
     releaseEpoch();
@@ -215,7 +217,7 @@ export const documentOpenings: DocumentOpeningActivity = {
     let resolveOpening = (): void => {};
     const settled = new Promise<void>(resolve => { resolveOpening = resolve; });
     const context: PendingOpening = {
-      epoch: liveSession().epoch(), settled,
+      epoch: liveSession().epoch(), shared: sharedSession(), settled,
       finish: () => { mine.openings.delete(context); resolveOpening(); }
     };
     mine.openings.add(context);

@@ -5,7 +5,9 @@ import { stopApp } from "../../src/bootstrap/app.ts";
 import { documentOpenings, documentSources, documentTransitions, openDocument } from "../../src/bootstrap/wiring/transition-owners.ts";
 import { documentEntry } from "../../src/bootstrap/wiring/ports/document-entry.ts";
 import { openingStatus } from "../../src/bootstrap/wiring/ports/transitions.ts";
-import { currentCapabilities, currentDocument, liveSession, sharedRecoverySession, sharedSession } from "../../src/bootstrap/wiring/session-owner.ts";
+import { notices } from "../../src/bootstrap/wiring/ports/effects.ts";
+import { closePrompter } from "../../src/features/prompter/prompter.ts";
+import { currentCapabilities, currentDocument, holdSessionCommands, liveSession,sharedRecoverySession, sharedSession } from "../../src/bootstrap/wiring/session-owner.ts";
 import { openNativeEditor } from "../../src/bootstrap/wiring/native-shared-session.ts";
 import { enterSharedSession, leaveRunningSharedSession } from "../../src/bootstrap/wiring/shared-session.ts";
 import type { SharedSwitchPorts } from "../../src/bootstrap/wiring/shared-session.ts";
@@ -32,7 +34,7 @@ before(async () => { await bootApp(JSON.stringify(SOURCE)); await localFilesOwne
 after(() => { restoreDesktop(); stopApp(); closeApp(); });
 
 function switcher() {
-  const log: string[] = [], errors: unknown[] = [], standalone = currentCapabilities(); let held: string | null = null, unstored = false;
+  const log: string[] = [], errors: unknown[] = [], standalone = currentCapabilities(); let held: string | null = null, unstored = false, failure: Error | null = null;
   const ports: SharedSwitchPorts = { opening: openingStatus, commandRefused: undefined, refusal: () => { log.push("refusal"); return null; },
     settle: () => { log.push("settle"); }, detach: () => { setHome("none"); },
     common: standalone, standalone, migrate: migrateRows, docId: () => { log.push("id"); return "d" + String(serial++).padStart(32, "0"); },
@@ -42,11 +44,12 @@ function switcher() {
     const { backend, native } = openNativeEditor(ports, doc, failed);
     opened.native = native;
     return { ...backend, bind: session => { log.push("enter"); backend.bind(session); },
-      settle: () => { log.push("binding-settle"); return held ?? backend.settle(); },
+      settle: () => { log.push("binding-settle"); if (failure) throw failure; return held ?? backend.settle(); },
       beforeDocumentSwitch: () => unstored ? "shared-copy-unsaved" : null,
       unbind: () => { log.push("leave"); backend.unbind(); } };
   });
-  return { enter, opened, log, errors, hold: (reason: string | null) => { held = reason; }, storing: (pending: boolean) => { unstored = pending; } };
+  return { enter, opened, log, errors, hold: (reason: string | null) => { held = reason; }, storing: (pending: boolean) => { unstored = pending; },
+    failing: (error: Error | null) => { failure = error; } };
 }
 
 function reset() {
@@ -259,6 +262,74 @@ for (const imported of [false, true]) test("a chosen " + (imported ? "document" 
     assert.equal(await openDocument({ kind: "file", file, handle: null }), true);
     assert.deepEqual([sharedSession(), currentDocument()?.title], [false, imported ? "Words" : "Opened target"]);
   } finally { page.storing(false); close(); }
+});
+
+for (const picked of [false, true]) test("a file still being read when the shared script is left keeps the next shared script out until it lands, " + (picked ? "from Open" : "from a drop"), async () => {
+  await share(); const input = heldFile("Target.splitpage"), owner = createLocalFilesOwner(), base = localFilesOwnerPorts(localFileMenuControls);
+  const stop = owner.startLocalFiles({ ...base, files: { ...base.files, openPicker: async () => [{ getFile: async () => input.file, queryPermission: async () => "granted", requestPermission: async () => "granted" }], read: async () => input.file } });
+  const opening = picked ? owner.openLocalFile() : openDocument({ kind: "file", file: input.file, handle: null });
+  try {
+    await atRead(input.ready.promise, opening);
+    assert.deepEqual(leaveRunningSharedSession(), { ok: true });
+    const next = switcher(), left = currentDocument();
+    assert.deepEqual(await next.enter(), { ok: false, reason: "opening-pending" });
+    assert.deepEqual([sharedSession(), currentDocument() === left, next.log], [false, true, []]);
+    input.read.resolve(JSON.stringify(TARGET)); await opening;
+    await enterAfterLanding(next, "Opened target");
+  } finally { input.read.resolve(JSON.stringify(TARGET)); await opening.catch(() => {}); stop(); close(); }
+});
+
+test("New script while a file is read ends the shared session, and the chosen file still replaces the new script", async () => {
+  await share(); const input = heldFile("Target.splitpage"), opening = openDocument({ kind: "file", file: input.file, handle: null });
+  try {
+    await atRead(input.ready.promise, opening);
+    assert.equal(startNewScript(), true);
+    assert.deepEqual([sharedSession(), currentDocument()?.title], [false, "Untitled Script"]);
+    assert.deepEqual(await switcher().enter(), { ok: false, reason: "opening-pending" });
+    input.read.resolve(JSON.stringify(TARGET)); assert.equal(await opening, true);
+    await enterAfterLanding(switcher(), "Opened target");
+  } finally { input.read.resolve(JSON.stringify(TARGET)); await opening.catch(() => {}); close(); }
+});
+
+const BUSY = " was not opened. The shared script is still busy. Try again in a moment.";
+const SAVING = " was not opened. Your last words are still being saved on this device. Try again in a moment.";
+for (const imported of [false, true]) for (const [why, message, block] of [
+  ["its last words are not stored", SAVING, page => { page.storing(true); return () => { page.storing(false); }; }],
+  ["a word is unfinished", BUSY, page => { page.hold("buffer-composition"); return () => { page.hold(null); }; }],
+  ["Leave is in progress", BUSY, () => holdSessionCommands("session-switching", "entries")]
+] as readonly (readonly [string, string, (page: Awaited<ReturnType<typeof share>>) => () => void])[]) {
+  test("a " + (imported ? "document" : "script") + " that cannot take the shared script's place because " + why + " says that it was not opened", async t => {
+    const page = await share(), told = t.mock.method(notices, "show", () => {}), name = imported ? "Words.txt" : "Target.splitpage"; let release = () => {};
+    const file = Object.assign(new File([], name), { text: async () => { release = block(page); return imported ? "Imported words" : JSON.stringify(TARGET); } });
+    try {
+      assert.equal(await openDocument({ kind: "file", file, handle: null }).catch(String), false);
+      assert.deepEqual(told.mock.calls.map(call => call.arguments), [[name + message, "warn"]]);
+      assert.equal(sharedRecoverySession() === page.session, true);
+    } finally { release(); close(); }
+  });
+}
+
+test("a presenting link that cannot take the shared script's place leaves Present closed and gives only the refusal's message", async t => {
+  const page = await share(), told = t.mock.method(notices, "show", () => {}), previous = globalThis.fetch;
+  closePrompter();
+  const hooks = window as unknown as { __prompterTest: { launchFromScript: (token: string) => Promise<boolean> } };
+  globalThis.fetch = async () => { page.storing(true); return new Response(JSON.stringify({ name: "Reading.splitpage", text: JSON.stringify(TARGET) }), { status: 200 }); };
+  try {
+    assert.equal(await hooks.__prompterTest.launchFromScript("1".repeat(64)), false);
+    assert.equal((document.getElementById("prompter") as HTMLElement).hidden, true);
+    assert.deepEqual(told.mock.calls.map(call => call.arguments), [["Reading.splitpage" + SAVING, "warn"]]);
+    assert.equal(sharedRecoverySession() === page.session, true);
+  } finally { globalThis.fetch = previous; page.storing(false); close(); }
+});
+
+test("an input that fails while it settles refuses the opening and keeps the shared script", async t => {
+  const page = await share(), told = t.mock.method(notices, "show", () => {}), failure = new Error("settle failed");
+  try {
+    page.failing(failure);
+    assert.deepEqual(documentEntry.before(), { refused: "leave-failed" });
+    assert.deepEqual(documentEntry.replacing(), { refused: "leave-failed" });
+    assert.deepEqual([page.errors, told.mock.callCount(), sharedRecoverySession() === page.session], [[failure, failure], 2, true]);
+  } finally { page.failing(null); close(); }
 });
 
 test("C8 a held binding refuses all entry boundaries before source access or New side effects", async () => {

@@ -71,7 +71,7 @@ async function openProjectFile(input: LocalFileData | null | undefined | (() => 
     try {
       if (!again && typeof input === "function") {
         file = await input();
-        if (!file || !readingNow() || !asked.permitted() || ports.entry.before()) return false;
+        if (!file || !readingNow() || !asked.permitted() || ports.entry.before(file.name)) return false;
       } else if (turn.waited || again) {
         try {
           file = await ports.files.read(handle);
@@ -113,7 +113,7 @@ async function openProjectFile(input: LocalFileData | null | undefined | (() => 
 
 function adoptProjectState(project: OpenedProjectState, file: LocalFileData | null | undefined, handle: LocalFileReference | null | undefined, opts?: FileOptions | null) {
   if (!active) return false;
-  if (ports.entry.replacing()) return false;
+  if (ports.entry.replacing(file?.name)) return false;
   opts = opts || {};
   if ((opts.resumed || opts.reload) && ports.settleInput() === false) return false;
   ports.panels.close("newtab-page");
