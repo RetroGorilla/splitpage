@@ -180,13 +180,13 @@ export function startSharedPictures(http: PictureHttp, store: Pick<BlobStore, "h
     setItemKind(sha, "uploading");
     refusedUploads.sending();
     const outcome = await http.upload(sha, local, record.mime, requestSignal).catch(() => "retry" as const);
-    if (requestSignal.aborted) return;
+    if (requestSignal.aborted || outcome === "retry") return refusedUploads.uploadEnded();
     if (outcome === "access") {
       handleAccessRefused();
       return;
     }
     if (outcome === "stored") relayConfirmed.add(sha);
-    if (outcome !== "retry") refusedUploads.record(sha, outcome, local.byteLength);
+    refusedUploads.record(sha, outcome, local.byteLength);
   }
 
   function schedule() {

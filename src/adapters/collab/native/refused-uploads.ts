@@ -9,7 +9,7 @@ export function createRefusedUploads(tell: ((sha: string, reason: PictureRefusal
   const unshared = new Map<string, { reason: PictureRefusal; bytes: number }>();
   let tries: number[] = [];
   let changesArrived = false, triedAgain = false, uploading = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined, timerDelay = 0;
   let used: ReadonlySet<string> = new Set();
   const shownRefusals = () => [...unshared].filter(([sha]) => used.has(sha));
   const waiting = () => [...unshared].filter(([sha, { reason }]) => reason === "in-use-full" && settled.has(sha));
@@ -21,6 +21,7 @@ export function createRefusedUploads(tell: ((sha: string, reason: PictureRefusal
     if (ended.aborted || timer !== undefined || !waiting().length) return;
     const delay = tries.shift();
     if (delay === undefined) return;
+    timerDelay = delay;
     timer = setTimeout(() => {
       timer = undefined;
       // why: when the smallest picture does not fit, none of the others does
@@ -34,12 +35,24 @@ export function createRefusedUploads(tell: ((sha: string, reason: PictureRefusal
   function tryAgainOnce() {
     if (!changesArrived || triedAgain || uploading) return;
     triedAgain = true;
-    if (waiting().length && tries[0] !== 0) tries.unshift(0);
+    if (!waiting().length) return;
+    // why: a try already planned for later would let an upload that starts meanwhile take this one
+    if (timer !== undefined) {
+      stop();
+      tries.unshift(timerDelay);
+    }
+    if (tries[0] !== 0) tries.unshift(0);
+  }
+  function uploadEnded() {
+    uploading = false;
+    tryAgainOnce();
+    seekRoom();
   }
   ended.addEventListener("abort", stop, { once: true });
   return {
     has: (sha: string) => settled.has(sha),
     sending() { uploading = true; },
+    uploadEnded,
     changesArrived() {
       changesArrived = true;
       tryAgainOnce();
@@ -53,9 +66,7 @@ export function createRefusedUploads(tell: ((sha: string, reason: PictureRefusal
         settled.add(sha);
         unshared.set(sha, { reason: outcome, bytes });
       }
-      uploading = false;
-      tryAgainOnce();
-      seekRoom();
+      uploadEnded();
     },
     track(current: ReadonlySet<string>, shown: Iterable<string> = current) {
       const before = used;
