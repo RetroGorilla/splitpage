@@ -15,8 +15,7 @@ import type { createRelayOwner as RelayOwner, createShareCreations as ShareCreat
 import type { createNativeReplicaFiles as ReplicaFiles } from "../../../../desktop/native-replica-files.ts";
 import { createShareAttempt } from "../../../../src/application/collaboration/share.ts";
 import type { ShareAttemptPorts } from "../../../../src/application/collaboration/share.ts";
-import { readNativeOnce } from "../../../../src/adapters/collab/native/reader.ts";
-import { declareNativeRoots } from "../../../../src/adapters/collab/native/roots.ts";
+import { declareHistoryRoots, readHistoryCut } from "../../../../src/adapters/collab/native/history-reader.ts";
 import { sharedHistoryHttp } from "../../../../src/adapters/collab/native/version-http.ts";
 import { buildSplitpageFile } from "../../../../src/adapters/formats/project-file.ts";
 import { parseSplitpageFile } from "../../../../src/adapters/formats/splitpage-file.ts";
@@ -156,7 +155,8 @@ test("hosted creations serialize the last slot and recover lost responses at cap
   const snapshot = createDocFromSnapshot(copy.session.ydoc, decodeSnapshotV2(marker));
   try {
     await bootApp();
-    const state = readNativeOnce(declareNativeRoots(snapshot), reader => reader.document());
+    declareHistoryRoots(snapshot);
+    const state = readHistoryCut(snapshot, reader => reader.document());
     const exported = parseSplitpageFile(buildSplitpageFile(exportDocumentOf(state)));
     assert.equal(enterSharedDocument(exported).rows[0]?.audioText, editedText);
   } finally {
@@ -466,7 +466,7 @@ for (const touched of [false, true]) test("lost reply then edit shares revised b
   const first = f.creates[0];
   assert.ok(first);
   if (touched) {
-    const visitor = f.relay.copy(f.port, undefined, first.scriptId, first.guest);
+    const visitor = f.relay.copy(f.port, { kind: "state", state: f.source.encodeState() }, first.scriptId, first.guest);
     await f.relay.until(() => visitor.relay.status().firstSyncDone ? true : undefined);
     visitor.close();
   }

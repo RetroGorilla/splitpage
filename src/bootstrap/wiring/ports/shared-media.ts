@@ -8,6 +8,8 @@ export function setSharedMediaIdentity(identity: string | null): void {
   mediaIdentity = identity;
 }
 
+export const sharedMediaIdentity = (): string | null => mediaIdentity;
+
 export const sharedMediaCaption = {
   active: sharedSession,
   desktop: () => typeof desktopPort()?.sharedMedia === "function"

@@ -5,8 +5,6 @@ import type { NativeInvitationStage, NativeLocalStoreOpen, NativeLocalStoreRecei
 import { applyNativePeerUpdate } from "../../adapters/collab/native/peer-update.ts";
 import { openNativeSession } from "../../adapters/collab/native/session.ts";
 import { openFormat4Relay } from "../../adapters/collab/format4/relay.ts";
-import { openNativeRelay } from "../../adapters/collab/native/relay.ts";
-import { fileDelivery } from "./ports/files.ts";
 import { sharedPresence } from "./ports/presence.ts";
 import type { NativeRelayEvent } from "../../adapters/collab/native/relay.ts";
 import { InvitationSnapshotError, readInvitationSeed } from "../../adapters/collab/native/invitation-snapshot.ts";
@@ -19,9 +17,9 @@ import { relayAccountsPort } from "./ports/relay-accounts.ts";
 import type { SharingChange, SharingPeople } from "../../../shared/collaboration-sharing.ts";
 import { checkLinkPasswordRecovery, exchangeLinkPassword } from "../../adapters/collab/native/password-exchange.ts";
 import { requestJoinApproval } from "../../adapters/collab/native/join-approval.ts";
-import { ensureBytes, inlineStateImages, missingInlineImages, showSharedPicturePending } from "../../adapters/storage/02c-blobs.ts";
-import { desktopPort, runningOnDesktop } from "../../adapters/desktop/desktop-port.ts";
-import { ACCESS_CHANGED_REOPEN, canReenterLinkPassword, isPermanentCollaborationRefusal, localWriteErrorMessage, VIEWER_READ_ONLY } from "../../application/collaboration/state.ts";
+import { showSharedPicturePending } from "../../adapters/storage/02c-blobs.ts";
+import { desktopPort } from "../../adapters/desktop/desktop-port.ts";
+import { ACCESS_CHANGED_REOPEN, canReenterLinkPassword, isPermanentCollaborationRefusal, localWriteErrorMessage, OLDER_FORMAT_COPY, VIEWER_READ_ONLY } from "../../application/collaboration/state.ts";
 import type { CollaborationLocalWriteError } from "../../application/collaboration/state.ts";
 import { sanitizeHtml } from "../richtext.ts";
 import { guardUnload, waitDuringLifetime } from "../startup/page-lifetime.ts";
@@ -33,6 +31,7 @@ import { bindNativeEditor } from "./native-shared-session.ts";
 import { bindSharedPictures } from "./shared-picture-session.ts";
 import { STORAGE_UNAVAILABLE } from "../../../shared/collaboration-durability.ts";
 import { holdMergeBase, holdSessionCommands, sessionEntryRefusal, sharedSession } from "./session-owner.ts";
+import { eraseOnceKept } from "./left-script.ts";
 import { enterSharedSession, leaveRunningSharedSession, SHARED_ALREADY, SHARED_ENTER_FAILED, SHARED_NOT_RUNNING } from "./shared-session.ts";
 import type { SharedEditorBackend, SharedSwitchOutcome, SharedSwitchPorts } from "./shared-session.ts";
 import type { NativeMembershipRecord } from "../../../shared/native-replica.d.ts";
@@ -42,7 +41,7 @@ import type { BeatLinkSession, SharingOperation } from "../../features/collabora
 import { activateSharedHistory, createSharedHistory, noteSharedVersionStored } from "./shared-history.ts";
 import { relayHttpOrigin } from "./relay-address.ts";
 import { desktopHandoffHref, sharedBeatHref } from "../../../shared/shared-script.ts";
-import { setSharedMediaIdentity } from "./ports/shared-media.ts";
+import { setSharedMediaIdentity, sharedMediaIdentity } from "./ports/shared-media.ts";
 import { currentRowsRender } from "./render.ts";
 import { repaintWriterAfterPublish } from "./writer.ts";
 
@@ -67,6 +66,7 @@ let leaveWithFile: (() => Promise<SharedSwitchOutcome>) | undefined;
 
 interface RetainedSharingControls {
   readonly role: NativeMembershipRecord["role"];
+  readonly ownerLeaving: boolean;
   readonly accountEditor: boolean;
   readonly localOnlyEdits: boolean;
   readonly link: string | null;
@@ -237,10 +237,11 @@ export function createRetainedPictureBinding(options: {
           waitingForAdmission();
         }
         collaborationState().setRelay(event.status);
+        if (event.status.connected && event.status.firstSyncDone && event.status.pendingChangeCount === 0) pictures?.changesArrived();
         options.onRelayConnected?.(event.status.connected && event.status.firstSyncDone);
       } else if (event.kind === "temporary-refusal") {
         if (event.reason !== STORAGE_UNAVAILABLE) options.onRelayConnected?.(false);
-      } else if (event.kind === "merge-too-large" || event.kind === "join-recovery") {
+      } else if (event.kind === "merge-too-large") {
         permanentlyStopped = true;
         collaborationState().setMergeTooLarge(event.message);
         detach();
@@ -262,13 +263,9 @@ export function createRetainedPictureBinding(options: {
         } else waitingForAdmission();
       } else if (event.kind === "synced" || event.kind === "restored") {
         return;
-      } else if (event.kind === "first-load-too-large") {
-        permanentlyStopped = true;
-        collaborationState().setConnectionProblem(event.message);
-        detach();
-        options.onRelayConnected?.(false);
       } else {
         permanentlyStopped = true;
+        if (event.kind === "first-load-too-large") collaborationState().setConnectionProblem(event.message);
         detach();
         options.onRelayConnected?.(false);
       }
@@ -277,6 +274,9 @@ export function createRetainedPictureBinding(options: {
 }
 
 export const RETAINED_SHARED_COPY_UNAVAILABLE = "retained-shared-copy-unavailable";
+export const OLDER_FORMAT_REFUSED = "older-format";
+export const inOlderFormat = (session: Pick<RetainedReplica["session"], "ydoc">) => session.ydoc.getMap("meta").get("format") !== 4;
+const rolesOf = (older: boolean, stored: NativeMembershipRecord["role"] = "guest") => ({ role: older ? "viewer" : stored, ownerLeaving: stored === "owner" } as const);
 
 export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry: RetainedSharedScript, cancellation?: AbortSignal): Promise<SharedSwitchOutcome> {
   if (sharedSession()) return { ok: false, reason: SHARED_ALREADY };
@@ -371,7 +371,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
           if ((await replica.flush()).kind !== "stored" || replica.hasUnstoredChanges()) return SHARED_ENTER_FAILED;
         }
       } else if (entry.created) {
-        if (replica.restored || !replica.seed(entry.created.state) || !replica.session.isStoredScript()) {
+        if (replica.restored || !replica.seed(entry.created.state) || !replica.session.isStoredScript() || inOlderFormat(replica.session)) {
           return SHARED_ENTER_FAILED;
         }
         if ((await replica.flush()).kind !== "stored" || replica.hasUnstoredChanges()) return SHARED_ENTER_FAILED;
@@ -400,13 +400,10 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
           let converting = false;
           const preview = openNativeSession({ kind: "stored-script", state }, { actor: ports.editor(), sanitize: sanitizeHtml });
           try {
-            const remote = preview.ydoc.getMap("meta"), local = replica.session.ydoc.getMap("meta");
-            const generation = remote.get("format") === 4 ? "generation" : "joinGeneration";
-            const compatible = remote.get("format") === local.get("format") && remote.get(generation) === local.get(generation);
-            converting = replica.restored && remote.get("format") === 4 && local.get("format") !== 4;
-            if (replica.restored && !compatible && !converting && (remote.get("format") === 4 || local.get("format") === 4)) {
-              return SHARED_ENTER_FAILED;
-            }
+            if (inOlderFormat(preview)) return OLDER_FORMAT_REFUSED;
+            converting = replica.restored && inOlderFormat(replica.session);
+            const compatible = preview.ydoc.getMap("meta").get("generation") === replica.session.ydoc.getMap("meta").get("generation");
+            if (replica.restored && !compatible && !converting) return SHARED_ENTER_FAILED;
             if (replica.restored && compatible && !applyNativePeerUpdate(preview, replica.session.encodeState())) {
               return SHARED_ENTER_FAILED;
             }
@@ -483,11 +480,11 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
       let membership = prepared.membership;
       if (!replica || !membership) throw new Error("The retained copy was not prepared.");
       const { token } = membership;
-      const readOnly = () => membership?.role === "viewer";
       if (staged && entry.invitation && !replica.restored && !pictureOrigin &&
           (!state || !replica.seed(state) || !replica.session.isStoredScript())) {
         throw new Error("The invitation did not contain a shared script.");
       }
+      const older = inOlderFormat(replica.session), readOnly = () => older || membership?.role === "viewer";
       let docWriteError: CollaborationLocalWriteError | null = null;
       let pictureWriteError: CollaborationLocalWriteError | null = null;
       let fileCopy: ReturnType<typeof openSharedFileCopy> | undefined;
@@ -496,7 +493,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
         setSharedTextWriteError(docWriteError);
         collaborationState().setLocalWriteError(docWriteError ?? pictureWriteError);
       };
-      let liveRelay: ReturnType<typeof openNativeRelay> | undefined;
+      let liveRelay: ReturnType<typeof openFormat4Relay> | undefined;
       const pictureBinding = pictureOrigin
         ? createRetainedPictureBinding({
           pictureOrigin,
@@ -601,23 +598,11 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
         } finally { accountRecovery = false; }
       }
       const connect = () => {
-        if (entry.relayUrl && pictureBinding) {
+        if (entry.relayUrl && pictureBinding && !older) {
           let presence: ReturnType<ReturnType<typeof sharedPresence>["bind"]> | undefined;
-          const openRelay = replica.session.ydoc.getMap("meta").get("format") === 4 ? openFormat4Relay : openNativeRelay;
-          const relay = openRelay(replica.session, {
+          const relay = openFormat4Relay(replica.session, {
             url: entry.relayUrl, name: entry.script, token, readOnly: readOnly(), reopen: replica.reopen,
             sessionOptions: { actor: () => ports.editor(), sanitize: sanitizeHtml, noticeJournal: true },
-            async saveJoinRecovery(file) {
-              if (!sessionCurrent()) return false;
-              const copy: unknown = JSON.parse(file);
-              await ensureBytes(missingInlineImages(copy));
-              if (!sessionCurrent()) return false;
-              const missing = inlineStateImages(copy);
-              const savedMsg = runningOnDesktop() ? "Saved a separate recovery copy." : "Check your downloads for the recovery copy.";
-              return fileDelivery.deliver("Recovered script.splitpage", JSON.stringify(copy, null, 2), {
-                savedMsg: savedMsg + (missing.length ? " Keep this device copy for missing pictures." : "")
-              });
-            },
             pictureEvidence: { reconnect: pictureBinding.reconnect, confirmed: pictureBinding.confirmedOnRelay },
             onVersionStored: () => { if (sessionCurrent()) noteSharedVersionStored(); },
             ...(typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI && {
@@ -746,10 +731,10 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
           async signal => {
             if (!liveRelay) throw new Error("Shared version history needs a connection.");
             return liveRelay.readHistoryBase(signal);
-          }, replica.session.ydoc.getMap("meta").get("format") === 4)
+          }, !older)
         : null;
       let stopHistory: (() => void) | undefined;
-      const desktopHandoff = !desktop && pictureOrigin === window.location.origin ? desktopHandoffHref(entry) : null;
+      const desktopHandoff = !desktop && !older && pictureOrigin === window.location.origin ? desktopHandoffHref(entry) : null;
       const joinLink = (origin: string, token: string) => {
         const link = new URL("/", origin);
         link.searchParams.set("join", entry.script);
@@ -761,7 +746,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
       });
       const controls = () => {
         return {
-          role: membership?.role ?? "guest",
+          ...rolesOf(older, membership?.role),
           accountEditor: membership?.accountEditor === true,
           localOnlyEdits: readOnly() && (liveRelay?.session() ?? replica.session).pendingEdits?.hasPending() === true,
           link: pictureOrigin && membership?.role === "owner" && membership.guestLinkToken
@@ -927,7 +912,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
             }
             if (stopSharing && sessionCurrent()) {
               const left = await finishRetainedLeave(replica, written || null, true).catch(() => null).finally(() => ingress?.());
-              if (!left?.ok) notices.show("Sharing ended. This computer could not finish cleaning up the local shared copy.", "warn", true);
+              if (!left || (!left.ok && left.reason !== "shared-copy-erase-failed")) notices.show("Sharing ended. This computer could not finish cleaning up the local shared copy.", "warn", true);
             }
           }
         } satisfies RetainedSharingControls;
@@ -988,6 +973,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
           pictureBinding?.activate();
           backend.start();
           if (entry.created) freshRevision = editorSession?.readAt((_document, revision) => revision);
+          if (older) collaborationState().setConnectionProblem(OLDER_FORMAT_COPY);
           if (entry.relayUrl) setSharingControls(controls);
           if (history) stopHistory = activateSharedHistory(history, readOnly);
           stopUnload = guardUnload(window, pending);
@@ -1094,13 +1080,12 @@ export async function leaveRetainedSharedScript(): Promise<SharedSwitchOutcome> 
 }
 
 async function finishRetainedLeave(copy: RetainedReplica, written?: FileCopyWritten | null, stopped = false): Promise<SharedSwitchOutcome> {
-  const outcome = leaveRunningSharedSession(true, written?.file.docId);
+  const only = stopped || inOlderFormat(copy.session), key = sharedMediaIdentity(), outcome = leaveRunningSharedSession(true, written?.file.docId);
   if (!outcome.ok) return outcome;
-  // why: once sharing has stopped, this copy is the only one the writer has
-  if (stopped && !written) holdMergeBase(null);
+  // why: once sharing has stopped, or for an older format, this copy is the only one the writer has
+  if (only && !written) holdMergeBase(null);
   if (typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI && written) keepLandedFile(written);
-  // why: only the closing writer may erase this copy, before its lease is released
-  return await copy.discardOnClose?.() ? { ok: true } : { ok: false, reason: "shared-copy-erase-failed" };
+  return eraseOnceKept(mayStart => copy.discardOnClose?.(mayStart), key, stopped);
 }
 
 export function retainedSharedScriptActive(): boolean {

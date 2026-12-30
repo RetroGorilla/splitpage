@@ -17,13 +17,14 @@ export function visible(s: Format4Session, key: string, includeArchived = false)
   return !get(s, key, "removed") || v.length > 0 || size(s.spans.get(id)) > 0 || s.gallery(id).length > 0;
 }
 export function runs(s: Format4Session, id: string, field: Format4Field = "narration",
-  claims?: ReturnType<typeof nativeBrollClaims>, multiBroll?: (id: string) => void): NativeDeltaItem[] {
+  claims?: ReturnType<typeof nativeBrollClaims>, labelled?: (id: string, labels: number) => void): NativeDeltaItem[] {
   if (field === "narration") return delta(s.spans.get(id));
   const items = (s.roots.visuals.get(id)?.toDelta() ?? []) as NativeDeltaItem[];
   const layout = readNativeBrollLayout(items);
-  if (layout.embeds.length < 2) return items;
-  multiBroll?.(id);
+  if (!layout.embeds.length) return items;
+  labelled?.(id, layout.embeds.length);
   const projected = projectNativeBrollCell(items, claims ?? nativeBrollClaims(s.roots.shots), layout);
+  if (projected === items) return items;
   return projected.flatMap((item, index) => {
     const before = projected[index - 1];
     if (!before?.folded || typeof before.insert === "string" || !before.insert.gap ||
@@ -45,11 +46,11 @@ export function readSingleBeat(s: Format4Session, id: string) {
   return readBeat(s, id, false);
 }
 export function readBeat(s: Format4Session, id: string, includeArchived: boolean,
-  claims?: ReturnType<typeof nativeBrollClaims>, multiBroll?: (id: string) => void,
+  claims?: ReturnType<typeof nativeBrollClaims>, labelled?: (id: string, labels: number) => void,
   removed = removedNativeCommentAnchors(s.roots.comments)) {
   if (!visible(s, beatKey(id), includeArchived)) return null;
   const audio = runs(s, id),
-    visual = runs(s, id, "visual", claims, multiBroll);
+    visual = runs(s, id, "visual", claims, labelled);
   return {
     kind: "beat" as const,
     id,

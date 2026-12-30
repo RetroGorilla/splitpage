@@ -12,8 +12,10 @@ import { openNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { sharedUndoRoute } from "../bootstrap/wiring/undo.ts";
 import { closeWorkspace, openWorkspace, openWorkspaceInspector } from "../bootstrap/wiring/ports/workspace.ts";
-import { registryKey } from "../core/document/tags.ts";
-import { openProductionPanel } from "../features/tags/panels.ts";
+import { registryKey, tagRepeatName } from "../core/document/tags.ts";
+import { openFormat4LiveSession } from "../adapters/collab/format4/live-session.ts";
+import { applyNativePeerUpdate } from "../adapters/collab/native/peer-update.ts";
+import { addTagItem, bulkDeleteSelected, openProductionPanel, removeTagLabel, toggleCardSelection } from "../features/tags/panels.ts";
 import { BEATS_MIME, buildBeatPayload } from "../features/clipboard/beat-clip.ts";
 import { setCellSelection } from "../features/common/cell-selection.ts";
 
@@ -29,12 +31,18 @@ const source = (cat = "vfx") => ({
 
 async function share(t) {
   const { ports, errors } = sharedAppPorts();
-  assert.deepEqual(await enterSharedSession(ports, (doc, failed) => openNativeEditor(ports, doc, failed).backend), { ok: true });
+  let native;
+  assert.deepEqual(await enterSharedSession(ports, (doc, failed) => {
+    const opened = openNativeEditor(ports, doc, failed);
+    native = opened.native;
+    return opened.backend;
+  }), { ok: true });
   t.after(() => {
     closeWorkspace();
     if (sharedSession()) assert.deepEqual(leaveRunningSharedSession(), { ok: true });
     assert.deepEqual(errors, []);
   });
+  return native;
 }
 
 const rows = () => [...document.querySelectorAll("#workspace tr.srow")];
@@ -290,6 +298,42 @@ for (const [mode, cat] of [["solo", "vfx"], ["shared", "vfx"], ["solo", "sound"]
     await shows("notes", ["Keep it fast", "Keep it fast", "Keep it fast", "Keep it fast", ""]);
   });
 
+  test(`${mode} ${cat}: a repeat nobody has started has its own item from the start, and removing it leaves no row behind`, { timeout: 20000 }, async t => {
+    await start(t);
+    closeWorkspace();
+    const names = () => currentDocument().productionTags.map(tag => tag.name), before = names();
+    const data = transfer(selectWords("r1", 2, 12), "copy", new Map());
+    transfer(selectWords("r2", 17), "paste", data);
+    const made = names().filter(name => !before.includes(name));
+    assert.equal(made.length, 1);
+    assert.equal(currentDocument().rows[1].visualText.split('data-tag-name="' + made[0] + '"').length, 2);
+    openWorkspace("post", cat);
+    await shows("beats", ["A.1", "A.2", "A.2", "A.3", "Not in script"]);
+    await shows("notes", ["Keep it fast", "Keep it fast", "Keep it fast", "Keep it fast", ""]);
+    click(2, '[data-col="element"]');
+    need('#workspace [data-act="remove"]').click();
+    need('#workspace [data-act="remove"]').click();
+    await shows("element", ["rapid zoom", "rapid zoom", "rapid zoom", "LUT grade"]);
+    await shows("beats", ["A.1", "A.2", "A.3", "Not in script"]);
+    closeWorkspace();
+    openProductionPanel();
+    need('#production-panel [data-group="cat"]').click();
+    assert.deepEqual([...document.querySelectorAll("#production-list .tag-entity-name")].map(name => name.textContent), ["rapid zoom", "LUT grade"]);
+    undo();
+    openWorkspace("post", cat);
+    await shows("beats", ["A.1", "A.2", "A.2", "A.3", "Not in script"]);
+  });
+
+  test(`${mode} ${cat}: an item added by hand stays in the list beside repeats of the same name`, { timeout: 20000 }, async t => {
+    await start(t);
+    closeWorkspace();
+    const data = transfer(selectWords("r1", 2, 12), "copy", new Map());
+    transfer(selectWords("r2", 17), "paste", data);
+    assert.equal(addTagItem(cat, "rapi", "").changed, true);
+    openWorkspace("post", cat);
+    await shows("beats", ["A.1", "A.2", "A.2", "A.3", "Not in script", "Not in script"]);
+  });
+
   test(`${mode} ${cat}: editing the tagged words in the script changes that row and keeps its status`, { timeout: 20000 }, async t => {
     await start(t);
     click(0, "[data-status-key]");
@@ -383,6 +427,38 @@ test("a beat pasted from another script brings its effect's own details beside o
   assert.deepEqual([item.status, item.notes, item.path, doc.people.find(person => person.id === item.owner)?.name], ["needed", "theirs", "theirs.mov", "Ann"]);
   assert.deepEqual(doc.productionTags.filter(tag => tag.name === "rapi").map(tag => [tag.notes, tag.status]), [["ours", "have"]]);
 });
+
+for (const [order, mine, theirs] of [["higher", 3101, 3102], ["lower", 3102, 3101]]) {
+  test(`a co-writer's changes to an effect survive a bulk delete of an equal one, the co-writer's id is ${order}`, async t => {
+    const doc = source(), second = tagRepeatName("vfx", "rapi", "second");
+    doc.rows[1].visualText = "a " + label(second, "rapid zoom") + " here";
+    doc.rows[2].visualText = "none";
+    doc.productionTags.push({ id: "t_second", cat: "vfx", name: second, notes: "Keep it fast" });
+    openSolo(t, doc);
+    t.after(closeWorkspace);
+    const app = await share(t);
+    const peer = openFormat4LiveSession({ kind: "state", state: app.encodeState() }, { actor: "Ben", sanitize: String });
+    t.after(peer.close);
+    app.ydoc.clientID = mine;
+    peer.ydoc.clientID = theirs;
+    openProductionPanel();
+    removeTagLabel(registryKey("vfx", second));
+    await Promise.resolve();
+    const fields = { status: "have", path: "ben.mov", notes: "Ben's note" };
+    const place = { cat: "vfx", name: second, rowId: "r2", field: "visualText", ordinal: 0 };
+    assert.equal(peer.commands.changeRegistry({ kind: "updatePlaces", places: [place], tags: [], fields }).kind, "written");
+    toggleCardSelection(registryKey("vfx", "rapi"));
+    bulkDeleteSelected();
+    await Promise.resolve();
+    assert.equal(currentDocument().productionTags.some(tag => tag.name === "rapi"), false);
+    const [ours, bens] = [app.encodeState(), peer.encodeState()];
+    assert.equal(applyNativePeerUpdate(app, bens), true);
+    assert.equal(applyNativePeerUpdate(peer, ours), true);
+    assert.deepEqual(app.document(), peer.document(), "copies agree");
+    const { status, path, notes } = app.document().productionTags.find(tag => tag.name === second) ?? {};
+    assert.deepEqual({ status, path, notes }, fields);
+  });
+}
 
 test("a change made from a row that another person has since moved is refused, not given to the effect now there", t => {
   const doc = source();

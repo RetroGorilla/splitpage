@@ -373,7 +373,7 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
         if (!ports) return { ok: false, code: "CANCELLED" };
         if (r && r.ok === false) return r;
         const answer = keptAnswer(keepClean);
-        return answer.ok && r ? r : answer;
+        return answer.ok ? r ?? answer : { ...answer, ...(r?.ok && { written: true }) };
       } finally { outstanding.flush--; }
     }, function (err) {
       try {

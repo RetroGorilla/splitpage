@@ -23,6 +23,14 @@ removes the header below it while another, who has not received that, adds a
 beat to it. The beat stays where it stood and joins the scene above, until the
 removal is undone.
 
+One limit is accepted: when a scene's last shown beat is moved out while archived
+beats of it remain, the scene's name is not kept, and a restored beat joins the
+scene above.
+
+"Put this beat back" in Format 4 uses the place beside an old neighbour only
+while that neighbour is still in the beat's scene. When the scene's header is
+gone, the beat joins the scene above, or the first scene when none is above.
+
 Three overlaps with removing the header below a deleted scene are accepted.
 Take Intro, Kitchen, Garden and Shed, with Kitchen's deletion on both copies:
 

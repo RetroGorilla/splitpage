@@ -15,8 +15,9 @@ accounts, invitations, pictures and screen design out of scope; later sections r
   [known differences](#known-differences-from-standalone-editing). For saving and **Saved to server**, read
   [saving.md](../architecture/saving.md#shared-scripts). To run a relay, read [relay-setup.md](relay-setup.md).
 - **Formats 1 to 3:** sections [1](#1-stored-shape) to [12](#12-what-changed-in-round-8) describe the segment, rank
-  and join design. New shares use Format 4. Scripts shared before it keep their older format until an operator
-  upgrades them, so that code still runs, in `src/adapters/collab/native/`. Format 4 is in
+  and join design. All sharing uses Format 4. A device copy left in an older format opens read-only and never
+  connects, and an invitation to such a script is refused. The code that reads these formats is in
+  `src/adapters/collab/native/`, together with their editing code, which only tests reach. Format 4 is in
   `src/adapters/collab/format4/`. Where these sections and the Format 4 section disagree, Format 4 wins for a
   Format 4 script.
 - **Records of their date:** [build status](#build-status), the [server-stop results](#server-stop-results-and-backup-runbook),
@@ -52,6 +53,13 @@ Decision 7 has two narrow exceptions. A join copies and deletes lower narration 
 are stored apart, and copies and deletes the lower Visual when it has content. Relative positions
 follow retained items through splits, moves and adjacent joins. A removed cell cannot supply a
 caret for a new copy.
+
+Every join stores one small field entry on the lower beat per cell (`comment-copy-narration`, and `comment-copy-visual`
+when the Visual had content): the upper beat's ID and which letters were copied where. A comment being written
+while the join arrives follows its words through it. A comment that has no mark left and whose stored beat is not
+shown is read as belonging to the beat that beat was joined into, through further joins, and its card says "No
+longer marked in script" while the quoted words are still there. "Deleted beat" is left for a beat that was deleted,
+or was joined into one deleted later.
 
 Local typing groups until an explicit word boundary or a structural command. For a copy join,
 Undo checks the copied destination and Redo checks the restored source. Relative bounds, length,
@@ -1139,6 +1147,10 @@ rolling back the directory could discard work. Preserve both states for reconcil
 
 #### Returning writers and old versions
 
+The app no longer connects a format 1, 2 or 3 copy or restores a version into one, and the code that did is
+removed. The upgrade of a returning writer and the restore across conversion below are history. The relay still
+names the upgrade to an older app.
+
 The converter saves the original snapshot in `meta.galleryBaseline` alongside the upgraded head.
 Conversion removes the old gallery keys, so comparing a returning copy only with the new head can
 mistake a local deletion for one that has already synced. The client reconstructs the original snapshot
@@ -1490,6 +1502,24 @@ If a peer renames the orphaned entry before Redo, the restored mark shows its or
 **5b. A mark lost with a deleted letter.** A marks `pqr` and types a plain `X` inside it. B deletes `X`, and at the same time C removes the mark from `p`. Every copy then reads `opqr`, with the mark gone from `q` and `r` too. The test runs this with three copies, for a tag and for bold ([format-generated.test.ts](../../tests/adapters/collab/native/format-generated.test.ts), "found by the generated histories"). On raw Yjs with no observer, every copy reads `opqr` when it opened the text before the first updates arrived, and `op[qr|b]` when it opened the text after them (same test). Accepted with no repair writes (Owner). Generated counts: [appendix M](#m-accepted-losses-counted).
 
 **5b2. Formatting lost when a replace is undone.** A replaces a word while B bolds letters in it at the same time. When A undoes the replace, both copies end with those letters plain: on receiving the undo, B's own formatting clean-up deletes B's bold marker, and that deletion reaches A. Plain `Y.Text` with `Y.UndoManager` does the same on yjs 13.6.33 ([#2174](https://github.com/RetroGorilla/splitpage/issues/2174)). Accepted with no repair writes (Owner, 2026-12-21).
+
+**5b3. A mark lost when its word is undone and redone.** Ann types a word, Ben puts a comment or tag on just that word, and Ann undoes and redoes it. The word comes back without the mark, on every copy. Receiving the undo, Ben's formatting clean-up deletes the start of his own mark, and Redo inserts the word as new text. A mark that also covers a neighbouring word survives. Plain `Y.Text` with `Y.UndoManager` does the same on yjs 13.6.33 ([late-marks.test.ts](../../tests/adapters/collab/format4/late-marks.test.ts)). Accepted with no repair writes ([#2908](https://github.com/RetroGorilla/splitpage/issues/2908)).
+
+**5b4. A mark lost when its beat is joined at the same moment.** Ben marks a word in the lower beat, and Ann joins that beat to the one above before the mark reaches her. No words are lost and all copies agree. The same tests pin which marks survive, for a comment and a tag:
+
+| Where the word is | The mark |
+| --- | --- |
+| Narration stored right after the upper beat's | Kept, also when the join is undone |
+| Narration of a beat that was moved or added on its own, or at the edge of a 60-beat block | Lost |
+| Visual | Always lost |
+
+In the last two rows the join copies the words and deletes the originals, so the mark lands on deleted letters. Undoing the join does not bring it back. The comment's card keeps its quoted words, the tag keeps its Production entry, and tagging the word again reuses that entry.
+
+Accepted, because no small repair was found (#2908). The first way was judged from the code, the other two were tried on 2026-12-30 with two and three local copies:
+
+- **Joining without a copy.** Each Visual is its own `Y.Text`, and Yjs cannot move letters between two of them. One beat would have to be read from several texts in a stored order, which older versions cannot read.
+- **Writing the mark onto the copied words when it arrives.** A trial put it back for 36 bytes. Ben's Undo then no longer removed his mark, because he did not write the copy. Ann's Undo of her join was skipped, because the copied words had changed. When two people both wrote the repair, a mark one of them had already taken off came back. By its design it would also not be written when every copy that had the join first is closed.
+- **Reading the mark from the deleted letters, with no write.** The stored traces do not say enough. After a third copy received both changes, the clean-up had deleted one of the mark's two ends, which looks the same as a mark someone took off.
 
 **5c. Shot props.** The earlier candidate exposed 41 props in two of 144 histories and core reload kept 40. The keyed
 reader now caps the projection before reload. All 144 command histories keep the projected document through reload.
@@ -1945,6 +1975,20 @@ second close of the same text claims the same line. The two labels and records f
 in ID order still has a field's default, the card shows the first non-default value, as for tags, and the default is
 listed under **Unmerged edit**. Lines closed in Format 4 before this mark was written do not have it.
 
+**Deleting a line two people closed** ([#2917](https://github.com/RetroGorilla/splitpage/issues/2917)). Deleting a
+line's label together with its words sets `brollLineRemoved` on the shot record of the deleted label, in the same undo
+step. The reader then hides every other label with the same `brollSource` in that cell, whichever arrived first, and
+reads the shot's name and description from the marked record. It hides none while the line's marker is still on words in
+that cell: a co-writer's Undo, or a split of the Visual, can leave a copy of the line that the deletion did not reach.
+For a line with no space after its marker, the name's whole first character carries it. A line that an older version
+linked without that space has no marker on its words, so when both people delete it, undo, and one presses Redo, its words
+can stay without a label. A rule that never hides such a label would show the empty second label again whenever a line is
+deleted letter by letter, because the marker then goes before the label does. A named label is not hidden by the deletion
+of an unnamed one. Words a co-writer typed on the line meanwhile stay as plain text. Undo sets the mark back to `false`, also on a
+record a co-writer marked, so the line returns with one label. Versions without this rule ignore the mark and show the
+second label. Deleting only the label and keeping its words sets no mark: the other label carries on.
+[Tests](../../tests/adapters/collab/native/removed-line-two-labels.test.ts).
+
 When only the second label is left, the document read from the shared script lists the joined shot under that label's
 ID, so the panel, a saved file, version history and a new share all find it. Nothing is written to do this. A label
 whose own record was removed does not take the joined shot. When two lines carry IDs of one shot, a note, status, prop
@@ -2033,7 +2077,7 @@ E5's checks are the template.
 | `names` | One name cell (`Y.Text`) per heading, written at conversion |
 | `comments`, `replies`, `people`, `tags` | The file's fields; bodies are whole strings. Tags keep field counters and per-field alternatives |
 | `tagKeys` | Original registry key of each created tag. The map gains one entry per tag creation and has no cleanup. |
-| `shots` | The shot's file fields and a nested `props` map. Each key is the tag ID, or `n:` followed by the JSON-encoded normalized name. Its record holds the encoded name, rank and optional `removed` mark |
+| `shots` | The shot's file fields and a nested `props` map. Each key is the tag ID, or `n:` followed by the JSON-encoded normalized name. Its record holds the encoded name, rank and optional `removed` mark. A shot made by closing a line also holds `brollSource`, and `brollLineRemoved` once its line was deleted (appendix B) |
 | `packaging` | One record per thumbnail (`thumb:<id>`: `imageRef`, `name`, `note`, `favourite`, and `layer:` or `cleared:` followed by the JSON-encoded person key for each layer and cleared value), title (`title:<id>`: `text`) and pair (`pair:<id>`: `thumb`, `title`, and `ready` when it is marked ready for approval). Each has a `rank` and an optional `removed` mark; values are JSON strings. The reader orders each kind by rank, then key, and passes the result through the core normaliser. Packaging lives only in this root: conversion never puts it in `meta.extra`, and the reader ignores a `packaging` key there. Only scripts shared between #2138 and the root could carry one; none was released and no UI could create packaging, so none is migrated. Added without a format version change; Undo covers it and restore treats it as a registry |
 | `edited` | Per beat, `{by, at}` of the last typing |
 

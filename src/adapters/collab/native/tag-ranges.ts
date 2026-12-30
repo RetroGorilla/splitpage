@@ -8,7 +8,8 @@ import type { Marks, Run } from "../../../core/text/runs.ts";
 import { nativeCellView, nativeLeftAt, nativeRangeUnits, nativeShownSpan, nativeTagKey, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
 import type { NativeCellView, NativeDeltaItem, NativeLeft, NativePreparedRun } from "./inline.ts";
 import { refuseRecord } from "./record-values.ts";
-import { nativePlaceTagName, planNativeProductionTag, writeNativeTagRecord } from "./registry-commands.ts";
+import { nativeMentionNames, planNativeProductionTags } from "./mention-items.ts";
+import { writeNativeTagRecord } from "./registry-commands.ts";
 import { withNativeCommand } from "./script.ts";
 import type { NativeEditingScript } from "./script.ts";
 import {
@@ -270,24 +271,26 @@ export function tagNativeRanges(script: NativeEditingScript, receipt: NativeTagR
     }
     const ranges = rewrittenRanges(planRanges(script, request, namedTagId(cat, clean)), cat, clean);
     if (!ranges.length) return { kind: "unchanged" } as const;
-    const stored = nativePlaceTagName(script, cat, clean), id = namedTagId(cat, stored);
+    const names = nativeMentionNames(script, cat, clean, ranges.map(({ row, cell, shown, pieces: [first] }) =>
+      ({ row, visual: cell === "visual", offset: shown[0], text: (first as PlannedPiece).text, index: (first as PlannedPiece).from })));
+    const ids = names.map(own => namedTagId(cat, own)), idAt = (index: number) => ids[index] as string;
     const separators: NativeSeparatorEdits = new Map();
-    const replacements = ranges.map(range => replacementRuns(script, range, id, clean, separators));
-    const glues = ranges.map(range => glueRuns(script, range, id, separators));
+    const replacements = ranges.map((range, index) => replacementRuns(script, range, idAt(index), clean, separators));
+    const glues = ranges.map((range, index) => glueRuns(script, range, idAt(index), separators));
     const cuts = nativeSeparatorWrites(separators);
     if (replacements.some(runs => runs === null) || glues.some(runs => !runs || runs.some(run => !run)) || !cuts) return refuseRecord("value");
-    const record = planNativeProductionTag(script, cat, stored, clean);
-    if (record && typeof record !== "function") return record;
+    const records = planNativeProductionTags(script, cat, names, clean);
+    if ("kind" in records) return records;
     script.prepareWrite?.();
     return script.doc.transact(() => {
       if (script.closed() || script.reader.isClosed()) return refuseRecord("closed");
-      if (record) writeNativeTagRecord(script, stored, record);
+      for (const [own, record] of records) writeNativeTagRecord(script, own, record);
       const edited = new Set<string>(), texts = new Map<Text, number>();
       const moves: { readonly piece: NativeLivePiece; readonly runs: readonly NativePreparedRun[] | null; readonly left: NativeLeft | null }[] = [];
       for (const [index, { row, cell, pieces, left, seams }] of ranges.entries()) {
         edited.add(row);
         if ("strandCells" in script) script.preserveTagSource?.(row, cell === "visual");
-        const runs = replacements[index], mark = runs ? {} : { [nativeTagKey(script.doc, id)]: true };
+        const runs = replacements[index], mark = runs ? {} : { [nativeTagKey(script.doc, idAt(index))]: true };
         for (const [at, piece] of pieces.entries()) {
           if (!texts.has(piece.text)) texts.set(piece.text, texts.size);
           if (runs) moves.push({ piece, runs: at === 0 ? runs : null, left });

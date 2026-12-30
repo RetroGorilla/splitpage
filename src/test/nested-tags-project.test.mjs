@@ -17,6 +17,7 @@ import { buildBeatPayload, parseBeatPayload, insertBeats } from "../features/cli
 import { loadTestDocument } from "./_document.mjs";
 import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { createUndoHistory, diffStates } from "../application/editing/undo/history.ts";
+import { isTagRepeatName } from "../core/document/tags.ts";
 import { toHtml } from "../core/text/html.ts";
 import { tagIds } from "../core/text/runs.ts";
 import { retag } from "../core/text/edits.ts";
@@ -83,10 +84,13 @@ test("copies and cuts retain nested HTML; scene clipboard carries both records, 
   loadTestDocument(migrateRows({ rows: [{ id: "target", audioText: "Target" }] }));
   insertBeats(pasted, { state: currentDocument(), afterRowId: "target" });
   assert.equal(currentDocument().rows[1].visualText, nested);
+  const own = currentDocument().productionTags.find(t => isTagRepeatName(t.name));
+  assert.ok(own, "the second mention has its own item");
+  assert.equal(currentDocument().rows[1].audioText, nested.replace("Rain on umbrella", own.name));
   const metadata = records => records.map(t => [t.cat, t.name, t.status, t.notes, t.owner]);
-  assert.deepEqual(metadata(currentDocument().productionTags),
-    metadata(doc.productionTags.map(tag => tag.cat === "sound" ? { ...tag, status: "needed" } : tag)), "a pasted sound starts as Needed");
-  assert.equal(new Set(currentDocument().productionTags.map(t => t.id)).size, 2);
+  const arrived = doc.productionTags.map(tag => tag.cat === "sound" ? { ...tag, status: "needed" } : tag);
+  assert.deepEqual(metadata(currentDocument().productionTags), metadata([...arrived, { ...arrived[0], name: own.name }]), "a pasted sound starts as Needed");
+  assert.equal(new Set(currentDocument().productionTags.map(t => t.id)).size, 3);
   assert.deepEqual(currentDocument().people, doc.people);
 });
 

@@ -1,5 +1,5 @@
 import * as Y from "yjs";
-import { nativeBrollClaims, nativeBrollMembers, nativeBrollUndoFilter } from "./broll-claims.ts";
+import { NATIVE_BROLL_LINE_REMOVED, nativeBrollClaims, nativeBrollMembers, nativeBrollUndoFilter } from "./broll-claims.ts";
 import type { NativeRoots } from "./roots.ts";
 import { nativeTagEntryUndoFilter } from "./tag-entry-undo.ts";
 import { storedNativeTagAlternatives } from "./tag-fields.ts";
@@ -60,8 +60,8 @@ function nativeAuthorship({ store }: Y.Doc, own: ReadonlySet<number>, restored: 
 }
 
 function writtenByAnother(map: Y.Map<unknown>, byAnother: Authorship): boolean {
-  for (const item of map._map.values()) {
-    if (item.deleted) continue;
+  for (const [key, item] of map._map) {
+    if (item.deleted || key === NATIVE_BROLL_LINE_REMOVED) continue;
     const inner = item.content instanceof Y.ContentType ? item.content.type : null;
     if (!(inner instanceof Y.Map)) {
       if (byAnother(item.lastId)) return true;

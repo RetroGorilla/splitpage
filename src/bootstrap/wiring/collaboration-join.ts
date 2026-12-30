@@ -22,6 +22,7 @@ import type { SharedBeatTarget, SharedScriptIdentity } from "../../../shared/sha
 import { readJoinDeployment } from "../../../shared/join-http.ts";
 import { isScriptToken } from "../../../shared/link-password.ts";
 import { sharedBeatRelease } from "./ports/beat-links.ts";
+import { inOlderFormat, OLDER_FORMAT_REFUSED } from "./retained-shared-script.ts";
 import type { RetainedSharedScript } from "./retained-shared-script.ts";
 import type { SharedSwitchOutcome } from "./shared-session.ts";
 import { relayAccountsPort } from "./ports/relay-accounts.ts";
@@ -164,6 +165,7 @@ function openJoinScreen(request: Extract<JoinRequest, { kind: "browser" | "accou
         const preview = openNativeSession({ kind: "stored-script", state: seed.state }, { actor: getEditorName(), sanitize: sanitizeHtml });
         try {
           if (!preview.isStoredScript()) return { kind: "failed", reason: "invalid-script" };
+          if (inOlderFormat(preview)) return { kind: "failed", reason: OLDER_FORMAT_REFUSED };
           const { title, rows } = preview.document();
           return {
             kind: "ready", title, beats: rows.length, pictures: preview.pictureReferences().required.length,

@@ -384,6 +384,8 @@ export function mountPrompterFeature(): ReturnType<typeof mountPrompter> {
       stepPrompterSize: (value) => { prompterControls()?.stepPrompterSize(value); },
       setPrompterMirror: (value) => { prompterControls()?.setPrompterMirror(value); },
       setPrompterFlip: (value) => { prompterControls()?.setPrompterFlip(value); },
+      setPrompterUnderlines: (value) => { prompterControls()?.setPrompterUnderlines(value); },
+      underlines: () => prompterControls()?.underlines() ?? true,
       setPrompterBeatMode: (value) => { prompterControls()?.setPrompterBeatMode(value); },
       setPrompterControlsHidden: (value) => { prompterControls()?.setPrompterControlsHidden(value); },
       seekBeat: (target) => { prompterControls()?.seekBeat(target); },

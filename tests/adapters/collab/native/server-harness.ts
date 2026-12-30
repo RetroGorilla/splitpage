@@ -1,4 +1,3 @@
-import { COLLABORATION_SCHEMA } from "../../../../shared/collaboration-schema.ts";
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { fork } from "node:child_process";
@@ -18,12 +17,14 @@ import { scriptAccess } from "../../../../collab-server/access.ts";
 import type { CreatedScript, InvitationRole, IssuedInvitation } from "../../../../collab-server/access.ts";
 import { DB_NAME, openWriter, VERSION_CHUNK_BYTES } from "../../../../collab-server/storage.ts";
 import type { RelayStatusSnapshot } from "../../../../collab-server/status.ts";
-import { openNativeRelay } from "../../../../src/adapters/collab/native/relay.ts";
+import { openFormat4LiveSession } from "../../../../src/adapters/collab/format4/live-session.ts";
+import { openFormat4Relay } from "../../../../src/adapters/collab/format4/relay.ts";
 import type { NativeRelayEvent } from "../../../../src/adapters/collab/native/relay.ts";
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
 import type { NativeSessionSource } from "../../../../src/adapters/collab/native/editing-session.ts";
 import type { PresencePeer } from "../../../../src/application/collaboration/presence.ts";
 import { clientSocketFrom, RelaySignals, seedRelaySession } from "./relay-harness.ts";
+import { EMPTY_COPY, RELAY_QUERY } from "./shared-seed.ts";
 import { PASSWORD_SHARE_TYPE } from "../../../../shared/link-password.ts";
 
 export const NAME = "test-script";
@@ -60,7 +61,7 @@ export function removeAccountSchema(db: DatabaseSync): void {
 }
 
 export async function socketAuth(t: TestContext, port: number, token: string, script = NAME, roles = false) {
-  const socket = new WebSocket(`ws://127.0.0.1:${port}?wire=1&schema=${COLLABORATION_SCHEMA}${roles ? "&roles=1" : ""}`, { origin: ORIGIN });
+  const socket = new WebSocket(`ws://127.0.0.1:${port}?${RELAY_QUERY}${roles ? "&roles=1" : ""}`, { origin: ORIGIN });
   t.after(() => socket.terminate());
   await once(socket, "open", { signal: t.signal });
   const encoder = createEncoder();
@@ -94,7 +95,7 @@ export function serverHarness(t: TestContext, timeout = 25_000) {
   const signal = AbortSignal.any([t.signal, AbortSignal.timeout(timeout)]);
   const changed = new RelaySignals(signal);
   const stopProcesses: (() => Promise<unknown>)[] = [];
-  const copies: ReturnType<typeof openNativeRelay>[] = [];
+  const copies: ReturnType<typeof openFormat4Relay>[] = [];
   const WebSocketBefore = globalThis.WebSocket;
   Object.defineProperty(globalThis, "WebSocket", {
     configurable: true, writable: true, value: clientSocketFrom(ORIGIN)
@@ -310,15 +311,14 @@ export function serverHarness(t: TestContext, timeout = 25_000) {
     return run;
   }
 
-  function copy(port: number, source: NativeSessionSource = { kind: "empty" }, name = NAME, token = invitations.get(name)?.token ?? "",
-    saveJoinRecovery?: (file: string) => Promise<boolean>) {
+  function copy(port: number, source: NativeSessionSource = { kind: "empty" }, name = NAME, token = invitations.get(name)?.token ?? "") {
     redact(token);
-    const session = openNativeSession(source, OPTIONS);
+    const session = openFormat4LiveSession(source.kind === "empty" ? EMPTY_COPY : source, OPTIONS);
     const events: NativeRelayEvent[] = [];
     let peers: readonly PresencePeer[] = [];
     session.subscribe(() => changed.notify());
-    const relay = openNativeRelay(session, {
-      url: `ws://127.0.0.1:${port}`, name, token, sessionOptions: OPTIONS, ...(saveJoinRecovery && { saveJoinRecovery }),
+    const relay = openFormat4Relay(session, {
+      url: `ws://127.0.0.1:${port}`, name, token, sessionOptions: OPTIONS,
       onEvent(event) { events.push(event); changed.notify(); },
       onPresence(next) { peers = next; changed.notify(); }
     });

@@ -27,6 +27,7 @@ export type DraftDetach = { readonly ok: true } | { readonly ok: false; readonly
 export interface DraftFlush {
   readonly ok?: boolean;
   readonly code?: string;
+  readonly written?: true;
   readonly obsolete?: boolean | undefined;
   readonly fileCopyProblem?: FileCopyProblem;
 }

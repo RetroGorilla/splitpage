@@ -49,6 +49,32 @@ async function note(text) {
 
 const lines = () => currentBrollRecords().brollEntries().map(({ name, notes }) => [name, notes]);
 
+test("deleting a line that two people closed leaves an empty cell, and the shot keeps its last description", async t => {
+  adoptReplacement(migrateRows({ schema: 2, title: "Closed twice, deleted", paragraphsDecided: true, rows: [
+    { id: "r1", audioText: "Pour the coffee", visualText: "" }, { id: "r2", audioText: "Other", visualText: "Wide" }
+  ] }));
+  assert.deepEqual(await hook.enter(), { ok: true });
+  t.after(() => { closeWorkspace(); if (sharedSession()) assert.deepEqual(hook.leave(), { ok: true }); });
+  type(cellOf("visualText"), 0, "B-roll: pier");
+  await settled();
+  hook.nativePeer.hold();
+  await click(cellOf("audioText", "r2"));
+  assert.equal(hook.nativePeer.closeBroll("r1").kind, "written");
+  hook.nativePeer.deliver();
+  await settled();
+  input(cellOf("visualText"), cellOf("visualText").textContent.length, cellOf("visualText").textContent.length, "insertText", "s");
+  await settled();
+  input(cellOf("visualText"), 0, cellOf("visualText").textContent.length, "deleteContentBackward");
+  await settled();
+  assert.equal(cellOf("visualText").querySelector(".broll-key"), null);
+  assert.equal(currentDocument().rows[0].visualText, "");
+  assert.deepEqual(currentDocument().brollShots.map(shot => shot.name), ["piers"]);
+  type(cellOf("visualText"), 0, "Rain");
+  await settled();
+  assert.equal(currentDocument().rows[0].visualText, "Rain");
+  assert.deepEqual(hook.leave(), { ok: true });
+});
+
 test("notes on a line that two people closed are still there after saving and opening the script", async t => {
   adoptReplacement(migrateRows({ schema: 2, title: "Closed twice", paragraphsDecided: true, rows: [
     { id: "r1", audioText: "Pour the coffee", visualText: "" }, { id: "r2", audioText: "Other", visualText: "Wide" }
@@ -63,8 +89,9 @@ test("notes on a line that two people closed are still there after saving and op
   hook.nativePeer.deliver();
   await settled();
   assert.deepEqual(lines().map(([name]) => name), ["pier"]);
-  const cell = cellOf("visualText");
-  input(cell, 0, cell.textContent.length, "deleteContentBackward");
+  input(cellOf("visualText"), 0, 1, "deleteContentBackward");
+  await settled();
+  input(cellOf("visualText"), 1, cellOf("visualText").textContent.length, "deleteContentBackward");
   await settled();
   type(cellOf("visualText"), cellOf("visualText").textContent.length, " quay");
   await settled();

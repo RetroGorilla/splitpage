@@ -339,7 +339,7 @@ const TABSTRIP_ALLOWLIST: typeof STATIC_ALLOWLIST = {
 const fileKeys = createFileKeys();
 const {
   tabs, windowsById, webContentsIdToTabId, pathToTabId, sharedTab,
-  mintUniqueTabId, mintUniqueWindowId, firstWindowRecord, claimRoutingKey, tabOnFile, indexTabSource, unindexTabSource
+  mintUniqueTabId, mintUniqueWindowId, firstWindowRecord, claimRoutingKey, tabOnFile, indexTabSource, unindexTabSource, leaveShared, departureStored
 } = createTabRegistry({
   pathKey, fileKeys, sharedScriptKey,
   sourceChanged: (tab) => bundleJobs.noteScript(tab.id, tab.source.kind === "file" && typeof tab.source.absPath === "string" ? tab.source.absPath : null)
@@ -2127,7 +2127,7 @@ const relaySetup = COLLAB_UI ? (() => {
             await fileCopies.releaseOrphan(name, ownsRecovery);
             if (!ownsRecovery()) return false;
           }
-          detachSharedTab(tab);
+          void detachSharedTab(tab);
           return true;
         }
       } else if (args.length !== 1 || (!reference && args[0] !== null)) return false;
@@ -2326,14 +2326,10 @@ function sharedReferenceFor(tab: DesktopMainTab) {
   return { deployment, script, address: address.origin };
 }
 
-function detachSharedTab(tab: DesktopMainTab): void {
-  unindexTabSource(tab);
+function detachSharedTab(tab: DesktopMainTab): Promise<boolean> {
   const absPath = tab.fileId ? fileIds.pathOf(tab.fileId) : null;
-  tab.source = absPath ? { kind: "file", absPath } : { kind: "blank" };
-  tab.sharedAttached = false;
-  indexTabSource(tab);
   if (absPath) recents.note(absPath, tab.title);
-  void persistShellState();
+  return leaveShared(tab, absPath ? { kind: "file", absPath } : { kind: "blank" }, persistShellState);
 }
 
 function focusSharedTab(name: string, except?: DesktopMainTab, leaseOwner?: number): boolean {
@@ -2484,10 +2480,7 @@ function nativeReplicaForDevice(sender: Electron.WebContents, request: unknown,
       });
       if (!written) throw new Error("Could not remove the shared script from Recent.");
     },
-    detached(name) {
-      if (!tab.sharedAttached || tab.source.kind !== "shared" || sharedScriptKey(tab.source) !== name) return;
-      detachSharedTab(tab);
-    }
+    detached: name => departureStored(tab, name, () => detachSharedTab(tab), persistShellState)
   } : undefined);
 }
 
@@ -2498,7 +2491,7 @@ const { registerTabStripIpc, routeSharedRecent } = createTabStripIpc({
 });
 
 const { registerDocumentIpc } = createDocumentIpc({
-  documentStateChanged: scheduleTabSuspension, contentShown,
+  documentStateChanged: scheduleTabSuspension, contentShown, detachSharedTab,
   tabOf, tabs, pathToTabId, tabOnFile, fileKeys, fileIds, unindexTabSource, indexTabSource, recents, windowsById, applyWindowTitle,
   pushShellState, persistShellState, docClaims, testMode: TEST_MODE, flushPendingPayload, deliverPendingJoin, deliverMenuCommand, restoreNotice,
   routeOpenPath, isFileCopy: absPath => !!fileCopies?.recorded(absPath), noticeRefusedFiles,

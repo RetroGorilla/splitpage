@@ -169,8 +169,8 @@ for (const format of FORMATS) for (const loss of LOSSES) test(`${format}, ${loss
   assert.deepEqual(told(reopen(t, restarted, 44)), [row(loss, "Ann's words")]);
 });
 
-for (const format of FORMATS) for (const loss of LOSSES) test(`${format}, ${loss.name}: a version restored from before the record existed leaves the words in the notice`, t => {
-  const { ann, ben, version } = people(t, format);
+for (const loss of LOSSES) test(`${loss.name}: a version restored from before the record existed leaves the words in the notice`, t => {
+  const { ann, ben, version } = people(t);
   loss.write(ann, "Ann's words");
   const { update } = prepareNativeHistoryRestore(ben.encodeState(), version);
   assert.ok(update);
@@ -238,8 +238,8 @@ for (const format of FORMATS) test(`${format}: a heading Ben renamed is not Ann'
   }
 });
 
-for (const format of FORMATS) for (const loss of [HEADING, COMMENT, ITEM_NOTES]) test(`${format}, ${loss.name}: a restore while writers are online and offline gives each one row, with nothing to put back`, t => {
-  const { ann, ben, version } = people(t, format), online = reopen(t, ann, 33);
+for (const loss of [HEADING, COMMENT, ITEM_NOTES]) test(`${loss.name}: a restore while writers are online and offline gives each one row, with nothing to put back`, t => {
+  const { ann, ben, version } = people(t), online = reopen(t, ann, 33);
   loss.write(ann, "Offline words");
   loss.write(online, "Online words");
   const { update } = prepareNativeHistoryRestore(ben.encodeState(), version);
@@ -335,8 +335,8 @@ for (const format of FORMATS) test(`${format}: a renamed heading whose beats onl
 });
 
 const STORED = LOSSES.filter(loss => !loss.name.startsWith("new "));
-for (const format of FORMATS) for (const loss of STORED) test(`${format}, ${loss.name}: words added while a restore removes the record are listed, erased ones are not`, t => {
-  const { ann, ben, version } = people(t, format);
+for (const loss of STORED) test(`${loss.name}: words added while a restore removes the record are listed, erased ones are not`, t => {
+  const { ann, ben, version } = people(t);
   loss.write(ann, "Sent words");
   meet(ann, ben);
   ann.pendingEdits?.clearThrough(ann.pendingEdits.confirmationPoint());
@@ -354,9 +354,9 @@ for (const format of FORMATS) for (const loss of STORED) test(`${format}, ${loss
   assert.ok(listed.every(clash => clash.restore && clash.mine === null));
 });
 
-for (const format of FORMATS) for (const loss of STORED) test(`${format}, ${loss.name}: a restore that keeps the record keeps words still on their way`, t => {
+for (const loss of STORED) test(`${loss.name}: a restore that keeps the record keeps words still on their way`, t => {
   for (const client of [1024, 2 ** 32 - 1]) for (const restoreFirst of [true, false]) {
-    const { ann, ben } = people(t, format), version = Y.encodeSnapshotV2(Y.snapshot(ben.ydoc));
+    const { ann, ben } = people(t), version = Y.encodeSnapshotV2(Y.snapshot(ben.ydoc));
     ann.ydoc.clientID = client;
     loss.write(ben, "Newer text");
     receive(ann, ben.encodeState());
@@ -373,14 +373,14 @@ for (const format of FORMATS) for (const loss of STORED) test(`${format}, ${loss
   }
 });
 
-for (const format of FORMATS) test(`${format}: a short replacement is listed after a restore, one erased span or a format change is not`, t => {
+test("a short replacement is listed after a restore, one erased span or a format change is not", t => {
   const cases = [
     ["Ask the store whether it is not broken", "no", true], ["Can we cut this part? It feels slow", "cut it", true],
     ["aaa", "aaaa", true], ["one two three", "one three", false], ["one two three", "two three", false],
     ["one two three", "one", false], ["aaa", "aa", false], ["one two", "<strong>one</strong> two", false], ["one two", "<strong>one</strong>", false]
   ] as const;
   for (const [before, after, listed] of cases) {
-    const { ann, ben, version } = people(t, format);
+    const { ann, ben, version } = people(t);
     COMMENT.write(ann, before);
     meet(ann, ben);
     ann.pendingEdits?.clearThrough(ann.pendingEdits.confirmationPoint());
@@ -393,8 +393,8 @@ for (const format of FORMATS) test(`${format}: a short replacement is listed aft
   }
 });
 
-for (const format of FORMATS) test(`${format}: words typed into one item are listed when another item was shortened to the same text`, t => {
-  const { ann, ben, version } = people(t, format);
+test("words typed into one item are listed when another item was shortened to the same text", t => {
+  const { ann, ben, version } = people(t);
   set(ann, "tags", item(ann), { notes: "broken lamp" });
   const other = written(ann.commands.changeRegistry({ kind: "create", collection: "tags", fields: { name: "Mug", cat: "prop" } }));
   assert.ok("created" in other && typeof other.created === "string");
@@ -460,9 +460,9 @@ for (const format of FORMATS) test(`${format}: a renamed item that left the list
   }
 });
 
-for (const format of FORMATS) test(`${format}: after a restore a renamed item has a row only if its tag is gone too`, t => {
+test("after a restore a renamed item has a row only if its tag is gone too", t => {
   for (const tagged of [true, false]) {
-    const { ann, ben } = lamp(t, format, tagged);
+    const { ann, ben } = lamp(t, "Format 4", tagged);
     drop(ben, "tags", item(ben));
     const version = Y.encodeSnapshotV2(Y.snapshot(ben.ydoc));
     written(ben.commands.undo());

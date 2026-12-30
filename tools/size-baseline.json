@@ -15,7 +15,7 @@
     {"file":"desktop/drafts.ts","lines":841},
     {"file":"desktop/drafts.ts","function":"createDraftStore","lines":691},
 
-    {"file":"desktop/main.ts","lines":2649},
+    {"file":"desktop/main.ts","lines":2642},
 
     {"file":"desktop/prompter-share.ts","function":"createPrompterShare","lines":350},
 
@@ -30,10 +30,10 @@
 
     {"file":"src/adapters/collab/native/reader.ts","lines":1841},
 
-    {"file":"src/adapters/collab/native/registry-commands.ts","lines":1083},
+    {"file":"src/adapters/collab/native/registry-commands.ts","lines":1060},
 
-    {"file":"src/adapters/collab/native/relay.ts","function":"openEditingRelay","lines":515},
-    {"file":"src/adapters/collab/native/relay.ts","function":"openEditingRelay > attach","lines":375},
+    {"file":"src/adapters/collab/native/relay.ts","function":"openEditingRelay","lines":471},
+    {"file":"src/adapters/collab/native/relay.ts","function":"openEditingRelay > attach","lines":340},
 
     {"file":"src/adapters/collab/native/text-commands.ts","lines":1096},
 
@@ -61,9 +61,9 @@
     {"file":"src/bootstrap/wiring/native-shared-input.ts","function":"mountNativeSharedInput","lines":2773},
     {"file":"src/bootstrap/wiring/native-shared-input.ts","function":"mountNativeSharedInput > intercept","lines":466},
 
-    {"file":"src/bootstrap/wiring/retained-shared-script.ts","lines":1112},
-    {"file":"src/bootstrap/wiring/retained-shared-script.ts","function":"enterRetainedSharedScript","lines":808},
-    {"file":"src/bootstrap/wiring/retained-shared-script.ts","function":"enterRetainedSharedScript > outcome > (callback of enterSharedSession)","lines":573},
+    {"file":"src/bootstrap/wiring/retained-shared-script.ts","lines":1097},
+    {"file":"src/bootstrap/wiring/retained-shared-script.ts","function":"enterRetainedSharedScript","lines":794},
+    {"file":"src/bootstrap/wiring/retained-shared-script.ts","function":"enterRetainedSharedScript > outcome > (callback of enterSharedSession)","lines":562},
 
     {"file":"src/core/document/gallery.ts","lines":1110},
 
@@ -79,7 +79,7 @@
 
     {"file":"src/features/collaboration/shared-popover.ts","function":"mountSharedPopover","lines":425},
 
-    {"file":"src/features/comments/comments.ts","lines":1308},
+    {"file":"src/features/comments/comments.ts","lines":1296},
 
     {"file":"src/features/common/mark-editor.ts","function":"createMarkEditor","lines":510},
 
@@ -93,7 +93,7 @@
 
     {"file":"src/features/packaging/board.ts","function":"createPackagingBoard","lines":306},
 
-    {"file":"src/features/prompter/prompter.ts","lines":1704},
+    {"file":"src/features/prompter/prompter.ts","lines":1674},
 
     {"file":"src/features/rows/render.ts","lines":1298},
 

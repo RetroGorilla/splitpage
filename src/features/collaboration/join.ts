@@ -8,6 +8,7 @@ import type { JoinDialogPorts, JoinPreview, JoinRequest } from "./ports.ts";
 
 const RETRY_LINK_CHECK = new Set(["script-too-large-for-connection", "opening-pending"]);
 const STORAGE_FULL = "This device is out of storage space — free some space and try again.";
+const OLDER_FORMAT = "This shared script uses an older format and cannot be joined. Ask the owner to share it again.";
 
 const MESSAGES: Readonly<Record<string, string>> = {
   "password-exchange-refused": "The relay did not accept the link password request.",
@@ -23,6 +24,7 @@ const MESSAGES: Readonly<Record<string, string>> = {
   "script-unknown": "This shared script is no longer available.",
   "permission-denied": "This invitation link is invalid. Check the whole link or ask for a new one.",
   "unsupported-version": "This shared script needs a newer version of Splitpage.",
+  "older-format": OLDER_FORMAT,
   "relay-unreachable": "Could not reach the relay. Check your connection and try again.",
   "script-too-large-for-connection": "This script is too large to load over this connection.",
   "pictures-stalled": "The picture download stopped. Check your connection and try again.",
@@ -39,6 +41,7 @@ const ACCOUNT_NOTICES: Readonly<Record<string, string>> = {
   "access-removed": NO_ACCOUNT_ACCESS,
   "relay-unreachable": "Could not reach the relay to check your account. Paste an invitation link to join.",
   "account-refused": "Could not verify your relay account. Paste an invitation link to join.",
+  "older-format": OLDER_FORMAT,
   "script-deleted": "This shared script was deleted.",
   "script-unknown": "This shared script is no longer available.",
   locked: "This shared script is already open in another tab.",

@@ -1,16 +1,12 @@
 import {
-  FIRST_LOAD_INTERRUPTED_MESSAGE, MERGE_TOO_LARGE_MESSAGE, TRANSFER_TOO_LARGE_MESSAGE
+  FIRST_LOAD_INTERRUPTED_MESSAGE, MERGE_TOO_LARGE_MESSAGE, PERMANENT_COLLABORATION_REFUSALS, TRANSFER_TOO_LARGE_MESSAGE
 } from "../../../application/collaboration/state.ts";
 import { WebSocketStatus } from "@hocuspocus/provider";
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from "y-protocols/awareness";
-import { nativeStoreSession } from "./local-store.ts";
-import { NATIVE_JOIN_FORMAT } from "./roots.ts";
-import { openNativeSession } from "./session.ts";
+import type { nativeStoreSession } from "./local-store.ts";
+import type { openNativeSession } from "./session.ts";
 import type { NativeSessionChange, NativeSessionOptions } from "./editing-session.ts";
 import { readInvitationSnapshot } from "./invitation-snapshot.ts";
-import {
-  MAX_STORAGE_RETRY_MS, PERMANENT_REFUSALS, STORAGE_RETRY_MS, TEMPORARY_REFUSALS, upgradeRelayCopy
-} from "./relay-upgrade.ts";
 import { StateFirstProvider } from "./state-first-provider.ts";
 import { bindNativePresence } from "./presence.ts";
 import { createDurabilityBarrier } from "./durability-barrier.ts";
@@ -38,7 +34,6 @@ export type NativeRelayEvent<S = Session> =
   | { readonly kind: "authentication-failed"; readonly reason: string }
   | { readonly kind: "temporary-refusal"; readonly reason: string }
   | { readonly kind: "merge-too-large"; readonly message: string }
-  | { readonly kind: "join-recovery"; readonly message: string }
   | { readonly kind: "first-load-too-large"; readonly message: string }
   | { readonly kind: "restored"; readonly beforeSequence: number; readonly removed?: ReturnType<Session["offlineNotice"]> }
   | { readonly kind: "synced" };
@@ -49,7 +44,6 @@ export interface NativeRelayOptions<S = Session> {
   readonly token: string;
   readonly readOnly?: boolean;
   readonly sessionOptions: NativeSessionOptions;
-  readonly saveJoinRecovery?: (file: string) => Promise<boolean>;
   readonly onEvent: (event: NativeRelayEvent<S>) => void;
   readonly onVersionStored?: () => void;
   readonly reopen?: (failed: S) => Promise<S>;
@@ -64,26 +58,22 @@ export interface NativeRelayOptions<S = Session> {
 const MESSAGE_TOO_BIG = 1009;
 const FIRST_LOAD_RESTARTS = 1;
 const FIRST_LOAD_MARGIN_MS = 100;
-
-export function openNativeRelay(session: Session, options: NativeRelayOptions) {
-  const replica = nativeStoreSession(session);
-  if (replica && options.reopen !== replica.reopen) throw new Error("A store-backed relay requires its store's reopen function.");
-  return openEditingRelay<Session>(session, options, openNativeSession, replica);
-}
+const STORAGE_RETRY_MS = 500;
+const MAX_STORAGE_RETRY_MS = 30_000;
+const PERMANENT_REFUSALS = new Set<string>(PERMANENT_COLLABORATION_REFUSALS);
+const TEMPORARY_REFUSALS = new Set([
+  "too-many-connections",
+  "rate-limited"
+]);
 
 type RelaySession = Omit<Session, "commands">;
 
 export function openEditingRelay<S extends RelaySession>(session: S, { url, name, token, readOnly = false, sessionOptions, onEvent, onVersionStored, reopen, onPresence,
-  pictureEvidence, saveJoinRecovery, now = () => performance.now() }: NativeRelayOptions<S>,
+  pictureEvidence, now = () => performance.now() }: NativeRelayOptions<S>,
   restore: (source: { kind: "state"; state: Uint8Array }, options: NativeSessionOptions) => S,
   replica?: Pick<NonNullable<ReturnType<typeof nativeStoreSession>>, "restoreBaseline" | "rememberRestore" | "noteConfirmed">
 ) {
   if (session.isClosingOrClosed()) throw new Error("Cannot open a relay for a closing or closed session.");
-  function checkJoinSupport(copy: S) {
-    const meta = copy.ydoc.getMap("meta");
-    if (meta.get("format") !== NATIVE_JOIN_FORMAT) return;
-    if (!saveJoinRecovery || !joinGeneration(meta.get("joinGeneration"))) throw new Error("Upgraded join copies are offline only without recovery support and a conversion ID.");
-  }
   const initialStatus: NativeRelayStatus = Object.freeze({ connected: false, firstSyncDone: false, pendingChangeCount: 0, serverSaved: false });
   let current = session, status = initialStatus;
   let closing = false;
@@ -100,7 +90,6 @@ export function openEditingRelay<S extends RelaySession>(session: S, { url, name
   let stopSettled: (() => void) | undefined;
   let stopSession: (() => void) | undefined;
   let credentialGeneration = 0;
-  let upgradeCheck: AbortController | undefined;
   let lastRequestId = 0;
   let storageRetryDelay = STORAGE_RETRY_MS;
   let refreshPictures = () => {};
@@ -130,7 +119,6 @@ export function openEditingRelay<S extends RelaySession>(session: S, { url, name
   }
 
   function attach(target: S, previous?: Awareness | null): StateFirstProvider {
-    checkJoinSupport(target);
     let restarts = 0;
     let downloadStarted: number | null = null;
     let reportedTemporaryClose = false;
@@ -338,27 +326,10 @@ export function openEditingRelay<S extends RelaySession>(session: S, { url, name
         if (unsent !== !!status.unsent) updateStatus({ unsent });
       }
     };
-    const format = target.ydoc.getMap("meta").get("format");
-    providerUrl.searchParams.delete("joins");
-    providerUrl.searchParams.delete("generation");
-    if (format === 4) {
-      const generation = joinGeneration(target.ydoc.getMap("meta").get("generation"));
-      if (!generation) throw new Error("Missing Format 4 generation");
-      providerUrl.searchParams.set("gallery", "4");
-      providerUrl.searchParams.set("generation", generation);
-    } else if (format === NATIVE_JOIN_FORMAT) {
-      providerUrl.searchParams.set("gallery", "3");
-      providerUrl.searchParams.set("joins", String(target.ydoc.getMap("meta").get("joinGeneration")));
-    } else providerUrl.searchParams.set("gallery", format === 2 ? "2" : format === 1 ? "1" : "empty");
-    const upgrade = (joined: boolean) => upgradeRelayCopy(joined, {
-      target, url: relayUrl.href, name, token: () => token, saveJoinRecovery, emit,
-      reconnect: () => reconnectWithToken(token),
-      begin(check) {
-        upgradeCheck = check;
-        const generation = credentialGeneration;
-        return () => !closing && !target.isClosingOrClosed() && current === target && generation === credentialGeneration;
-      }
-    });
+    const generation = joinGeneration(target.ydoc.getMap("meta").get("generation"));
+    if (!generation) throw new Error("Missing Format 4 generation");
+    providerUrl.searchParams.set("gallery", "4");
+    providerUrl.searchParams.set("generation", generation);
     const awareness = new Awareness(target.ydoc);
     // why: replacing the provider keeps the document's client ID. Its next profile must supersede the old removal.
     if (previous && previous.clientID === awareness.clientID) {
@@ -398,23 +369,6 @@ export function openEditingRelay<S extends RelaySession>(session: S, { url, name
       },
       onAuthenticationFailed({ reason }) {
         if (publicationStopped) return;
-        if (reason === "format4-upgrade") {
-          stopPermanently();
-          emit({ kind: "join-recovery", message: "This script was upgraded. This device copy is offline. Reopen this script to reconnect. If needed, save a separate copy to keep your local work." });
-          return;
-        }
-        if (format !== 4 && format !== NATIVE_JOIN_FORMAT && (reason === "gallery-upgrade" && format !== 2 ||
-            reason === "join-upgrade" && saveJoinRecovery)) {
-          stopPermanently();
-          if (reason === "join-upgrade") emit({ kind: "status", status });
-          void upgrade(reason === "join-upgrade");
-          return;
-        }
-        if (reason === "join-upgrade") {
-          emit({ kind: "authentication-failed", reason: "unsupported-version" });
-          stopPermanently();
-          return;
-        }
         if (TEMPORARY_REFUSALS.has(reason)) {
           reportedTemporaryClose = true;
           updateStatus({ connected: false, serverSaved: false });
@@ -511,7 +465,6 @@ export function openEditingRelay<S extends RelaySession>(session: S, { url, name
       return;
     }
     if (change.kind !== "closed") return;
-    upgradeCheck?.abort();
     stopSettled?.();
     stopSettled = undefined;
     if (!publicationStopped) provider.destroy();
@@ -557,7 +510,6 @@ export function openEditingRelay<S extends RelaySession>(session: S, { url, name
   function reconnectWithToken(next: string, nextReadOnly = readOnly): void {
     if (closing || current.isClosingOrClosed()) throw new Error("The shared session is closing.");
     if (!publicationStopped) provider.destroy();
-    upgradeCheck?.abort();
     credentialGeneration++;
     token = next;
     readOnly = nextReadOnly;
@@ -568,7 +520,6 @@ export function openEditingRelay<S extends RelaySession>(session: S, { url, name
 
   function close(): void {
     closing = true;
-    upgradeCheck?.abort();
     current.close();
   }
 

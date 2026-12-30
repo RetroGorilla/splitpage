@@ -21,8 +21,8 @@ const nodeCustomEvent = globalThis.CustomEvent;
 globalThis.CustomEvent = window.CustomEvent;
 after(async () => { globalThis.CustomEvent = nodeCustomEvent; await closeApp(); });
 
-const EXPORTED_PREFS = '{"onboarding":null,"tourDone":null,"commentAuthor":null,"writerSize":null,"taggingHelpDismissed":null,"autosave":null,"commentsSort":"recent","panelGrouping":null,"theme":null,"clock":null,"personColor":null,"defaultWpm":null,"hideShot":null,"prompterMirror":null,"prompterFlip":null,"prompterSceneMode":null,"prompterColor":null,"rundownMin":null,"videoThumbs":null,"tagIcons":null,"compactBeats":null,"scriptScale":null,"tableColumnLayouts":null,"workspaceViews":null}';
-const PARSED_PREFS = '{"onboarding":null,"tourDone":null,"commentAuthor":null,"commentsSort":"recent","panelGrouping":null,"writerSize":null,"taggingHelpDismissed":null,"autosave":null,"theme":null,"clock":null,"personColor":null,"defaultWpm":null,"hideShot":null,"prompterMirror":null,"prompterFlip":null,"prompterSceneMode":null,"prompterColor":null,"rundownMin":null,"videoThumbs":null,"tagIcons":null,"compactBeats":null,"scriptScale":null,"tableColumnLayouts":null,"workspaceViews":null}';
+const EXPORTED_PREFS = '{"onboarding":null,"tourDone":null,"commentAuthor":null,"writerSize":null,"taggingHelpDismissed":null,"autosave":null,"commentsSort":"recent","panelGrouping":null,"theme":null,"clock":null,"personColor":null,"defaultWpm":null,"hideShot":null,"prompterMirror":null,"prompterFlip":null,"prompterSceneMode":null,"prompterUnderlines":null,"prompterColor":null,"rundownMin":null,"videoThumbs":null,"tagIcons":null,"compactBeats":null,"scriptScale":null,"tableColumnLayouts":null,"workspaceViews":null}';
+const PARSED_PREFS = '{"onboarding":null,"tourDone":null,"commentAuthor":null,"commentsSort":"recent","panelGrouping":null,"writerSize":null,"taggingHelpDismissed":null,"autosave":null,"theme":null,"clock":null,"personColor":null,"defaultWpm":null,"hideShot":null,"prompterMirror":null,"prompterFlip":null,"prompterSceneMode":null,"prompterUnderlines":null,"prompterColor":null,"rundownMin":null,"videoThumbs":null,"tagIcons":null,"compactBeats":null,"scriptScale":null,"tableColumnLayouts":null,"workspaceViews":null}';
 
 test("app data: comments sort round trip keeps the exported and parsed preference bytes", async () => {
   localStorage.clear();
@@ -331,6 +331,7 @@ test("another tab's change to every preference reaches what Settings shows and w
     prompterFlip: ["1", true, () => prompter.flip(), box("prompter-flip")],
     prompterMirror: ["1", true, () => prompter.mirror(), box("prompter-mirror")],
     prompterSceneMode: ["1", true, () => prompter.beatMode(), box("prompter-scene")],
+    prompterUnderlines: ["0", false, () => prompter.underlines(), box("prompter-underlines")],
     rundownMin: ["0", true, () => !document.getElementById("rundown").classList.contains("is-min"), box("rundown-full")],
     scriptScale: ["1.35", "1.35", () => document.getElementById("root").style.getPropertyValue("--script-scale"),
       () => String(field("script-scale")() / 100)],

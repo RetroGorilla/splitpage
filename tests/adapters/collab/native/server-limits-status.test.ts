@@ -1,4 +1,3 @@
-import { COLLABORATION_SCHEMA } from "../../../../shared/collaboration-schema.ts";
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -21,6 +20,7 @@ import { relayConfig } from "../../../../collab-server/config.ts";
 import type { RelayStatusSnapshot } from "../../../../collab-server/status.ts";
 import { DB_NAME, openWriter } from "../../../../collab-server/storage.ts";
 import { appendText, makePng, NAME, ORIGIN, serverHarness, storedText } from "./server-harness.ts";
+import { RELAY_QUERY } from "./shared-seed.ts";
 
 const BACKUP = new URL("../../../../collab-server/backup-command.ts", import.meta.url);
 
@@ -74,7 +74,7 @@ async function openChunkingProxy(t: TestContext, targetPort: number, chunkSize: 
 }
 
 async function sharedSocketPair(t: TestContext, port: number, firstToken: string, secondToken: string) {
-  const sharedSocket = new HocuspocusProviderWebsocket({ url: `ws://127.0.0.1:${port}?wire=1&schema=${COLLABORATION_SCHEMA}` });
+  const sharedSocket = new HocuspocusProviderWebsocket({ url: `ws://127.0.0.1:${port}?${RELAY_QUERY}` });
   const events = new EventTarget();
   const closed: { first?: string; second?: string } = {};
   const changed = () => { events.dispatchEvent(new Event("change")); };
@@ -251,7 +251,7 @@ test("invitation reservations release after injected document load failures and 
     let authFailures = 0;
     const failedDoc = new Doc();
     const failedProvider = new HocuspocusProvider({
-      url: `ws://127.0.0.1:${port}?wire=1&schema=${COLLABORATION_SCHEMA}`, name: NAME, token: invite.token, document: failedDoc, awareness: null,
+      url: `ws://127.0.0.1:${port}?${RELAY_QUERY}`, name: NAME, token: invite.token, document: failedDoc, awareness: null,
       onAuthenticationFailed() { authFailures += 1; events.dispatchEvent(new Event("change")); }
     });
     t.after(() => { failedProvider.destroy(); failedDoc.destroy(); });
@@ -636,7 +636,7 @@ test("guest invitations reach their own default connection limit (24) independen
     const { owner, guest } = created;
     assert.ok(owner && guest);
     const port = await run.port();
-    const url = `ws://127.0.0.1:${port}?wire=1&schema=${COLLABORATION_SCHEMA}`;
+    const url = `ws://127.0.0.1:${port}?${RELAY_QUERY}`;
 
     function openGuestProvider(token: string) {
       const doc = new Doc();

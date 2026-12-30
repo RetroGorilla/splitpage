@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as Y from "yjs";
-import { prepareNativeHistoryRestore } from "../../../../src/adapters/collab/native/restore.ts";
 import { declareNativeRoots } from "../../../../src/adapters/collab/native/roots.ts";
 import { convertedScript } from "./helpers.ts";
 import { noticeCopy, noticeDeliver, noticeRange } from "./notice-harness.ts";
@@ -227,24 +226,6 @@ test("closing and renaming a shot in a Visual section leaves the neighboring sec
   reopens(writer);
   assert.equal(writer.commands.undo().kind, "written");
   assert.match(text(writer)[1] ?? "", /Desk$/);
-});
-
-test("history can switch between versions before and after a Visual selection split", t => {
-  const writer = noticeCopy(seed(), 200000);
-  t.after(writer.close);
-  const before = Y.encodeSnapshotV2(Y.snapshot(writer.ydoc));
-  split(writer, 5, "A", 8);
-  const after = Y.encodeSnapshotV2(Y.snapshot(writer.ydoc));
-  const restore = (marker: Uint8Array) => {
-    const { update } = prepareNativeHistoryRestore(writer.encodeState(), marker);
-    assert.ok(update);
-    Y.applyUpdate(writer.ydoc, update, "peer");
-    reopens(writer);
-  };
-  restore(before);
-  assert.deepEqual(text(writer), ["Look at the lamp", "", ""]);
-  restore(after);
-  assert.deepEqual(text(writer), ["Look ", "the lamp", "", ""]);
 });
 
 test("the original Visual sequence retains every character identity without storing a second suffix", t => {

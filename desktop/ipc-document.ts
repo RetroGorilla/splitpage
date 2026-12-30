@@ -24,7 +24,8 @@ function createDocumentIpc({
   tabOf, tabs, pathToTabId, tabOnFile, fileKeys, fileIds, unindexTabSource, indexTabSource, recents, windowsById, applyWindowTitle,
   pushShellState, persistShellState, docClaims, testMode: TEST_MODE, flushPendingPayload, deliverPendingJoin, deliverMenuCommand, restoreNotice,
   routeOpenPath, isFileCopy, noticeRefusedFiles, draftStore, draftFiniteNumber, draftBodyTooLarge, buildDraftHeader,
-  pendingDraftFlushes, nativeReplicaForDevice, sharedMediaForDevice, routeSharedRecent, canAttachFile, documentStateChanged, contentShown
+  pendingDraftFlushes, nativeReplicaForDevice, sharedMediaForDevice, routeSharedRecent, canAttachFile, documentStateChanged, contentShown,
+  detachSharedTab
 }: DesktopDocumentIpcDependencies) {
   const draftTakes = new WeakMap<DesktopMainTab, { key: string | null }>();
   const draftFileReads = new Map<string, { tabId: string; settled: Promise<void> }>();
@@ -133,7 +134,10 @@ function createDocumentIpc({
       if (draftBodyTooLarge(p.stateJson) || (baseJson !== null && draftBodyTooLarge(baseJson))) {
         return { ok: false, code: "TOO_LARGE" };
       }
-      return await (draftStore() as ReturnType<typeof createDraftStore>).write(tab.id, buildDraftHeader(tab, p), p.stateJson, baseJson, seq);
+      const written = await (draftStore() as ReturnType<typeof createDraftStore>).write(tab.id, buildDraftHeader(tab, p), p.stateJson, baseJson, seq);
+      // why: a page keeps no draft of a shared script, so it has left, and the next start must open this draft
+      if (written.ok && tab.sharedAttached) void detachSharedTab(tab);
+      return written;
     });
 
     ipcHandle("splitpage:draft-discard", async (event, payload) => {

@@ -2,10 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as Y from "yjs";
 import { rowSlots } from "../../../../src/core/document/gallery.ts";
-import { convertGalleryHead, galleryReturnStatus } from "../../../../src/adapters/collab/native/convert-gallery.ts";
+import { convertGalleryHead } from "../../../../src/adapters/collab/native/convert-gallery.ts";
 import { encodeNativeGallery } from "../../../../src/adapters/collab/native/gallery.ts";
 import { diffNativeSnapshots } from "../../../../src/adapters/collab/native/history-diff.ts";
-import { prepareNativeHistoryRestore } from "../../../../src/adapters/collab/native/restore.ts";
 import { openNativeScript } from "../../../../src/adapters/collab/native/script.ts";
 import { open, seed } from "./gallery-harness.ts";
 import { anchor, open as session } from "./restore-harness.ts";
@@ -16,7 +15,7 @@ const picture = (n: number) => ({ sha256: n.toString(16).padStart(64, "0"), widt
 const state = (doc: Y.Doc) => Y.encodeStateAsUpdate(doc);
 const cut = (doc: Y.Doc) => Y.encodeSnapshotV2(Y.snapshot(doc));
 
-test("a joined gallery opens in order, compares across formats and restores either cut without downgrading", t => {
+test("a joined gallery opens in order and compares across formats", t => {
   const old = convertedScript(structureScript({ A: "one", B: "two" }));
   const live = openNativeScript(new Y.Doc({ gc: false }));
   t.after(() => { old.close(); live.close(); });
@@ -29,25 +28,14 @@ test("a joined gallery opens in order, compares across formats and restores eith
   Y.applyUpdate(live.doc, bytes);
   assert.deepEqual(live.reader.document(), original);
   assert.deepEqual(new Set(live.reader.pictureReferences().required), new Set([1, 2, 3, 4].map(n => picture(n).sha256)));
-  assert.equal(prepareNativeHistoryRestore(bytes, before).update, null);
   const title = live.roots.meta.get("title");
   assert.ok(title instanceof Y.Text);
   title.insert(0, "new ");
   const record = live.roots.beats.get("A");
   assert.ok(record);
   for (const key of [...record.keys()]) if (key.startsWith("g:p")) record.set("g:d:" + key.slice(2), true);
-  const after = cut(live.doc), edited = live.reader.document();
-  assert.deepEqual(edited.rows[0]?.imageRef, picture(3));
+  assert.deepEqual(live.reader.document().rows[0]?.imageRef, picture(3));
   assert.ok(diffNativeSnapshots(old.doc, live.doc).hashes.includes(picture(1).sha256));
-  for (const [marker, expected] of [[before, original], [after, edited], [before, original]] as const) {
-    const update = prepareNativeHistoryRestore(state(live.doc), marker).update;
-    assert.ok(update);
-    Y.applyUpdate(live.doc, update);
-    assert.equal(live.roots.meta.get("format"), 2);
-    assert.equal(galleryReturnStatus(state(live.doc), state(old.doc)), "covered");
-    assert.ok([...live.roots.beats.values()].every(beat => !beat.has("gallery")));
-    assert.deepEqual(live.reader.document(), expected);
-  }
 });
 
 test("an edit on a transferred component refreshes the owner's cached picture and references", t => {
@@ -267,29 +255,6 @@ test("the editor updates individual items and Undo restores the previous cover",
   set({ imageRef: picture(1), imageLinks });
   set({ imageRef: null, imageLinks });
   assert.deepEqual(peer.document().rows[0]?.imageLinks, imageLinks);
-});
-
-test("a pre-conversion restore retains later item records without showing the new beat or losing its image", t => {
-  const original = convertedScript(structureScript({ A: "first" }));
-  const old = cut(original.doc), peer = session(convertGalleryHead(state(original.doc), [old]).state);
-  t.after(() => { peer.close(); original.close(); });
-  const made = peer.commands.splitRow(anchor(peer, 2));
-  assert.equal(made.kind, "written");
-  assert.ok(made.created);
-  assert.equal(peer.commands.setField({ kind: "gallery", id: made.created }, { imageRef: picture(4) }).kind, "written");
-  const later = cut(peer.ydoc);
-  const restore = (marker: Uint8Array) => {
-    const update = prepareNativeHistoryRestore(peer.encodeState(), marker).update;
-    assert.ok(update);
-    Y.applyUpdate(peer.ydoc, update);
-    assert.equal(peer.ydoc.getMap("meta").get("format"), 2);
-  };
-  restore(old);
-  assert.deepEqual(peer.document().rows.map(row => row.id), ["A"]);
-  assert.deepEqual(peer.pictureReferences().required, []);
-  assert.ok(peer.pictureReferences().tracked.includes(picture(4).sha256));
-  restore(later);
-  assert.deepEqual(peer.document().rows[1]?.imageRef, picture(4));
 });
 
 test("the editor replaces a joined cover and Undo restores the contributor", t => {

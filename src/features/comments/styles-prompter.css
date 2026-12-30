@@ -2,3 +2,4 @@
     text-decoration-thickness: 0.07em;
     text-underline-offset: 0.28em;
   }
+  .prompter-line .cmt-anchor.resolved, .prompter.pp-no-underlines .prompter-line .cmt-anchor { text-decoration: none; }

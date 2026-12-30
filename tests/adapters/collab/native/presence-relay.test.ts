@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { TestContext } from "node:test";
-import { openNativeRelay } from "../../../../src/adapters/collab/native/relay.ts";
+import { openFormat4Relay } from "../../../../src/adapters/collab/format4/relay.ts";
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
 import type { PresencePeer, PresenceProfile } from "../../../../src/application/collaboration/presence.ts";
 import { openRelayFixture, seedRelaySession } from "./relay-harness.ts";
@@ -23,7 +23,7 @@ async function presenceRoom(t: TestContext) {
     const session = openNativeSession({ kind: "stored-script", state }, sessionOptions);
     let peers: readonly PresencePeer[] = [];
     const seen: string[][] = [];
-    const relay = openNativeRelay(session, {
+    const relay = openFormat4Relay(session, {
       url, name: "relay-script", token: "test-token", sessionOptions,
       onEvent: () => signals.notify(),
       onPresence(next) {

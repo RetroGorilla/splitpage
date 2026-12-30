@@ -153,7 +153,7 @@ function createNativeReplicaIpc(userData: string, readNativeMembership: typeof R
     manage?: (record: NativeMembershipRecord) => Promise<NativeMembershipRecord>, catalogue?: {
     readonly note: (name: string, entry: unknown) => Promise<boolean>;
     readonly forgot: (name: string) => Promise<void>;
-    readonly detached: (name: string) => void;
+    readonly detached: (name: string) => Promise<boolean>;
     readonly focus: (name: string, leaseOwner?: number) => boolean;
   }): Promise<NativeReplicaReply> {
     if (catalogue && Array.isArray(request) && typeof request[1] === "string" && SCRIPT_ID.test(request[1])) {
@@ -200,7 +200,7 @@ function createNativeReplicaIpc(userData: string, readNativeMembership: typeof R
     }
     const lease = leases.get(name);
     if (!lease || lease.close || lease.owner !== owner || lease.id !== id) return CLOSED;
-    if (op === "close") { await release(name, lease); catalogue?.detached(name); return STORED; }
+    if (op === "close") { await release(name, lease); void catalogue?.detached(name); return STORED; }
     if (op === "membership" && manage) return manageMembership(lease, manage);
     return enqueue(lease, async (replica): Promise<NativeReplicaReply> => {
       if (request[0] === "read") return { kind: "read", entries: replica.read(request[3]) };
@@ -211,9 +211,12 @@ function createNativeReplicaIpc(userData: string, readNativeMembership: typeof R
         return STORED;
       }
       if (request[0] === "forget") {
+        // why: until the stored state says the tab has left, the next start opens the shared script and hides the draft
+        if (catalogue && !await catalogue.detached(name)) return failure(null);
         await files.remove(name);
         lease.forgotten = true;
-        await catalogue?.forgot(name);
+        // why: the copy is gone, so a leftover row in Recent must not be reported as a copy that stayed
+        try { await catalogue?.forgot(name); } catch { }
         return STORED;
       }
       if (request[0] === "membership") {

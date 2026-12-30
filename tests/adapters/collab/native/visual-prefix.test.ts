@@ -5,7 +5,6 @@ import * as Y from "yjs";
 import { readNativeOnce } from "../../../../src/adapters/collab/native/reader.ts";
 import { declareNativeRoots } from "../../../../src/adapters/collab/native/roots.ts";
 import { convertGalleryHead } from "../../../../src/adapters/collab/native/convert-gallery.ts";
-import { prepareNativeHistoryRestore } from "../../../../src/adapters/collab/native/restore.ts";
 import { parseSplitpageFile } from "../../../../src/adapters/formats/splitpage-file.ts";
 import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
 import { convertJoinHead, returningJoinCopy } from "../../../../src/adapters/collab/native/convert-joins.ts";
@@ -201,11 +200,6 @@ for (const format of [1, 2]) test(`offline recovery and format ${format} history
     assert.equal(recovered.rows[0]?.audioText, "Xab / cdef");
     assert.equal(returningJoinCopy(current, input).kind, "covered");
     assert.deepEqual(a.encodeState(), current);
-    const { update } = prepareNativeHistoryRestore(current, marker);
-    assert.ok(update);
-    receive(a, update);
-    assert.deepEqual(exchange(a, b), [["ab / cdef", ""]]);
-    assert.equal(a.ydoc.getMap("meta").get("format"), 3);
     assert.deepEqual(source.encodeState(), input);
   } finally { a.close(); b.close(); source.close(); device.close(); }
 });
@@ -2610,18 +2604,13 @@ test("An inactive join after an empty member uses the text of the entire upper r
   }
 });
 
-for (const restore of [true, false]) for (const adjacent of [false, true]) test(`Rejoin after removal, restore ${restore}, adjacent ${adjacent}`, t => {
+for (const adjacent of [false, true]) test(`Rejoin after undoing a removal, adjacent ${adjacent}`, t => {
   const [a, b] = setup(t, false, adjacent ? ["ab"] : ["ab", "cd"]);
   const id = adjacent ? written(a.commands.insertAdjacentBeat("A", "below")).created : "B";
   if (adjacent) written(a.commands.typeText(anchor(a, 0, 0, id), "cd", {}));
   const original = exchange(a, b);
-  const marker = Y.encodeSnapshotV2(Y.snapshot(a.ydoc));
   written(a.commands.removeRows([id]));
-  if (restore) {
-    const { update } = prepareNativeHistoryRestore(a.encodeState(), marker);
-    assert.ok(update);
-    receive(a, update);
-  } else written(a.commands.undo());
+  written(a.commands.undo());
   assert.deepEqual(exchange(a, b), original);
   written(a.commands.joinRow(id, "A", " / "));
   written(a.commands.replaceText(anchor(a, 0, 3, id), [{ text: " - ", marks: {} }]));
@@ -2631,7 +2620,7 @@ for (const restore of [true, false]) for (const adjacent of [false, true]) test(
   assert.deepEqual(exchange(a, b), [["ab  - cd", ""]]);
 });
 
-test("Restoring across the upgrade rejects a legacy cut that could not pass conversion", t => {
+test("Conversion rejects a legacy cut that was incomplete when it was made", t => {
   const old = open(seed({ rows: [{ id: "A", audioText: "g" }, { id: "B", audioText: "" }, { id: "C", audioText: "i" }] }));
   t.after(() => old.close());
   const records = old.ydoc.getMap<Y.Map<unknown>>("beats"), rank = records.get("B")?.get("rank");
@@ -2646,26 +2635,7 @@ test("Restoring across the upgrade rejects a legacy cut that could not pass conv
   record.set("rank", rank);
   const bytes = old.encodeState();
   assert.throws(() => convertJoinHead(bytes, [cut]), /malformed/);
-  const converted = convertJoinHead(bytes);
-  assert.throws(() => prepareNativeHistoryRestore(converted.state, cut), /malformed/);
-});
-
-test("Restoring a cut with an orphaned boundary keeps the old joined row intact", t => {
-  const [a, b] = setup(t, false, ["g", "", "i"]);
-  const records = a.ydoc.getMap<Y.Map<unknown>>("beats");
-  const rank = records.get("B")?.get("rank");
-  records.delete("B");
-  written(a.commands.joinRow("C", "A", ""));
-  const cut = Y.encodeSnapshotV2(Y.snapshot(a.ydoc));
-  assert.deepEqual(exchange(a, b), [["gi", ""]]);
-  const record = new Y.Map<unknown>();
-  records.set("B", record);
-  record.set("rank", rank);
-  assert.deepEqual(exchange(a, b), [["g", ""], ["", ""], ["i", ""]]);
-  const { update } = prepareNativeHistoryRestore(a.encodeState(), cut);
-  assert.ok(update);
-  receive(a, update);
-  assert.deepEqual(exchange(a, b), [["gi", ""]]);
+  assert.ok(convertJoinHead(bytes).state.length);
 });
 
 for (const reverse of [false, true]) {
@@ -3357,12 +3327,6 @@ for (const reverse of [false, true]) {
       written(a.commands.redo());
       assert.deepEqual(exchange(a, b), [["abc / dhe", deskVisuals], ["reef", ""]]);
       written(b.commands.redo());
-      assert.deepEqual(exchange(a, b), after);
-      const marker = Y.encodeSnapshotV2(Y.snapshot(a.ydoc));
-      written(a.commands.undo());
-      const { update } = prepareNativeHistoryRestore(a.encodeState(), marker);
-      assert.ok(update);
-      receive(a, update);
       assert.deepEqual(exchange(a, b), after);
     });
   }

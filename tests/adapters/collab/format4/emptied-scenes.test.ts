@@ -190,6 +190,79 @@ test("a beat put back from history returns to its hidden scene, wherever that st
   });
 });
 
+const moveKitchen: Change = session => { written(session.commands.moveBlocks([{ kind: "beat", id: "K" }], null)); };
+const savedKitchen = (session: Session) => {
+  const saved = session.historyOutline().flatMap(entry => "beat" in entry && entry.beat.id === "K" ? [entry.beat] : [])[0];
+  assert.ok(saved);
+  return saved;
+};
+const cutScene = (scene: string, beat: string, left: string): Change => session => {
+  const order = left.split(" ").map(id => ({ kind: id.startsWith("H") ? "heading" as const : "beat" as const, id }));
+  assert.equal(session.commands.writerEdit({ order, create: [], splices: [], marks: [], removeBeats: [beat], removeHeadings: [scene],
+    removeComments: [], paragraphs: [], stamped: [] }, { by: "Ann", at: "2026-12-29T00:00:00.000Z" }).kind, "written");
+};
+
+test("a beat put back from history stands where its scene was when that header is gone, never above the first scene", t => {
+  for (const [remove, expected] of [
+    [moveKitchen, "[Intro] alpha kitchen [Garden] garden zulu kitchen"],
+    [cutScene("HK", "K", "HA A HG G Z"), "[Intro] alpha kitchen [Garden] garden zulu"]
+  ] as const) everyOrder(t, (ann, ben, meet) => {
+    const saved = savedKitchen(ann);
+    remove(ann);
+    meet();
+    written(ben.commands.putBack(saved));
+    meet(expected);
+  });
+  const { ann } = people(t, 2001, 3001);
+  const saved = savedKitchen(ann);
+  cutScene("HK", "K", "HA A HG G Z")(ann);
+  cutScene("HA", "A", "HG G Z")(ann);
+  written(ann.commands.putBack(saved));
+  assert.equal(shown(ann), "[Garden] kitchen garden zulu");
+});
+
+test("a beat put back from history returns to its own scene when the beat beside it was moved to another", t => {
+  everyOrder(t, (ann, ben, meet) => {
+    const sink = written(ann.commands.insertAdjacentBeat("G", "below", undefined, undefined, "sink")).created;
+    meet();
+    const saved = ann.historyOutline().flatMap(entry => "beat" in entry && entry.beat.id === "G" ? [entry.beat] : [])[0];
+    assert.ok(saved);
+    removeBeat("G")(ann);
+    written(ben.commands.moveBlocks([{ kind: "beat", id: sink }], { kind: "beat", id: "A" }));
+    meet("[Intro] sink alpha [Kitchen] kitchen [Garden] zulu");
+    written(ann.commands.putBack(saved));
+    meet("[Intro] sink alpha [Kitchen] kitchen [Garden] garden zulu");
+  });
+});
+
+test("a beat put back from history does not follow a neighbour out of its scene when that move removed the header", t => {
+  everyOrder(t, (ann, ben, meet) => {
+    const sink = written(ann.commands.insertAdjacentBeat("K", "below", undefined, undefined, "sink")).created;
+    meet();
+    const saved = savedKitchen(ann);
+    removeKitchen(ann);
+    meet();
+    written(ben.commands.moveBlocks([{ kind: "beat", id: sink }], null));
+    meet("[Intro] alpha [Garden] garden zulu sink");
+    written(ann.commands.putBack(saved));
+    meet("[Intro] alpha kitchen [Garden] garden zulu sink");
+  });
+});
+
+test("a beat put back from history stands beside its old neighbour in the scene above when a person removed the header between them", t => {
+  everyOrder(t, (ann, ben, meet) => {
+    written(ann.commands.insertAdjacentBeat("K", "above", undefined, undefined, "sink"));
+    meet();
+    const saved = savedKitchen(ann);
+    removeKitchen(ann);
+    meet();
+    written(ben.commands.removeHeading("HK"));
+    meet("[Intro] alpha sink [Garden] garden zulu");
+    written(ann.commands.putBack(saved));
+    meet("[Intro] alpha sink kitchen [Garden] garden zulu");
+  });
+});
+
 test("beats Write puts at the end of the scene above, or in place of a scene's only beat, land in the scene they are shown in", t => {
   const edit = (session: Session, order: string, fields: { removeBeats?: string[]; removeHeadings?: string[] }) => {
     assert.equal(session.commands.writerEdit({
@@ -233,7 +306,7 @@ test("one Write edit that removes two headers, each below a deleted scene, moves
   assert.equal(shown(session), "[A] a [X] x [B] b [C] c [Y] y [D] d [E] e");
 });
 
-interface Beat { id: string; state: "shown" | "archived" | "deleted" }
+interface Beat { id: string; state: "shown" | "archived" | "deleted" | "removed header" }
 interface Scene { id: string; beats: Beat[] }
 type Script = Scene[];
 function place({ beats }: Scene, at: number, id: string) {
@@ -289,7 +362,7 @@ test("random deletes, archives, restores, put backs, header removals, adds, undo
           written(session.commands.removeHeading(header.id));
           step(() => {
             const at = model.indexOf(header), above = model.slice(0, at).findLast(holds) ?? model[0];
-            above?.beats.push(...header.beats);
+            above?.beats.push({ id: header.id, state: "removed header" }, ...header.beats);
             model.splice(at, 1);
           });
         } break;
@@ -308,10 +381,15 @@ test("random deletes, archives, restores, put backs, header removals, adds, undo
             log.push("put back " + gone + " as " + created);
             step(() => {
               const { left, right, scene } = beat.placement, near = beats("shown");
-              const home = model.find(item => item.id === (scene ?? "")) ?? model[0];
+              const home = model.find(item => item.id === (scene ?? ""));
+              const all = model.flatMap(item => item.beats), header = all.findIndex(entry => entry.id === scene);
+              const above = all.slice(0, Math.max(0, header)).findLast(entry => entry.state === "shown"), first = near[0];
               if (left !== null && near.includes(left)) { const beside = spot(left); place(beside.scene, beside.at + 1, created); }
               else if (right !== null && near.includes(right)) { const beside = spot(right); place(beside.scene, beside.at, created); }
               else if (home) place(home, 0, created);
+              else if (above) { const beside = spot(above.id); place(beside.scene, beside.at + 1, created); }
+              else if (first) { const beside = spot(first); place(beside.scene, beside.at, created); }
+              else if (model[0]) place(model[0], 0, created);
             });
           } else if (random(3) === 0) {
             log.push("reopen");
@@ -320,7 +398,7 @@ test("random deletes, archives, restores, put backs, header removals, adds, undo
             session = open(state, 2002 + turn);
             past = [];
             future = [];
-            model = model.map(scene => ({ ...scene, beats: scene.beats.filter(beat => beat.state !== "deleted") })).filter(scene => !scene.id || scene.beats.length);
+            model = model.map(scene => ({ ...scene, beats: scene.beats.filter(beat => beat.state === "shown" || beat.state === "archived") })).filter(scene => !scene.id || scene.beats.length);
           }
         }
       }

@@ -6,6 +6,7 @@ export interface PrompterWordPlace {
   readonly from: number;
   readonly offset: number;
   readonly words: readonly string[];
+  readonly word: number;
 }
 
 export interface PrompterLineBreaks {
@@ -53,6 +54,32 @@ export function firstSurvivingBeat(
   return -1;
 }
 
+export function keptBeat(
+  rowIds: readonly string[],
+  from: number,
+  index: ReadonlyMap<string, number>,
+  nonEmptyBeat: (from: number, dir: number) => number,
+  last: number
+): number {
+  const kept = firstSurvivingBeat(rowIds, index, from);
+  const beat = kept === -1 ? -1 : nonEmptyBeat(kept, 1);
+  return beat !== -1 ? beat : nonEmptyBeat(kept === -1 ? last : kept, -1);
+}
+
+// why: a co-writer's split or join changes no word and reorders no surviving beat, so each word keeps its index
+export function onlyRegrouped(
+  rowIds: readonly string[],
+  rowIdsNow: readonly string[],
+  words: readonly { readonly el: Node }[],
+  wordsNow: readonly { readonly el: Node }[]
+): boolean {
+  const ids = new Set(rowIds), idsNow = new Set(rowIdsNow);
+  if (rowIds.length === rowIdsNow.length && rowIdsNow.every((id) => ids.has(id))) return false;
+  const stayed = rowIds.filter((id) => idsNow.has(id)), stayedNow = rowIdsNow.filter((id) => ids.has(id));
+  if (stayed.some((id, i) => id !== stayedNow[i])) return false;
+  return words.length === wordsNow.length && words.every((word, i) => word.el.textContent === wordsNow[i]?.el.textContent);
+}
+
 export function offsetAfterEdit(
   place: Pick<PrompterWordPlace, "offset" | "words">,
   words: readonly string[]
@@ -87,9 +114,15 @@ export function resolveWordAtPlace(
   beatWordStart: readonly number[],
   beatWordEnd: readonly number[],
   wordCount: number,
-  wordsInBeat: (start: number, end: number) => readonly string[]
+  wordsInBeat: (start: number, end: number) => readonly string[],
+  regrouped = false
 ): number {
   if (!wordCount) return -1;
+  if (regrouped) {
+    const beat = index.get(place.rowIds[place.from] as string);
+    const now = beat === undefined ? [] : wordsInBeat(beatWordStart[beat] as number, beatWordEnd[beat] as number);
+    if (now.length !== place.words.length || now.some((word, i) => word !== place.words[i])) return place.word;
+  }
   for (let i = place.from; i < place.rowIds.length; i++) {
     const beat = index.get(place.rowIds[i] as string);
     if (beat === undefined) continue;

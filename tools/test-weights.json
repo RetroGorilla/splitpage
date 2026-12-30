@@ -529,7 +529,6 @@
   "tests/adapters/collab/native/gallery-items.test.ts": 291,
   "tests/adapters/collab/native/gallery-migration.test.ts": 1704,
   "tests/adapters/collab/native/gallery-ownership.test.ts": 15861,
-  "tests/adapters/collab/native/gallery-return.test.mjs": 2382,
   "tests/adapters/collab/native/guarded-delivery.test.ts": 755,
   "tests/adapters/collab/native/guest-password-reentry.test.ts": 28217,
   "tests/adapters/collab/native/history-diff.test.ts": 916,
