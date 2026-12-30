@@ -9,6 +9,7 @@ import type { NativeAnchorReads } from "./native-anchors.ts";
 import { draftEndpoint, resolveDraftEndpoint } from "./native-draft-endpoints.ts";
 import type { SelectionCapture, TrackedPaint, TypedText } from "./native-draft-endpoints.ts";
 import { narrationSurfaceOf, shownNarrationSurface, shownWriterBeat, visualTextSurface, writerNarration, writerSelectionCells } from "./native-narration-surfaces.ts";
+import { STALE } from "./native-refusals.ts";
 import { documentReader } from "./ports/document.ts";
 import { NATIVE_REMOVED_TYPING, NATIVE_SPLIT_TYPING } from "./ports/shared-command-notices.ts";
 
@@ -17,19 +18,20 @@ interface MoveEndpoint {
   readonly offset: number;
 }
 
+type MoveCapture = Pick<SelectionCapture, "indices" | "inserted" | "removed">;
+
 interface MoveSelectionPorts {
   readonly native: NativeAnchorReads & Pick<ReturnType<typeof openNativeSession>, "narrationHtml" | "narrationOffset" | "titleOffset" | "trackNarrationPaint">;
   readonly session: Pick<SharedDocumentSession, "refuse">;
   readonly paintIsCurrent: () => boolean;
   readonly typed: () => TypedText | null;
   readonly pressRefusal: () => string | null;
-  readonly finish: (selection: SelectionCapture) => string | null;
+  readonly finish: (selection: MoveCapture) => string | null;
   readonly flush: (cell: Element, selection: CellRange) => { readonly cell: Element; readonly selection: CellRange; readonly stale?: true } | string;
   readonly publish: () => void;
 }
 
 const ROW_MENU_BUTTON = '#rows [data-action="row-menu"]';
-const STALE = "native-selection-stale";
 
 export function createMoveSelection({ native, session, paintIsCurrent, typed, pressRefusal, finish, flush, publish }: MoveSelectionPorts) {
   const { caretAnchor } = nativeAnchors(native);
@@ -135,7 +137,7 @@ export function createMoveSelection({ native, session, paintIsCurrent, typed, pr
     }
     const start = capture(backward ? head : anchor, 0), end = capture(backward ? anchor : head, -1);
     if (!start || !end) return null;
-    const selection: SelectionCapture = { indices: [start.preview?.index ?? null, end.preview?.index ?? null] };
+    const selection: MoveCapture = { indices: [start.preview?.index ?? null, end.preview?.index ?? null] };
     const reason = finish(selection);
     if (reason) return { kind: "refused", reason } as const;
     if (selection.removed) return { kind: "refused", reason: selection.removed === "discarded" ? NATIVE_REMOVED_TYPING : selection.removed === "refused" ? NATIVE_SPLIT_TYPING : "missing" } as const;

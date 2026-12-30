@@ -1,7 +1,8 @@
 import type { openNativeSession } from "../../adapters/collab/native/session.ts";
-import type { NativeTextRange, NativeUndoSelection } from "../../adapters/collab/native/text-commands.ts";
+import type { NativeTextRange, NativeUndoSelection, NativeUndoSelectionInput } from "../../adapters/collab/native/text-commands.ts";
+import type { FlowPos, FlowRange } from "../../core/flow/flow.ts";
 
-export type NativeAnchorReads = Pick<ReturnType<typeof openNativeSession>, "commands" | "narrationCaret" | "visualCaret" | "visualPoint">;
+export type NativeAnchorReads = Pick<ReturnType<typeof openNativeSession>, "commands" | "anchorProjectedCaret" | "narrationCaret" | "visualCaret" | "visualPoint">;
 
 export function nativeAnchors(native: NativeAnchorReads) {
   function nativeRange(column: "visual" | "narration", beat: string, from: number, to = from): NativeTextRange | null {
@@ -25,5 +26,20 @@ export function nativeAnchors(native: NativeAnchorReads) {
     return anchored.kind === "anchored" ? anchored.range : null;
   }
 
-  return { nativeRange, shownVisualSelection, caretAnchor };
+  function writerAnchor(point: FlowPos) {
+    if (point.kind === "heading") {
+      const anchored = native.commands.anchorText({ beat: point.sceneId, cell: "name" }, point.offset);
+      return anchored.kind === "anchored" ? anchored.range : null;
+    }
+    const nativePoint = native.narrationCaret(point.rowId, point.offset);
+    return nativePoint ? caretAnchor(nativePoint.beat, nativePoint.offset) : native.anchorProjectedCaret(point.rowId, false, point.offset);
+  }
+
+  function writerSelection(range: FlowRange | null): NativeUndoSelectionInput | null {
+    if (!range) return null;
+    const anchor = writerAnchor(range.anchor), head = writerAnchor(range.head);
+    return anchor && head ? { anchor, head } : null;
+  }
+
+  return { nativeRange, shownVisualSelection, caretAnchor, writerSelection };
 }

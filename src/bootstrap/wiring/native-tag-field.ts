@@ -23,6 +23,7 @@ import { scriptCellOf } from "../richtext.ts";
 import { nativeAnchors } from "./native-anchors.ts";
 import type { NativeAnchorReads } from "./native-anchors.ts";
 import { visualTextSurface } from "./native-narration-surfaces.ts";
+import { UNSUPPORTED } from "./native-refusals.ts";
 import { currentPlainTags } from "./plain-tags.ts";
 import { documentReader } from "./ports/document.ts";
 import { notices } from "./ports/effects.ts";
@@ -43,16 +44,14 @@ interface VisualTagFieldPorts {
   readonly native: NativeAnchorReads & Pick<ReturnType<typeof openNativeSession>, "document" | "captureJoinedRange" | "captureTagMentions" | "captureTextIdentity" | "resolveTextSelection">;
   readonly session: Pick<SharedDocumentSession, "refuse">;
   readonly now: () => number;
-  readonly ready: () => boolean;
+  readonly leaveTypedTag: () => boolean;
   readonly selectedText: (cell: HTMLElement) => VisualSelection | null;
   readonly admissionRefusal: () => string | null;
   readonly refuse: (reason: string) => void;
   readonly publish: () => void;
 }
 
-const UNSUPPORTED = "native-input-unavailable";
-
-export function createVisualTagField({ native, session, now, ready, selectedText, admissionRefusal, refuse, publish }: VisualTagFieldPorts) {
+export function createVisualTagField({ native, session, now, leaveTypedTag, selectedText, admissionRefusal, refuse, publish }: VisualTagFieldPorts) {
   const { nativeRange, shownVisualSelection } = nativeAnchors(native);
   let tagField: {
     readonly beat: string;
@@ -116,7 +115,7 @@ export function createVisualTagField({ native, session, now, ready, selectedText
 
   function pickVisualTag(cell: HTMLElement): void {
     closeTagField(false);
-    if (!ready()) return;
+    if (!leaveTypedTag()) return;
     const change = currentPlainTags()?.openSharedChange(cell);
     if (change !== undefined) {
       if (change) notices.show(TAG_REFUSAL_NOTICE[change], "warn");

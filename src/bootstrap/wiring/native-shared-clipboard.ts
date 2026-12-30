@@ -198,7 +198,7 @@ export function writeSharedTextCopy(data: DataTransfer, piece: readonly Run[]): 
   return true;
 }
 
-export function separatePastedPlaces(doc: DocumentShape, rest: readonly Run[], from: number, pasted: readonly Run[], brought?: ReadonlySet<string>) {
+function separatePastedPlaces(doc: DocumentShape, rest: readonly Run[], from: number, pasted: readonly Run[], brought?: ReadonlySet<string>) {
   const places = separatePlaces(doc.productionTags,
     () => mentionedTagKeys(doc.rows.flatMap(row => [scriptCellOf(row.visualText), scriptCellOf(row.audioText)])), () => randomIds.id("t"));
   const after = [...sliceCell(rest, 0, from), ...pasted, ...sliceCell(rest, from)];
@@ -287,7 +287,7 @@ interface CellPasteTarget {
   readonly shared: boolean;
 }
 
-export type PreparedPaste = Extract<ReturnType<typeof prepareCellPaste>, { kind: "insert" }>;
+export type PreparedInsertion = Extract<ReturnType<typeof prepareCellPaste>, { kind: "insert" }>;
 
 export function prepareCellPaste({ paste, text, links, cell, model, from, to, field, beat, writer, live, nonce, shared }: CellPasteTarget) {
   const { html, pictures, videoFiles, drop } = paste, rest = deleteRange(model, from, to), inWriter = !!cell.closest("#writer");
