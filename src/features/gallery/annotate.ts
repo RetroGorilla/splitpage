@@ -20,6 +20,7 @@ interface AnnotatorState {
   original: ImageRef;
   name: string;
   committing: boolean;
+  restoredAt: number;
   armed: boolean;
   armTimer: ReturnType<typeof setTimeout> | null;
   returnFocus: HTMLElement | SVGElement | null;
@@ -56,6 +57,7 @@ export function openAnnotator(rowId: string, at: number) {
     original: (original as ImageRef),
     name: slot.name || "",
     committing: false,
+    restoredAt: 0,
     armed: false,
     armTimer: null,
     returnFocus: document.activeElement as HTMLElement | SVGElement | null
@@ -184,8 +186,9 @@ function done() {
   if (!pen.changed()) { closeAnnotator(); return; }
   if (locate() === -1) { lost(); return; }
   if (!marks.length) { save(null, marks); return; }
-  const mine = ed;
+  const mine = ed as AnnotatorState;
   const ctx = (ports as GalleryPorts).ownership.capture();
+  mine.restoredAt = (ports as GalleryPorts).collaboration.restoredThrough();
   pen.setSaving(true);
   pen.setStatus("Saving…");
   pen.paint();
@@ -317,11 +320,8 @@ export function startAnnotate(given: GalleryPorts): GalleryMount {
         text: s.text, ready: s.ready, at: ed.at, w: s.w, h: s.h } : null;
     }
   }; }, function (withdraw) { withdrawHook = withdraw; });
-  let lastRestore = given.collaboration.snapshot().restoredSequence;
-  const offRestore = given.collaboration.onChange(({ restoredSequence }) => {
-    const restored = restoredSequence !== null && restoredSequence !== lastRestore;
-    lastRestore = restoredSequence;
-    if (restored && mine?.isSaving()) scriptChanged();
+  const offRestore = given.collaboration.onChange(() => {
+    if (ed && mine?.isSaving() && given.collaboration.restoredThrough() > ed.restoredAt) scriptChanged();
   });
   let disposed = false;
   return {
