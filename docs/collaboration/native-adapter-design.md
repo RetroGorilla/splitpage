@@ -1452,18 +1452,30 @@ the tracked origin (section 2).
 
 - Undo takes back only the presser's changes. A press can pass over spent steps (E11) or change only a removed
   row's hidden record (E14).
-- Undo leaves a single value alone when someone else wrote the one that shows, also after the undoer replaced that
-  one and brought it back with Undo (2026-12-30). Yjs passes over any value it brought back itself and would write an
-  older one over it, without asking `deleteFilter`. So before each press `shot-undo.ts` looks at the values written
-  after each one the step replaced, and takes that one out of the step's `deletions` when a brought-back value that is
-  not the step's own shows. The rest of the step is still undone, and nothing is stored. When nothing is left to undo,
-  the press ends there with the notice for a used-up step, as it does for a kept shot.
+- Undo and Redo only bring back the presser's own changes, and never override someone else's (Owner, 2026-12-30). A
+  single value (a length, a note, an owner, a shot's prop, a file path) comes back unless someone else has written or
+  cleared it since. Then it stays as it is, the rest of the step is still undone, and nothing is stored. When nothing is
+  left to undo, the press ends there with the notice for a used-up step, as it does for a kept shot.
+  - Exception (Owner, 2026-11-09): the same value set by two people at the same time is one change that either of them
+    can undo; the other's later Undo changes nothing and is used up. "At the same time" means that both replaced the same
+    stored value. An equal value set after seeing the other's, or a different one, belongs to its writer and stays.
+  - How: `ignoreRemoteMapChanges` lets Yjs bring back every value a step replaced. Before a press, `others-values.ts`
+    reads the values written after each one and takes it out of the step's `deletions` when someone else's change shows.
+    A cleared key does not name who cleared it, so the module remembers, in memory, which values one's own presses
+    removed; any other missing value was cleared by someone else. The memory lasts as long as the Undo history.
+    This departs from the documented Yjs API (AGENTS.md, rule 12), with the owner's decision of 2026-12-30.
+  - Limits. When someone else's Undo brings one's own value back, it is stored as theirs and one's own Undo may leave it.
+    When a step set a value where none stood and someone else has replaced or cleared it since, the press goes on to the
+    next older step. When one person undoes before the two copies have met, the other's identical change can still
+    arrive and stay.
+  - [Random histories](../../tests/adapters/collab/native/own-undo-histories.test.ts),
+    [identical changes](../../tests/adapters/collab/native/identical-changes-undo.test.ts).
 - An older redo that would replace someone else's later change returns false: the press is used up and nothing
   changes (E15 histories 9 and 10).
 - Undoing a removal brings back others' unseen visual text, status, fields, visual tags (40 of 40 generated
   histories each) and a single unseen move (80 of 80), but not an unseen narration tag (0 of 80). An unseen join or
   unjoin takes effect (E14).
-- After two writes at once to one field, the winner's undo leaves it empty: rank, status, join (E15) and beat extra fields.
+- After two different writes at once to one field, the winner's undo leaves it empty: rank, status, join (E15) and beat extra fields.
 - Undoing a creation removes everything written into it, seen or unseen (E11, E14); see section 10 for a row cut
   and restored meanwhile. B-roll shots are the exception (Owner, 2026-12-29): when the undoer has received a detail
   someone else put on the shot, the shot stays with all its details, and Redo links the line to it again. A detail

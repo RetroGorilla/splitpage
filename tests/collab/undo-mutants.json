@@ -44,6 +44,60 @@
       "tests": [
         "tests/core/flow/visual.test.ts"
       ]
+    },
+    {
+      "label": "Undo brings back an older value over one someone else wrote",
+      "file": "src/adapters/collab/native/others-values.ts",
+      "find": "if (singleValue && othersChangeShows(item, step)) {",
+      "replace": "if (singleValue && !doc) {",
+      "tests": [
+        "tests/adapters/collab/native/own-undo-histories.test.ts"
+      ]
+    },
+    {
+      "label": "Undo takes a value one's own press removed for someone else's",
+      "file": "src/adapters/collab/native/others-values.ts",
+      "find": "if (Y.isDeleted(removedByPresses, id)) continue;",
+      "replace": "",
+      "tests": [
+        "tests/adapters/collab/native/own-undo-histories.test.ts"
+      ]
+    },
+    {
+      "label": "Undo brings back a value someone else cleared",
+      "file": "src/adapters/collab/native/others-values.ts",
+      "find": "if (!inStep || clearedByAnother) return true;",
+      "replace": "if (!inStep) return true;",
+      "tests": [
+        "tests/adapters/collab/native/own-undo-histories.test.ts"
+      ]
+    },
+    {
+      "label": "identical changes made at the same time are two changes",
+      "file": "src/adapters/collab/native/others-values.ts",
+      "find": "return manager.undoing && replacedTheSame &&",
+      "replace": "return !doc && replacedTheSame &&",
+      "tests": [
+        "tests/adapters/collab/native/identical-changes-undo.test.ts"
+      ]
+    },
+    {
+      "label": "a different value written at the same time counts as the step's own",
+      "file": "src/adapters/collab/native/others-values.ts",
+      "find": "&& sameNativeValue(value.content.getContent()[0], lastValueOfStep(replaced, step))",
+      "replace": "",
+      "tests": [
+        "tests/adapters/collab/native/identical-changes-undo.test.ts"
+      ]
+    },
+    {
+      "label": "an equal value written after seeing the step's own counts as the step's own",
+      "file": "src/adapters/collab/native/others-values.ts",
+      "find": "const replacedTheSame = !!value.origin && Y.compareIDs(value.origin, replaced.lastId);",
+      "replace": "const replacedTheSame = !!value.origin;",
+      "tests": [
+        "tests/adapters/collab/native/identical-changes-undo.test.ts"
+      ]
     }
   ]
 }

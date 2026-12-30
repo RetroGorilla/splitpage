@@ -1,5 +1,6 @@
 import * as Y from "yjs";
 import { NATIVE_BROLL_LINE_REMOVED, nativeBrollClaims, nativeBrollMembers, nativeBrollUndoFilter } from "./broll-claims.ts";
+import { keepOthersValues } from "./others-values.ts";
 import type { NativeRoots } from "./roots.ts";
 import { nativeTagEntryUndoFilter } from "./tag-entry-undo.ts";
 import { storedNativeTagAlternatives } from "./tag-fields.ts";
@@ -92,43 +93,17 @@ export function trackNativeChanges(doc: Y.Doc, roots: Records, scope: Constructo
   const answers = new Map<Y.Item, boolean>();
   let steps: Y.UndoManager["undoStack"] = [], restored: ReadonlyMap<string, Y.ID> | null = null;
   const manager = new Y.UndoManager(scope, {
-    trackedOrigins: new Set([origin]), captureTimeout: Infinity,
+    trackedOrigins: new Set([origin]), captureTimeout: Infinity, ignoreRemoteMapChanges: true,
     deleteFilter: item => allowsBrollUndo(item) && allowsTagUndo(item) && !keepsRecord(item)
   });
+  const leaveOthersValues = keepOthersValues(doc, manager);
   doc.on("beforeTransaction", transaction => {
     steps = transaction.origin === manager && manager.undoing ? [...manager.undoStack] : [];
     if (steps.length) answers.clear();
-    const step = steps.at(-1);
-    if (step) leaveOthersValues(transaction, step);
+    const step = transaction.origin === manager ? (manager.undoing ? manager.undoStack : manager.redoStack).at(-1) : null;
+    if (step && leaveOthersValues(transaction, step)) stepsKeepingOthers.add(step);
     restored = null;
   });
-
-  // why: Yjs writes over a value it brought back itself, whoever wrote it, and `deleteFilter` is not asked about that
-  function leaveOthersValues(transaction: Y.Transaction, step: (typeof steps)[number]): void {
-    const { insertions, deletions } = step, taken = Y.createDeleteSet();
-    let left = false;
-    Y.iterateDeletedStructs(transaction, deletions, item => {
-      if (item instanceof Y.Item && !Y.isDeleted(insertions, item.id) && othersValueShows(item, insertions)) {
-        left = true;
-        return;
-      }
-      const { id: { client, clock }, length: len } = item, ranges = taken.clients.get(client);
-      if (ranges) ranges.push({ clock, len });
-      else taken.clients.set(client, [{ clock, len }]);
-    });
-    if (!left) return;
-    step.deletions = Y.mergeDeleteSets([taken]);
-    stepsKeepingOthers.add(step);
-  }
-
-  function othersValueShows({ parentSub, right }: Y.Item, insertions: (typeof steps)[number]["insertions"]): boolean {
-    for (let next = parentSub === null ? null : right; next; next = next.right) {
-      const written = next;
-      while (next.redone) next = Y.getItem(doc.store, next.redone) as Y.Item;
-      if (next !== written && !next.deleted && !Y.isDeleted(insertions, written.id)) return true;
-    }
-    return false;
-  }
 
   function keepsRecord(item: Y.Item): boolean {
     // why: Yjs has taken the step off its stack when it asks, so the stack's length is that step's old place
