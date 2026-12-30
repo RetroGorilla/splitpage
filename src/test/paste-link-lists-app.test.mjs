@@ -38,7 +38,12 @@ const kept = {
   "with a number after a title and its address": [`1. Tides <${A}> 5 times\n2. ${B}`, `<ol>${items(`${copied("Tides")} 5 times`, copied("Boats", B))}</ol>`,
     [`1. ${link("Tides")} 5 times`, `2. ${link("Boats", B)}`]],
   "with the same link twice": [`1. ${A}\n2. ${A}`, `<ol>${items(copied("Tides"), copied("Tide tables"))}</ol>`, [`1. ${link("Tides")}`, `2. ${link("Tide tables")}`]],
-  "with titles and addresses": [`1. [Tides](${A})\n2. Boats (${B})`, `<ol>${TWO}</ol>`, TITLES]
+  "with titles and addresses": [`1. [Tides](${A})\n2. Boats (${B})`, `<ol>${TWO}</ol>`, TITLES],
+  "with letters": [`a. ${A}\nb. ${B}`, `<ol type="a">${TWO}</ol>`, [`a. ${link("Tides")}`, `b. ${link("Boats", B)}`]],
+  "with Roman numerals": [`i. ${A}\nii. ${B}`, `<ol type="i">${TWO}</ol>`, [`i. ${link("Tides")}`, `ii. ${link("Boats", B)}`]],
+  "with a number set on an item": [`1. ${A}\n7. ${B}`, `<ol><li>${copied("Tides")}</li><li value="7">${copied("Boats", B)}</li></ol>`, [`1. ${link("Tides")}`, `7. ${link("Boats", B)}`]],
+  "with a list inside it": [`1. ${A}\n   1. ${B}\n2. ${A}`, `<ol><li>${copied("Tides")}<ol>${items(copied("Boats", B))}</ol></li><li>${copied("Tide tables")}</li></ol>`,
+    [`1. ${link("Tides")}`, `1. ${link("Boats", B)}`, `2. ${link("Tide tables")}`]]
 };
 
 const lost = {
@@ -47,11 +52,18 @@ const lost = {
   "a numbered script line with words": [`5. Open on ${A}`, `<p><b>Open</b> on ${copied("Tides")}</p>`, [`5. Open on ${link(A)}`]],
   "a word in a numbered list": [`1. Not ${A}\n2. ${B}`, `<ol>${TWO}</ol>`, [`1. Not ${link(A)}`, `2. ${link(B, B)}`]],
   "the address of a link with no words in a numbered list": [`1. ${A} ${A}`, `<ol>${items(`${copied("")} ${copied("Tides")}`)}</ol>`, [`1. ${link(A)} ${link(A)}`]],
+  "scene numbers in front of a bulleted list": [`12. ${A}\n13. ${B}`, `<ul>${TWO}</ul>`, [`12. ${link(A)}`, `13. ${link(B, B)}`]],
+  "an initial in front of a link": [`J. ${A}\nHe sits`, `<ol>${items(copied("Smith"), "He sits")}</ol>`, [`J. ${link(A)}`, "He sits"]],
+  "a script number above a list with the same link": [`5. ${A}\nmiddle\n${A}`, `<p>${copied("Sea")}</p><p>middle</p><ul>${items(copied("Tides"))}</ul>`, [`5. ${link(A)}`, "middle", link(A)]],
+  "a repeated address below a numbered list": [`1. ${A}\n2. ${B}\n${A}`, `<ol>${TWO}</ol>`, [`1. ${link(A)}`, `2. ${link(B, B)}`, link(A)]],
+  "a number in front of a title and its address": [`5. Tides ${A}\nHe sits`, `<ul>${items(copied("Tides"), "He sits")}</ul>`, [`5. Tides ${link(A)}`, "He sits"]],
+  "a number on a line without a link": [`1. Tides ${A}\n5. He sits`, `<ul>${items(copied("Tides"), "He sits")}</ul>`, [`1. Tides ${link(A)}`, "5. He sits"], ["Write"]],
   "a number behind a bullet": [`- 5. ${A}`, `<ul>${items(copied("Tides"))}</ul>`, [`- 5. ${link(A)}`]]
 };
 
 for (const mode of ["legacy", "native", "shared"]) for (const place of mode === "legacy" ? ["Split"] : ["Split", "Write"]) {
-  for (const [group, cases] of Object.entries({ kept, lost })) for (const [name, [plain, html, expected]] of Object.entries(cases)) {
+  for (const [group, cases] of Object.entries({ kept, lost })) for (const [name, [plain, html, expected, places = [place]]] of Object.entries(cases)) {
+    if (!places.includes(place)) continue;
     test(`${mode} ${place}: ${group === "kept" ? `a list of links ${name} keeps its titles` : `${name} that only the plain text holds is kept`}`, async t => {
       captureNotices(t);
       await openEditor(t, mode, { schema: 5, title: "Paste", rows: [

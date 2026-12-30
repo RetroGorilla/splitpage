@@ -140,26 +140,37 @@ function counterText(n: number, style: string): string {
   return upper ? text.toUpperCase() : text;
 }
 
+function listItemNumbers(list: Element): (readonly [item: Element, number: number])[] {
+  const ordered = list.tagName === "OL";
+  const items = Array.from(list.children).filter(item => item.tagName === "LI");
+  const step = ordered && list.hasAttribute("reversed") ? -1 : 1;
+  const start = ordered ? listNumber(list.getAttribute("start")) : NaN;
+  let next = (Number.isFinite(start) ? start : step < 0 ? items.length : 1) - step;
+  return items.map(item => {
+    const value = ordered ? listNumber(item.getAttribute("value")) : NaN;
+    next = Number.isFinite(value) ? value : next + step;
+    return [item, next];
+  });
+}
+
+export function listItemLabels(body: Element): Map<Element, string[]> {
+  return new Map(Array.from(body.querySelectorAll("ul, ol")).flatMap(list => listItemNumbers(list).map(([item, number]) =>
+    [item, ["decimal", "lower-alpha", "lower-roman"].map(style => counterText(number, style))] as const)));
+}
+
 function markListItems(body: Element): void {
   body.querySelectorAll("ul, ol").forEach(list => {
     const ordered = list.tagName === "OL";
-    const items = Array.from(list.children).filter(item => item.tagName === "LI");
-    const step = ordered && list.hasAttribute("reversed") ? -1 : 1;
-    const start = ordered ? listNumber(list.getAttribute("start")) : NaN;
     const listStyle = declaredListStyle(list) || typeAttribute(list) || (ordered ? "decimal" : "disc");
-    let next = Number.isFinite(start) ? start : step < 0 ? items.length : 1;
-    items.forEach(item => {
-      const value = ordered ? listNumber(item.getAttribute("value")) : NaN;
-      if (Number.isFinite(value)) next = value;
+    listItemNumbers(list).forEach(([item, number]) => {
       const style = declaredListStyle(item) || typeAttribute(item) || listStyle;
       const counted = /^(decimal|(lower|upper)-(alpha|latin|roman))$/.test(style) || ordered && !/^(disc|circle|square)$/.test(style);
       const holder = numberHolder(item);
       const text = holder.textContent ?? "";
-      const label = counted ? counterText(next, style) : "";
+      const label = counted ? counterText(number, style) : "";
       if (style !== "none" && !startsWithWordListLabel(holder) && (counted ? /^\s*([0-9A-Za-z]+)[.)]\s/.exec(text)?.[1] !== label : !OWN_BULLET.test(text))) {
         holder.prepend(counted ? label + ". " : BULLET);
       }
-      next += step;
     });
   });
 }

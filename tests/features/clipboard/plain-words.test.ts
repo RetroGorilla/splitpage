@@ -163,7 +163,7 @@ for (const [name, held, plain, expected] of [
 }
 
 test("each list item is prepared once, however many lines match none", t => {
-  const items = Array.from({ length: 200 }, (_, at) => ["item " + at]);
+  const items = Array.from({ length: 200 }, (_, at) => ({ forms: ["item " + at], labels: [] }));
   const plain = Array.from({ length: 200 }, (_, at) => "- other " + at).join("\n");
   const prepared = t.mock.method(String.prototype, "normalize");
   assert.equal(lacksWords("Go", plain, items), true);

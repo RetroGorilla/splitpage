@@ -1,5 +1,6 @@
 import { projection } from "../../core/text/runs.ts";
 import type { Run } from "../../core/text/runs.ts";
+import { listItemLabels } from "../common/clipboard-html.ts";
 
 export const LIST_MARKER = /^(?:[•‣⁃∙·▪▫■□●○◦*§o]|[-–—]|[0-9A-Za-z]{1,8}[.)])[^\S\n]+(?!\s)/;
 const BULLET_MARKER = /^[•‣⁃∙·▪▫■□●○◦*§–—-][^\S\n]+/;
@@ -31,11 +32,15 @@ function withoutInlineSyntax(line: string): string {
 
 const MARKS = /\uE000\d+\uE000/g;
 
-type Items = readonly (readonly string[])[];
-type Listed = (rest: string, whole?: boolean) => boolean;
+interface Item { readonly forms: readonly string[]; readonly labels: readonly string[] }
+type Items = readonly Item[];
+type Listed = (rest: string, marker: string, whole?: boolean) => boolean;
+
+const labelIn = (marker: string): string => (marker.match(/[0-9A-Za-z]+(?=[.)])/g)?.at(-1) ?? "").toLowerCase();
 
 // why: a line can hold a link's address in place of its title, so an item is read both ways
 function listItems(body: Element, mark: (href: string, title: string) => string): Items {
+  const labels = listItemLabels(body);
   return Array.from(body.querySelectorAll('li, [style*="mso-list"]'), item => {
     const own = item.cloneNode(true) as Element;
     own.querySelectorAll("ul, ol").forEach(list => { list.remove(); });
@@ -45,7 +50,11 @@ function listItems(body: Element, mark: (href: string, title: string) => string)
     });
     const texts = [...new Set([title, own.textContent])];
     // why: Word writes an item's number as text inside it, so the item's words start after that
-    return item.matches("li") ? texts : texts.flatMap(text => [text, text.trimStart().replace(LETTER_OR_NUMBER_MARKER, "")]);
+    if (!item.matches("li")) return {
+      forms: texts.flatMap(text => [text, text.trimStart().replace(LETTER_OR_NUMBER_MARKER, "")]),
+      labels: [labelIn(LETTER_OR_NUMBER_MARKER.exec(title.trimStart())?.[0] ?? "")]
+    };
+    return { forms: texts, labels: labels.get(item) ?? [] };
   });
 }
 
@@ -53,18 +62,20 @@ function listItems(body: Element, mark: (href: string, title: string) => string)
 function drawnItems(pasted: string): Items {
   return pasted.split("\n").flatMap(line => {
     const text = line.trimStart(), drawn = BULLET_MARKER.exec(text) ?? /^\d{1,3}\.[^\S\n]+/.exec(text);
-    return drawn ? [[text.slice(drawn[0].length)]] : [];
+    return drawn ? [{ forms: [text.slice(drawn[0].length)], labels: [labelIn(drawn[0])] }] : [];
   });
 }
 
 // why: each list item vouches for one line, in order, so it cannot excuse a second line's symbol
-function inOrder(items: Items): Listed {
-  const prepared = items.map(forms => forms.map(joined));
+function inOrder(items: Items, ownLabels = false): Listed {
+  const prepared = items.map(item => ({ forms: item.forms.map(joined), labels: item.labels }));
   let from = 0;
-  return (rest, whole) => {
+  return (rest, marker, whole) => {
     const marked = joined(withoutInlineSyntax(rest)), wanted = [...new Set([marked, marked.replace(MARKS, "")])].filter(Boolean);
     const holds = (item: string) => wanted.some(words => whole ? item === words : item.startsWith(words));
-    const at = prepared.findIndex((forms, index) => index >= from && forms.some(holds));
+    // why: beside an address, a label that is not the item's own can be a scene number or an initial
+    const label = ownLabels || marked !== marked.replace(MARKS, "") ? labelIn(marker) : "";
+    const at = prepared.findIndex(({ forms, labels }, index) => index >= from && (!label || labels.includes(label)) && forms.some(holds));
     if (at >= 0) from = at + 1;
     return at >= 0;
   };
@@ -74,12 +85,12 @@ function inOrder(items: Items): Listed {
 function withoutMarker(line: string, listed: Listed): string {
   const bullet = BULLET_MARKER.exec(line), marker = bullet ?? LETTER_OR_NUMBER_MARKER.exec(line);
   if (!marker) return line;
-  const rest = line.slice(marker[0].length), held = listed(rest);
+  const rest = line.slice(marker[0].length), held = listed(rest, marker[0]);
   return bullet || held ? rest : line;
 }
 
 export function lacksWords(pasted: string, plain: string, items: Items = drawnItems(pasted)): boolean {
-  const listed = inOrder(items);
+  const listed = inOrder(items, plain.search(MARKS) >= 0);
   const lines = plain.replace(/<(?:https?|mailto):[^>\s]*>/gi, " ").split("\n").map(line => {
     const text = line.trimStart();
     // why: LIST_MARKER leaves an outline number such as 1.1. to count as words
@@ -160,7 +171,7 @@ function withoutSyntax(lines: readonly string[], listed: Listed): string[] {
     .map(line => {
       const text = line.trimStart().replace(QUOTE, ""), marker = MARKDOWN_MARKER.exec(text)?.[0];
       const rest = text.slice(marker?.length ?? 0);
-      const bare = marker ? listed(rest, true) ? rest : text : withoutMarker(text, listed);
+      const bare = marker ? listed(rest, marker, true) ? rest : text : withoutMarker(text, listed);
       return withoutInlineSyntax(bare.replace(QUOTE, "")).replace(/\s+\|\s+/g, " ").replace(/^\||\|$/g, "").replace(MARKS, " ");
     });
 }
@@ -207,7 +218,15 @@ export function losesSplitWords(parse: () => Element, plain: string, cell: reado
   const kept = new Map(links.map((href, at) => [sameAddress(href), ` \uE000${at}\uE000 `]));
   const written = replaceAddresses(plain, address => kept.get(address)).split("\n");
   if (!lacksLines(pasted, withoutSyntax(written, () => false).join("\n"))) return false;
-  const body = parse(), listed = inOrder(listItems(body, (href, title) => title.trim() && kept.get(sameAddress(href)) || ""));
+  const body = parse(), copies = new Map<string, number>();
+  for (const mark of written.join("\n").match(MARKS) ?? []) copies.set(mark, (copies.get(mark) ?? 0) + 1);
+  body.querySelectorAll("a[href]").forEach(link => {
+    const mark = kept.get(sameAddress(link.getAttribute("href") ?? ""))?.trim() ?? "";
+    copies.set(mark, (copies.get(mark) ?? 0) - 1);
+  });
+  // why: an address the plain text repeats more often than the HTML links to it has a copy no list item holds
+  const repeated = [...copies.values()].some(count => count > 0);
+  const listed = inOrder(listItems(body, (href, title) => !repeated && title.trim() && kept.get(sameAddress(href)) || ""));
   const wanted = withoutSyntax(withoutMarkdownBlocks(written, body), listed).join("\n"), words = wordsOf(body);
   return [pasted, words].every(held => lacksLines(held, wanted)) && lacksLines(words, plain);
 }
