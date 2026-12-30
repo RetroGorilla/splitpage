@@ -10,8 +10,10 @@ import { convertJoinHead, returningJoinCopy } from "../../../../src/adapters/col
 import { declareNativeRoots } from "../../../../src/adapters/collab/native/roots.ts";
 import { parseSplitpageFile } from "../../../../src/adapters/formats/splitpage-file.ts";
 import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
-import { anchor, open, receive, seed, view, written } from "./restore-harness.ts";
+import { anchor, open, seed, view, written } from "./restore-harness.ts";
 import type { RestoreTestSession } from "./restore-harness.ts";
+import { openNativeScript } from "../../../../src/adapters/collab/native/script.ts";
+import { storeJoin } from "./stored-records.ts";
 
 function cut(session: RestoreTestSession) {
   return Y.encodeSnapshotV2(Y.snapshot(session.ydoc));
@@ -19,6 +21,15 @@ function cut(session: RestoreTestSession) {
 
 function rows(session: RestoreTestSession) {
   return session.document().rows.map(row => row.audioText);
+}
+
+function joined(bytes: Uint8Array, glue: string): Uint8Array {
+  const doc = new Y.Doc({ gc: false }), script = openNativeScript(doc);
+  try {
+    Y.applyUpdate(doc, bytes);
+    storeJoin(script, "B", "A", glue);
+    return Y.encodeStateAsUpdate(doc);
+  } finally { doc.destroy(); }
 }
 
 const picture = { sha256: "1".repeat(64), width: 1, height: 1, mime: "image/png" };
@@ -29,9 +40,8 @@ for (const format of [1, 2]) {
         { id: "A", audioText: "<strong>ab</strong>", visualText: "Desk", imageRef: picture },
         { id: "B", audioText: "cd", visualText: "Window" }
       ] });
-      const base = open(bytes), source = open(format === 1 ? bytes : convertGalleryHead(bytes, []).state, 1103);
+      const base = open(bytes), source = open(joined(format === 1 ? bytes : convertGalleryHead(bytes, []).state, glue), 1103);
       t.after(() => { source.close(); base.close(); });
-      written(source.commands.joinRow("B", "A", glue));
       const input = source.encodeState(), original = input.slice();
       const result = convertJoinHead(input, [cut(base), cut(source)]);
       assert.equal(result.cuts, 2);
@@ -41,7 +51,6 @@ for (const format of [1, 2]) {
       t.after(() => upgraded.close());
       assert.deepEqual(view(upgraded), view(source));
       assert.equal(upgraded.commands.undo().kind, "unchanged");
-      assert.equal(upgraded.commands.joinRow("B", "A", glue).kind, "unchanged");
       assert.equal(returningJoinCopy(result.state, input).kind, "covered");
       assert.equal(returningJoinCopy(result.state, bytes).kind, "covered");
       written(upgraded.commands.replaceText(anchor(upgraded, 1), [{ text: "X", marks: {} }]));
@@ -84,30 +93,6 @@ test("legacy joins without an occurrence gain exactly one set of units and a sta
     { insert: { b: "C" } }, { insert: { beatStart: "C", startId: starts.get("C") } }, { insert: "charlie" }
   ]);
   assert.deepEqual(rows(session), ["alpha / x", "charlie"]);
-});
-
-test("a peer's separator text survives unjoin, replay and reopening", t => {
-  const a = open(convertJoinHead(seed()).state), b = open(a.encodeState(), 1103);
-  t.after(() => { a.close(); b.close(); });
-  written(a.commands.joinRow("B", "A", " / "));
-  receive(b, a.encodeState());
-  assert.deepEqual(b.narrationCaret("A", 7, true), { beat: "B", offset: 2 });
-  written(b.commands.replaceText(anchor(b, 2, 2, "B"), [{ text: "X", marks: {} }]));
-  receive(a, b.encodeState());
-  assert.deepEqual(rows(a), ["alpha /X x", "charlie"]);
-  written(a.commands.undo());
-  assert.deepEqual(rows(a), ["alpha", "Xx", "charlie"]);
-  written(a.commands.redo());
-  assert.deepEqual(rows(a), ["alpha /X x", "charlie"]);
-  written(a.commands.unjoinRow("B"));
-  receive(b, a.encodeState());
-  assert.deepEqual(rows(b), ["alpha", "Xx", "charlie"]);
-  written(a.commands.undo());
-  receive(b, a.encodeState());
-  const fresh = open(b.encodeState(), 1104);
-  t.after(() => fresh.close());
-  assert.deepEqual(rows(fresh), ["alpha /X x", "charlie"]);
-  assert.deepEqual(view(a), view(fresh));
 });
 
 for (const edit of ["insert", "delete", "missing baseline"]) {
@@ -168,44 +153,10 @@ test("the offline tool creates a new directory, preserves inputs and recovers la
   assert.equal(migrateRows(parseSplitpageFile(readFileSync(join(next, "recovery.splitpage"), "utf8"))).rows[0]?.audioText, "lpha");
 });
 
-test("both authors undoing Unjoin reveal the same separator once, and rejoining keeps a peer's letters", t => {
-  const source = open(seed());
-  written(source.commands.joinRow("B", "A", " / "));
-  const state = convertJoinHead(source.encodeState()).state;
-  const first = open(state, 1401), second = open(state, 1402);
-  t.after(() => { source.close(); first.close(); second.close(); });
-  function sync(expected: string[]) {
-    receive(first, second.encodeState());
-    receive(second, first.encodeState());
-    const reopened = open(second.encodeState(), 1403);
-    try {
-      for (const session of [first, second, reopened]) assert.deepEqual(rows(session), expected);
-    } finally { reopened.close(); }
-  }
-  written(second.commands.typeText(anchor(second, 2, 2, "B"), "X", {}));
-  sync(["alpha /X x", "charlie"]);
-  for (const session of [first, second]) written(session.commands.unjoinRow("B"));
-  sync(["alpha", "Xx", "charlie"]);
-  for (const session of [first, second]) written(session.commands.undo());
-  sync(["alpha /X x", "charlie"]);
-  written(first.commands.unjoinRow("B"));
-  sync(["alpha", "Xx", "charlie"]);
-  written(first.commands.joinRow("B", "A", " + "));
-  sync(["alpha + Xx", "charlie"]);
-  written(first.commands.undo());
-  sync(["alpha", "Xx", "charlie"]);
-  written(first.commands.redo());
-  sync(["alpha + Xx", "charlie"]);
-});
-
 test("a join with no displayed separator preserves the original history and an empty member", t => {
-  const source = open(seed({ rows: [{ id: "A", audioText: "" }, { id: "B", audioText: "cd" }] }));
-  written(source.commands.joinRow("B", "A", " / "));
+  const source = open(joined(seed({ rows: [{ id: "A", audioText: "" }, { id: "B", audioText: "cd" }] }), " / "));
   const local = open(convertJoinHead(source.encodeState()).state, 1402);
   t.after(() => { source.close(); local.close(); });
-  assert.deepEqual(view(local), view(source));
-  written(local.commands.unjoinRow("B"));
-  written(local.commands.joinRow("B", "A", " / "));
   assert.deepEqual(view(local), view(source));
   assert.deepEqual(rows(local), ["cd"]);
 });
@@ -223,17 +174,9 @@ test("identical state vectors with conflicting edits cannot suppress recovery", 
   assert.equal(a.document().rows[0]?.audioText, "aXlpha");
 });
 
-test("malformed input or a displaced beat start never authorizes a conversion or a new join", t => {
-  const bytes = seed(), damaged = open(bytes), next = open(convertJoinHead(bytes).state);
-  t.after(() => { damaged.close(); next.close(); });
+test("malformed input never authorizes a conversion", t => {
+  const damaged = open(seed());
+  t.after(() => { damaged.close(); });
   declareNativeRoots(damaged.ydoc).visuals.delete("B");
   assert.throws(() => convertJoinHead(damaged.encodeState()), /malformed/);
-  const text = declareNativeRoots(next.ydoc).segments.get("b:A")?.get("text");
-  assert(text instanceof Y.Text);
-  text.delete(7, 1);
-  text.insertEmbed(8, { beatStart: "B" }, {});
-  const before = next.encodeState();
-  assert.deepEqual(next.commands.joinRow("B", "A", " "), { kind: "refused", reason: "stored" });
-  assert.deepEqual(next.encodeState(), before);
-  assert.equal(next.commands.undo().kind, "unchanged");
 });

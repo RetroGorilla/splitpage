@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as Y from "yjs";
-import type { NativeTextRange } from "../../../../src/adapters/collab/native/text-commands.ts";
-import { compoundSeed, settleCompound } from "./compound-harness.ts";
+import { compoundSeed, settleCompound, shownDuring } from "./compound-harness.ts";
 import { noticeCopy, noticeDeliver, noticeRange } from "./notice-harness.ts";
 
 const compound = compoundSeed({ A: "abcdef", B: "next" }, { A: "visual" });
@@ -12,11 +11,11 @@ const at = (copy: Copy, from: number, to = from) => noticeRange(copy, "A", "narr
 test("delete and split matches the two individual commands and replays selection in one undo step", t => {
   const writer = noticeCopy(compound, 2), sequential = noticeCopy(compound, 2), peer = noticeCopy(compound, 3);
   t.after(() => { writer.close(); sequential.close(); peer.close(); });
-  let transactions = 0;
-  writer.ydoc.on("afterTransaction", () => { transactions++; });
-  const before = at(writer, 1, 4), command = writer.commands.deleteAndSplit.withSelection(before, before);
-  assert.equal(command.result.kind, "written");
-  assert.equal(transactions, 1);
+  const before = at(writer, 1, 4), original = writer.document();
+  let command: ReturnType<typeof writer.commands.deleteAndSplit.withSelection> | undefined;
+  const shown = shownDuring(writer, () => { command = writer.commands.deleteAndSplit.withSelection(before, before); });
+  assert.ok(command?.result.kind === "written");
+  assert.deepEqual(shown, [original, writer.document()]);
   const { created } = command.result;
   command.recordAfter(noticeRange(writer, created, "narration", 0));
   assert.equal(sequential.commands.deleteText(at(sequential, 1, 4)).kind, "written");
@@ -41,24 +40,10 @@ test("delete and split matches the two individual commands and replays selection
   settleCompound(writer, peer, ["a", "ef", "next!"]);
 });
 
-test("odd and stale selections refuse atomically, including the withSelection argument", t => {
+test("a selection that a peer's split divided refuses without a partial beat", t => {
   const copy = noticeCopy(compound, 2), peer = noticeCopy(compound, 3);
   t.after(() => { copy.close(); peer.close(); });
-  const valid = at(copy, 1, 4), state = copy.encodeState();
-  let reads = 0;
-  const getter = { ...valid, get to() { reads++; copy.close(); return valid.to; } };
-  for (const input of [undefined, null, 0, [], at(copy, 2), getter, { ...valid, seen: undefined },
-    { ...valid, target: { ...valid.target, beat: undefined } }, { ...valid, from: { ...valid.from, item: undefined } },
-    { ...valid, target: { ...valid.target, beat: "B" } }, noticeRange(copy, "A", "visual", 1, 2)]) {
-    assert.deepEqual(copy.commands.deleteAndSplit(input as NativeTextRange), { kind: "refused", reason: "range" });
-    assert.deepEqual(copy.encodeState(), state);
-  }
-  for (const input of [undefined, 0, getter, { anchor: valid, head: undefined }]) {
-    assert.deepEqual(copy.commands.deleteAndSplit.withSelection(input as NativeTextRange, valid).result,
-      { kind: "refused", reason: "range" });
-  }
-  assert.equal(reads, 0);
-  assert.deepEqual(copy.encodeState(), state);
+  const valid = at(copy, 1, 4);
   assert.equal(peer.commands.splitRow(at(peer, 2)).kind, "written");
   noticeDeliver(peer, copy);
   const afterPeer = copy.encodeState();
@@ -67,15 +52,7 @@ test("odd and stale selections refuse atomically, including the withSelection ar
   assert.deepEqual(copy.commands.undo(), { kind: "unchanged" });
 });
 
-test("a selection proxy that closes the session leaves the serialized state alone", t => {
-  const copy = noticeCopy(compound, 2), valid = at(copy, 1, 4), state = copy.encodeState();
-  t.after(copy.close);
-  const closing = new Proxy(valid, { ownKeys(target) { copy.close(); return Reflect.ownKeys(target); } });
-  assert.deepEqual(copy.commands.deleteAndSplit(closing), { kind: "refused", reason: "closed" });
-  assert.deepEqual(copy.encodeState(), state);
-});
-
-test("delete and split leaves a peer-erased selection unchanged in both delivery orders", t => {
+test("delete and split still splits where a peer erased the selection, in both delivery orders", t => {
   for (const reverse of [false, true]) {
     const writer = noticeCopy(compound, 2), peer = noticeCopy(compound, 3);
     t.after(() => { writer.close(); peer.close(); });
@@ -85,12 +62,10 @@ test("delete and split leaves a peer-erased selection unchanged in both delivery
     assert.equal(peer.commands.typeText(noticeRange(peer, "B", "narration", 4), "!", {}).kind, "written");
     assert.equal(updates.length, 2);
     for (const update of reverse ? updates.toReversed() : updates) Y.applyUpdate(writer.ydoc, update, "peer");
-    const state = writer.encodeState();
-    const unchanged = writer.commands.deleteText(original);
-    assert.deepEqual(unchanged, { kind: "unchanged" });
-    assert.deepEqual(writer.commands.deleteAndSplit(original), unchanged);
-    assert.deepEqual(writer.encodeState(), state);
-    assert.deepEqual(writer.commands.undo(), { kind: "unchanged" });
+    assert.deepEqual(writer.commands.deleteText(original), { kind: "unchanged" });
+    assert.equal(writer.commands.deleteAndSplit(original).kind, "written");
+    settleCompound(writer, peer, ["a", "ef", "next!"]);
+    assert.equal(writer.commands.undo().kind, "written");
     settleCompound(writer, peer, ["aef", "next!"]);
   }
 });

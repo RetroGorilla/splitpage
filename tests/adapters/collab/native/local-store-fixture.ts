@@ -11,9 +11,10 @@ import { openNativeSession } from "../../../../src/adapters/collab/native/sessio
 import { createNativeShareSnapshot } from "../../../../src/adapters/collab/native/convert.ts";
 import { convertGalleryHead } from "../../../../src/adapters/collab/native/convert-gallery.ts";
 import { convertJoinHead } from "../../../../src/adapters/collab/native/convert-joins.ts";
-import type { ValidatedDocument } from "../../../../src/core/document/validated.ts";
+import type { DocumentRow, ValidatedDocument } from "../../../../src/core/document/validated.ts";
 import { cells } from "./helpers.ts";
 import { idbResult } from "./indexeddb-fixture.ts";
+import { sharedSeed } from "./shared-seed.ts";
 import { structureScript } from "./structure-harness.ts";
 
 globalThis.IDBKeyRange = IDBKeyRange;
@@ -35,10 +36,10 @@ export function seedSession(rows: Record<string, string>) {
   return openNativeSession({ kind: "state", state: documentToFormat4(structureScript(rows), cells) }, STORE_OPTIONS);
 }
 
-export function seedOlderSession(rows: Record<string, string>) {
-  return openNativeSession({
-    kind: "document", document: structureScript(rows), conversion: { cells, creation: "seed", at: "2026-01-01", by: "Editor" }
-  }, STORE_OPTIONS);
+export function seedOlderSession(rows: Record<string, string>, pictures: Record<string, DocumentRow["imageRef"]> = {}) {
+  const script = structureScript(rows);
+  for (const row of script.rows) row.imageRef = pictures[row.id] ?? null;
+  return openNativeSession({ kind: "state", state: olderState(1, script) }, STORE_OPTIONS);
 }
 
 export const OLDER_FORMATS = [1, 2, 3] as const;
@@ -51,10 +52,9 @@ export function olderState(format: OlderFormat, source: ValidatedDocument): Uint
   return format === 2 ? second : convertJoinHead(second).state;
 }
 
-export function seedReplica(session: StoreSession, rows: Record<string, string> = { A: "start" }): void {
-  const source = seedOlderSession(rows);
-  try { Y.applyUpdate(session.ydoc, source.encodeState(), "initial copy"); }
-  finally { source.close(); }
+export function seedReplica(replica: OpenReplica, rows: Record<string, string> = { A: "start" }): StoreSession {
+  assert.ok(replica.seed(sharedSeed(structureScript(rows))));
+  return replica.session;
 }
 
 export function invitation() {

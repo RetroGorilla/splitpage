@@ -513,7 +513,7 @@ for (const offline of [false, true]) test("restart discards uncommitted replica 
   const name = created.deployment + "/" + created.scriptId;
   const copy = await f.replicaStore().open(name, STORE_OPTIONS);
   assert.equal(copy.kind, "opened");
-  seedReplica(copy.session, { A: "Interrupted share" });
+  seedReplica(copy, { A: "Interrupted share" });
   assert.equal((await copy.flush()).kind, "stored");
   await copy.membership?.join({ token: created.owner, role: "owner", guestLinkToken: created.guest });
   copy.session.close();

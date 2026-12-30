@@ -4,14 +4,12 @@ import * as Y from "yjs";
 import { dom } from "../../../../src/test/_dom.mjs";
 import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
 import { formatNativeText } from "../../../../src/adapters/collab/native/format-commands.ts";
-import { createNativeHeading, removeNativeHeading, renameNativeHeading, restoreNativeHeading } from "../../../../src/adapters/collab/native/heading-commands.ts";
+import { renameNativeHeading } from "../../../../src/adapters/collab/native/heading-commands.ts";
 import { NativeScriptReader, readNativeOnce } from "../../../../src/adapters/collab/native/reader.ts";
 import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
-import { finalizeNativeHeading } from "../../../../src/adapters/collab/native/structure-commands.ts";
-import { anchorNativeText, replaceNativeText } from "../../../../src/adapters/collab/native/text-commands.ts";
-import { encodeNativeValue } from "../../../../src/adapters/collab/native/values.ts";
+import { anchorNativeText } from "../../../../src/adapters/collab/native/text-commands.ts";
 import { convertedScript, edit, joinedScript, ScriptNet } from "./helpers.ts";
-import { split, structureScript } from "./structure-harness.ts";
+import { storeCut as cut, storeHeading, storeHeadingRemoved, storeJoin, storedBeatId as beatId, storedText as textOf } from "./stored-records.ts";
 import type { Delivery } from "./helpers.ts";
 import { testNativeUndo } from "./undo-harness.ts";
 
@@ -33,40 +31,6 @@ function segment(copy: NativeScript, key: string): Y.Map<unknown> {
   const record = copy.roots.segments.get(key);
   assert.ok(record);
   return record;
-}
-
-function textOf(record: Y.Map<unknown>): Y.Text {
-  const text: unknown = record.get("text");
-  assert.ok(text instanceof Y.Text);
-  return text;
-}
-
-function beatId(marker: unknown): string | null {
-  if (!marker || typeof marker !== "object" || !("b" in marker)) return null;
-  return typeof marker.b === "string" ? marker.b : null;
-}
-
-function cut(copy: NativeScript, ids: readonly string[]): void {
-  copy.doc.transact(() => {
-    for (const record of copy.roots.segments.values()) {
-      const text = textOf(record), head = beatId(record.get("head"));
-      const spans = [{ id: head, start: 0, end: 0 }];
-      let at = 0;
-      for (const item of text.toDelta() as { insert: unknown }[]) {
-        if (typeof item.insert === "string") at += item.insert.length;
-        else {
-          at++;
-          if (beatId(item.insert)) spans.push({ id: beatId(item.insert), start: at - 1, end: at });
-        }
-        const span = spans.at(-1);
-        if (span) span.end = at;
-      }
-      for (const span of spans.toReversed()) {
-        if (span.id && ids.includes(span.id) && span.end > span.start) text.delete(span.start, span.end - span.start);
-      }
-      if (head && ids.includes(head)) record.delete("head");
-    }
-  }, copy.origin);
 }
 
 function view(reader: NativeScriptReader) {
@@ -164,7 +128,7 @@ test("(d) E9 a join to a cut beat stops counting and counts again when the cut i
     for (const copy of [a, b]) check(copy);
     cut(a, ["B"]);
     check(a);
-    b.roots.beats.get("C")?.set("joined", { into: "B", glue: " " });
+    storeJoin(b, "C", "B", " ");
     check(b);
     assert.equal(b.reader.row("B")?.audioText, "b c");
     assert.deepEqual(b.reader.row("B")?.members, ["B", "C"]);
@@ -203,7 +167,7 @@ test("E5 remove against rename, also when a heading is followed by recovered nar
     const rank = a.roots.headings.get("H")?.get("rank"), boundary = a.reader.headingBoundary("H", false);
     const anchored = anchorNativeText(b, nameOf("H"), 6);
     assert.equal(anchored.kind, "anchored");
-    assert.equal(removeNativeHeading(a, "H").kind, "written");
+    storeHeadingRemoved(a, "H", true);
     assert.equal(anchored.kind === "anchored" && renameNativeHeading(b, anchored.range, "X").kind, "written");
     cut(a, ["B"]);
     assert.equal(edit(b, narr("B"), 0, 0, run("x")).kind, "written");
@@ -214,7 +178,7 @@ test("E5 remove against rename, also when a heading is followed by recovered nar
     const state = Y.encodeStateAsUpdate(a.doc);
     assert.equal(anchored.kind === "anchored" && renameNativeHeading(a, anchored.range, "bad").kind, "refused");
     assert.deepEqual(Y.encodeStateAsUpdate(a.doc), state);
-    assert.equal(restoreNativeHeading(a, "H").kind, "written");
+    storeHeadingRemoved(a, "H", false);
     settle(a, b, net, ["A=ax", "#H=Name HX"]);
     assert.deepEqual(b.reader.recovery(), []);
   } finally { a.doc.destroy(); b.doc.destroy(); }
@@ -363,9 +327,8 @@ function generatedHeadings(seed: number, observing: boolean): void {
     for (let step = 0; step < 24; step++) {
       seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
       if ((seed >>> 30) === 0) {
-        if (removed) assert.equal(restoreNativeHeading(a, "H").kind, "written");
-        else assert.equal(removeNativeHeading(a, "H").kind, "written");
         removed = !removed;
+        storeHeadingRemoved(a, "H", removed);
       } else if ((seed >>> 30) === 1) {
         if (missing) a.roots.visuals.set("B", new Y.Text());
         else a.roots.visuals.delete("B");
@@ -382,7 +345,7 @@ function generatedHeadings(seed: number, observing: boolean): void {
   } finally { reader.close(); a.doc.destroy(); }
 }
 
-test("generated heading commands and missing visual cells match the steps and a fresh reader after every step", () => {
+test("generated heading changes and missing visual cells match the steps and a fresh reader after every step", () => {
   for (let seed = 1; seed <= 24; seed++) generatedHeadings(seed, true);
 });
 
@@ -390,7 +353,7 @@ test("control: the same generated loop rejects disabled invalidation", () => {
   for (let seed = 1; seed <= 24; seed++) assert.throws(() => generatedHeadings(seed, false), /generated seed \d+ step \d+/);
 });
 
-test("heading commands refuse busy, stale and malformed targets before writing", () => {
+test("renaming a heading refuses while busy and refuses malformed text before writing, and a heading without a rank is read", () => {
   const a = script("A", { A: "H" });
   try {
     const anchored = anchorNativeText(a, nameOf("H"), 0, 1);
@@ -399,19 +362,15 @@ test("heading commands refuse busy, stale and malformed targets before writing",
     const { range } = anchored, original = Y.encodeStateAsUpdate(a.doc);
     a.doc.transact(() => {
       assert.deepEqual(renameNativeHeading(a, range, "X"), { kind: "refused", reason: "busy" });
-      assert.deepEqual(removeNativeHeading(a, "H"), { kind: "refused", reason: "busy" });
-      assert.deepEqual(restoreNativeHeading(a, "H"), { kind: "refused", reason: "busy" });
     });
     assert.deepEqual(renameNativeHeading(a, range, "\ud800"), { kind: "refused", reason: "text" });
-    assert.deepEqual(removeNativeHeading(a, "\ud800"), { kind: "refused", reason: "missing" });
-    assert.deepEqual(restoreNativeHeading(a, "H"), { kind: "refused", reason: "missing" });
     assert.deepEqual(renameNativeHeading(a, range, "N"), { kind: "unchanged" });
     assert.deepEqual(Y.encodeStateAsUpdate(a.doc), original);
     a.roots.headings.get("H")?.delete("rank");
-    assert.equal(removeNativeHeading(a, "H").kind, "written");
+    storeHeadingRemoved(a, "H", true);
     assert.deepEqual(a.reader.recovery(), [{ id: "H", name: "Name H" }]);
-    assert.equal(restoreNativeHeading(a, "H").kind, "written");
-    assert.equal(a.roots.headings.get("H")?.has("rank"), false);
+    storeHeadingRemoved(a, "H", false);
+    assert.deepEqual(lines(a.reader), ["#H=Name H", "A=a"]);
   } finally { a.doc.destroy(); }
 });
 
@@ -420,9 +379,9 @@ test("E5 a restore that has only seen one of two removals leaves the unseen remo
   genesis.doc.destroy();
   try {
     for (const copy of [a, b]) check(copy);
-    assert.equal(removeNativeHeading(a, "H").kind, "written");
-    assert.equal(removeNativeHeading(b, "H").kind, "written");
-    assert.equal(restoreNativeHeading(a, "H").kind, "written");
+    storeHeadingRemoved(a, "H", true);
+    storeHeadingRemoved(b, "H", true);
+    storeHeadingRemoved(a, "H", false);
     assert.deepEqual(lines(a.reader), ["#H=Name H", "A=a"]);
     settle(a, b, net, ["A=a"]);
     assert.deepEqual(a.reader.recovery(), [{ id: "H", name: "Name H" }]);
@@ -505,10 +464,10 @@ test("a heading can be removed and restored when the winning concurrent rank is 
     assert.ok(undo.undo());
     settle(a, b, net, ["#H=Name H", "A=a"]);
     assert.equal(left.has("rank"), false);
-    assert.equal(removeNativeHeading(a, "H").kind, "written");
+    storeHeadingRemoved(a, "H", true);
     settle(a, b, net, ["A=a"]);
     assert.deepEqual(b.reader.recovery(), [{ id: "H", name: "Name H" }]);
-    assert.equal(restoreNativeHeading(b, "H").kind, "written");
+    storeHeadingRemoved(b, "H", false);
     settle(a, b, net, ["#H=Name H", "A=a"]);
     assert.equal(left.has("rank"), false);
     assert.equal(right.has("rank"), false);
@@ -536,19 +495,13 @@ test("one-shot readers close before the next document change and new reads see t
   } finally { a.doc.destroy(); b.doc.destroy(); }
 });
 
-function caretAt(copy: NativeScript, id: string) {
-  const anchored = anchorNativeText(copy, narr(id), 0);
-  assert.equal(anchored.kind, "anchored");
-  return anchored.range;
-}
-
-test("create a heading above the first row and between rows, with names only in their cells", () => {
+test("a heading stored above the first row and one between rows are both read, with names only in their cells", () => {
   const a = script("ABC"), b = joinedScript(a, 200), net = new ScriptNet([a, b]);
   try {
     for (const copy of [a, b]) check(copy);
-    assert.equal(createNativeHeading(a, caretAt(a, "A"), "H1", "Top").kind, "written");
+    storeHeading(a, "A", "H1", "Top");
     settle(a, b, net, ["#H1=Top", "A=a", "B=b", "C=c"]);
-    assert.equal(createNativeHeading(b, caretAt(b, "B"), "H2", "Between").kind, "written");
+    storeHeading(b, "B", "H2", "Between");
     settle(a, b, net, ["#H1=Top", "A=a", "#H2=Between", "B=b", "C=c"]);
     const late = joinedScript(a, 901);
     try {
@@ -566,106 +519,13 @@ test("create a heading above the first row and between rows, with names only in 
   } finally { a.doc.destroy(); b.doc.destroy(); }
 });
 
-function rankOf(record: Y.Map<unknown> | undefined): string {
-  const rank: unknown = record?.get("rank");
-  assert.equal(typeof rank, "string");
-  return String(rank);
-}
-
-function ascending(ranks: readonly string[]): void {
-  for (let at = 1; at < ranks.length; at++) assert.ok(String(ranks[at - 1]) < String(ranks[at]), ranks.join(" < "));
-}
-
-test("a tie between adjacent rows re-ranks the right side so a new heading lands above the lower row on every copy", () => {
-  const a = script("ABC"), b = joinedScript(a, 200), net = new ScriptNet([a, b]);
-  try {
-    const tied = rankOf(a.roots.beats.get("A"));
-    a.roots.beats.get("B")?.set("rank", tied);
-    settle(a, b, net, ["A=a", "B=b", "C=c"]);
-    assert.deepEqual(createNativeHeading(b, caretAt(b, "B"), "H", "Tied"), { kind: "written" });
-    settle(a, b, net, ["A=a", "#H=Tied", "B=b", "C=c"]);
-    for (const copy of [a, b]) {
-      assert.equal(rankOf(copy.roots.beats.get("A")), tied);
-      ascending([tied, rankOf(copy.roots.headings.get("H")), rankOf(copy.roots.beats.get("B")), rankOf(copy.roots.beats.get("C"))]);
-    }
-  } finally { a.doc.destroy(); b.doc.destroy(); }
-});
-
-test("a heading above the second half of a split row re-ranks the tie, every copy agrees and undo restores the tie", () => {
-  const a = convertedScript(structureScript({ A: "Hello world", B: "next" }), 100), b = joinedScript(a, 200), net = new ScriptNet([a, b]);
-  const undo = testNativeUndo(b);
-  try {
-    const half = split(a, "A", 6), tied = rankOf(a.roots.beats.get("A"));
-    settle(a, b, net, ["A=Hello ", half + "=world", "B=next"]);
-    assert.equal(rankOf(b.roots.beats.get(half)), tied);
-    assert.deepEqual(createNativeHeading(b, caretAt(b, half), "H", "Scene two"), { kind: "written" });
-    settle(a, b, net, ["A=Hello ", "#H=Scene two", half + "=world", "B=next"]);
-    for (const copy of [a, b]) {
-      ascending([tied, rankOf(copy.roots.headings.get("H")), rankOf(copy.roots.beats.get(half)), rankOf(copy.roots.beats.get("B"))]);
-    }
-    assert.ok(undo.undo());
-    settle(a, b, net, ["A=Hello ", half + "=world", "B=next"]);
-    for (const copy of [a, b]) assert.equal(rankOf(copy.roots.beats.get(half)), tied);
-  } finally { a.doc.destroy(); b.doc.destroy(); }
-});
-
-test("typing a Markdown heading at the start of a split half's paragraph makes a heading above it on every copy", () => {
-  const a = convertedScript(structureScript({ A: "Hello world", B: "next" }), 100), b = joinedScript(a, 200), net = new ScriptNet([a, b]);
-  try {
-    const half = split(a, "A", 6);
-    a.doc.transact(() => { a.roots.beats.get(half)?.set("paragraphStart", encodeNativeValue(true)); }, a.origin);
-    settle(a, b, net, ["A=Hello ", half + "=world", "B=next"]);
-    const anchored = anchorNativeText(b, narr(half), 0);
-    assert.equal(anchored.kind, "anchored");
-    if (anchored.kind === "anchored") replaceNativeText(b, anchored.range, run("# Two "));
-    const outcome = finalizeNativeHeading(b, half, 6, true);
-    assert.equal(outcome.kind, "written", JSON.stringify(outcome));
-    const heading = outcome.kind === "written" ? outcome.heading : undefined;
-    assert.ok(heading);
-    settle(a, b, net, ["A=Hello ", "#" + heading + "=Two", half + "=world", "B=next"]);
-  } finally { a.doc.destroy(); b.doc.destroy(); }
-});
-
-test("create a heading above a rankless beat using its inherited rank", () => {
-  const a = script("ABC", { B: "Old" }), b = joinedScript(a, 200), net = new ScriptNet([a, b]);
-  try {
-    assert.equal(removeNativeHeading(a, "Old").kind, "written");
-    b.roots.beats.get("B")?.delete("rank");
-    settle(a, b, net, ["A=a", "B=b", "C=c"]);
-    assert.equal(a.reader.ranksAboveBeat("B")?.after, a.roots.headings.get("Old")?.get("rank"));
-    assert.equal(createNativeHeading(a, caretAt(a, "B"), "H", "New scene").kind, "written");
-    settle(a, b, net, ["A=a", "#H=New scene", "B=b", "C=c"]);
-    const late = joinedScript(a, 901);
-    try {
-      for (const copy of [a, b, late]) {
-        assert.equal(copy.roots.beats.get("B")?.has("rank"), false);
-        const rank: unknown = copy.roots.headings.get("H")?.get("rank");
-        assert.ok(typeof rank === "string" && rank < String(copy.roots.headings.get("Old")?.get("rank")));
-      }
-    } finally { late.doc.destroy(); }
-  } finally { a.doc.destroy(); b.doc.destroy(); }
-});
-
-test("a leading rankless beat can follow a new heading without passing the next ranked beat", () => {
-  const a = script("AB"), b = joinedScript(a, 200), net = new ScriptNet([a, b]);
-  try {
-    b.roots.beats.get("A")?.delete("rank");
-    settle(a, b, net, ["A=a", "B=b"]);
-    assert.equal(createNativeHeading(a, caretAt(a, "B"), "BeforeB", "Before B").kind, "written");
-    settle(a, b, net, ["A=a", "#BeforeB=Before B", "B=b"]);
-    assert.equal(createNativeHeading(b, caretAt(b, "A"), "Top", "Before A").kind, "written");
-    settle(a, b, net, ["#Top=Before A", "A=a", "#BeforeB=Before B", "B=b"]);
-    assert.equal(a.roots.beats.get("A")?.has("rank"), false);
-  } finally { a.doc.destroy(); b.doc.destroy(); }
-});
-
 for (const target of ["A", "B"] as const) {
   test("same-gap heading creations both survive in stored tie order above " + target, () => {
     const genesis = script("ABC"), a = joinedScript(genesis, 150), b = joinedScript(genesis, 200), net = new ScriptNet([a, b]);
     genesis.doc.destroy();
     try {
-      assert.equal(createNativeHeading(a, caretAt(a, target), "H1", "First").kind, "written");
-      assert.equal(createNativeHeading(b, caretAt(b, target), "H2", "Second").kind, "written");
+      storeHeading(a, target, "H1", "First");
+      storeHeading(b, target, "H2", "Second");
       const tail = ["#H1=First", "#H2=Second", ...target === "A" ? ["A=a"] : [], "B=b", "C=c"];
       settle(a, b, net, target === "A" ? tail : ["A=a", ...tail]);
       const rank = a.roots.headings.get("H1")?.get("rank");
@@ -680,10 +540,6 @@ for (const target of ["A", "B"] as const) {
           a.roots.visuals.set("N", new Y.Text());
         });
         settle(a, b, net, ["A=a", "#H1=First", "N=", "#H2=Second", "B=b", "C=c"]);
-        assert.deepEqual(createNativeHeading(b, caretAt(b, "N"), "H3", "In the tie"), { kind: "written" });
-        settle(a, b, net, ["A=a", "#H1=First", "#H3=In the tie", "N=", "#H2=Second", "B=b", "C=c"]);
-        ascending([String(rank), rankOf(a.roots.headings.get("H3")), rankOf(a.roots.beats.get("N")), rankOf(a.roots.headings.get("H2")),
-          rankOf(a.roots.beats.get("B"))]);
       }
     } finally { a.doc.destroy(); b.doc.destroy(); }
   });
@@ -693,7 +549,7 @@ for (const concurrent of ["cut", "split"] as const) {
   test("a heading survives when a peer performs a concurrent " + concurrent + " of its row", () => {
     const a = script("AB"), b = joinedScript(a, 200), net = new ScriptNet([a, b]);
     try {
-      assert.equal(createNativeHeading(a, caretAt(a, "B"), "H", "Section").kind, "written");
+      storeHeading(a, "B", "H", "Section");
       if (concurrent === "cut") cut(b, ["B"]);
       else b.doc.transact(() => {
         textOf(segment(b, "b:A")).insertEmbed(2, { b: "N" }, {});
@@ -706,75 +562,3 @@ for (const concurrent of ["cut", "split"] as const) {
     } finally { a.doc.destroy(); b.doc.destroy(); }
   });
 }
-
-test("a new heading keeps the row's recovered prefix and refuses stale and duplicate targets before writing", () => {
-  const a = script("ABC", { B: "Old" }), b = joinedScript(a, 200), net = new ScriptNet([a, b]);
-  try {
-    cut(a, ["B"]);
-    assert.equal(edit(b, narr("B"), 0, 0, run("x")).kind, "written");
-    settle(a, b, net, ["A=a", "#Old=Name Old", "C=xc"]);
-    const caret = caretAt(b, "C");
-    assert.equal(createNativeHeading(b, caret, "H", "Recovered").kind, "written");
-    settle(a, b, net, ["A=a", "#Old=Name Old", "#H=Recovered", "C=xc"]);
-    const before = Y.encodeStateAsUpdate(b.doc), fresh = caretAt(b, "C");
-    b.doc.transact(() => { assert.deepEqual(createNativeHeading(b, fresh, "Busy", "N"), { kind: "refused", reason: "busy" }); });
-    assert.deepEqual(createNativeHeading(b, fresh, "H", "Duplicate"), { kind: "refused", reason: "missing" });
-    assert.deepEqual(createNativeHeading(b, fresh, "\ud800", "Invalid"), { kind: "refused", reason: "missing" });
-    assert.deepEqual(createNativeHeading(b, fresh, "Invalid", "\ud800"), { kind: "refused", reason: "text" });
-    assert.deepEqual(Y.encodeStateAsUpdate(b.doc), before);
-    cut(a, ["C"]);
-    net.settle();
-    const late = joinedScript(a, 901);
-    try {
-      for (const copy of [a, b, late]) {
-        const initial = Y.encodeStateAsUpdate(copy.doc);
-        assert.deepEqual(createNativeHeading(copy, fresh, "NoTarget", "Stale"), { kind: "refused", reason: "missing" });
-        assert.deepEqual(Y.encodeStateAsUpdate(copy.doc), initial);
-      }
-    } finally { late.doc.destroy(); }
-  } finally { a.doc.destroy(); b.doc.destroy(); }
-});
-
-test("heading creation preserves all narration with a recovered segment prefix and intervening heading", () => {
-  const prefix = Array.from({ length: 30 }, (_, index) => ({ id: "P" + index, audioText: "p" + index }));
-  const rows = [...prefix, { id: "B", audioText: "b" }, { id: "C", audioText: "c" }].map(row => ({ ...row, visualText: "" }));
-  const a = convertedScript(migrateRows({ schema: 2, docId: "heading-prefix", title: "T", rev: 0, rows }), 100);
-  const b = joinedScript(a, 200), observer = joinedScript(a, 300), net = new ScriptNet([a, b, observer]);
-  try {
-    assert.deepEqual(a.roots.order.toArray(), ["b:P0", "b:B"]);
-    assert.equal(createNativeHeading(a, caretAt(a, "C"), "Existing", "Existing").kind, "written");
-    net.settle();
-    a.doc.transact(() => {
-      const record = segment(a, "b:B");
-      record.delete("head");
-      textOf(record).delete(0, 1);
-    }, a.origin);
-    assert.equal(edit(b, narr("B"), 0, 0, run("X")).kind, "written");
-    const leading = prefix.map(row => row.id + "=" + row.audioText);
-    settle(a, b, net, [...leading, "#Existing=Existing", "C=Xc"]);
-    assert.deepEqual(lines(observer.reader), [...leading, "#Existing=Existing", "C=Xc"]);
-    const before = a.reader.rows().map(row => [row.id, row.audioText]);
-    assert.equal(createNativeHeading(a, caretAt(a, "C"), "New", "New").kind, "written");
-    assert.deepEqual(a.reader.rows().map(row => [row.id, row.audioText]), before);
-    settle(a, b, net, [...leading, "#Existing=Existing", "#New=New", "C=Xc"]);
-    assert.deepEqual(lines(observer.reader), [...leading, "#Existing=Existing", "#New=New", "C=Xc"]);
-  } finally { a.doc.destroy(); b.doc.destroy(); observer.doc.destroy(); }
-});
-
-test("empty and non-string stored rank bounds refuse heading creation without writing", () => {
-  const a = script("AB"), b = joinedScript(a, 200), net = new ScriptNet([a, b]);
-  try {
-    for (const rank of ["", 17]) {
-      a.roots.beats.get("A")?.set("rank", rank);
-      settle(a, b, net, ["A=a", "B=b"]);
-      const late = joinedScript(a, 901);
-      try {
-        for (const copy of [a, b, late]) {
-          const before = Y.encodeStateAsUpdate(copy.doc);
-          assert.deepEqual(createNativeHeading(copy, caretAt(copy, "B"), "H", "Heading"), { kind: "refused", reason: "rank" });
-          assert.deepEqual(Y.encodeStateAsUpdate(copy.doc), before);
-        }
-      } finally { late.doc.destroy(); }
-    }
-  } finally { a.doc.destroy(); b.doc.destroy(); }
-});

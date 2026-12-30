@@ -2,7 +2,6 @@ import type * as Y from "yjs";
 import { nativeBrollMarkerAt } from "./broll-claims.ts";
 import { nativeCellView, nativeStoredOffset } from "./inline.ts";
 import type { NativeDeltaItem } from "./inline.ts";
-import type { GalleryJoinRefusal } from "../../../core/document/gallery.ts";
 import { NativeScriptReader } from "./reader.ts";
 import type { NativeWatch } from "./reader.ts";
 import { declareNativeRoots } from "./roots.ts";
@@ -25,11 +24,6 @@ export interface NativeRangeData {
 }
 
 export interface NativeScript {
-  readonly galleryOwnership?: undefined | {
-    readonly join: (upper: string, lower: string) => (() => void) | GalleryJoinRefusal | "stored";
-    readonly removal: (beat: string) => () => void;
-    readonly occupied: (beat: string) => boolean;
-  };
   readonly doc: Y.Doc;
   readonly roots: NativeRoots;
   readonly reader: NativeScriptReader;

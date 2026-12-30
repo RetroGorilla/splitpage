@@ -48,7 +48,7 @@ test("the desktop store opens an old encrypted single-token record as a guest", 
   const token = randomBytes(32).toString("base64url");
   const fixture = await store.open(name, STORE_OPTIONS);
   assert.equal(fixture.kind, "opened");
-  seedReplica(fixture.session, { A: "Existing shared copy" });
+  seedReplica(fixture, { A: "Existing shared copy" });
   assert.equal((await fixture.flush()).kind, "stored");
   fixture.session.close();
   await fixture.closed;
@@ -82,8 +82,8 @@ test("desktop keeps encrypted membership with its scoped replica across a restar
   const editor = { token: invitation, role: "guest", accountEditor: true } as const;
   await replica.membership.join(editor);
   assert.equal((await replica.membership.token()) === invitation, true);
-  seedReplica(replica.session, { A: "Offline first script" });
-  seedReplica(replacement.session, { A: "Replacement script" });
+  seedReplica(replica, { A: "Offline first script" });
+  seedReplica(replacement, { A: "Replacement script" });
   const firstState = replica.session.encodeState(), replacementState = replacement.session.encodeState();
   assert.equal((await replica.flush()).kind, "stored");
   assert.equal((await replacement.flush()).kind, "stored");
@@ -121,7 +121,7 @@ test("interrupted desktop membership replacement and erase preserve the previous
   assert.equal(first.kind, "opened");
   assert.ok(first.membership);
   await first.membership.join(original);
-  seedReplica(first.session, { A: "Kept copy" });
+  seedReplica(first, { A: "Kept copy" });
   assert.equal((await first.flush()).kind, "stored");
   const state = first.session.encodeState();
   disk.intercept("membership.new:rename", async () => { throw new Error("interrupted"); });

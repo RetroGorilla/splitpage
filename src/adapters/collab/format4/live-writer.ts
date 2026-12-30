@@ -15,7 +15,7 @@ import type { StrandEditingScript } from "../native/script.ts";
 import { encodeNativeEditStamp, nativeFlowPieces, writeNativeEditStamp } from "../native/text-commands.ts";
 import type { NativeEditStamp } from "../native/text-commands.ts";
 import { nativeGalleryOf, nativeWellFormed } from "../native/values.ts";
-import type { NativeWriterEdit } from "../native/writer-edit.ts";
+import type { NativeWriterEdit } from "../native/session-edits.ts";
 import { aboveHiddenScenes, allocate, beforeBlock, lowerHiddenScenes } from "./commands.ts";
 import { replaceGallery } from "./live-fields.ts";
 import { beatKey, headingKey, orderEntry } from "./order.ts";

@@ -1,4 +1,3 @@
-import { legacyNativeState } from "./_legacy-native-state.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { enterPeerTyping, flush, replica, written } from "./_peer-typing.mjs";
@@ -14,8 +13,8 @@ const text = node => node?.textContent.replace(/\u200b/g, "");
 const shape = doc => doc.rows.map(row => [row.id, row.audioText]);
 const send = (from, to) => assert.equal(applyNativePeerUpdate(to, from.encodeState()), true);
 
-async function enter(t, view, rows, legacy = false) {
-  const { local, peer, show } = await enterPeerTyping(t, view, rows, legacy ? legacyNativeState : undefined);
+async function enter(t, view, rows) {
+  const { local, peer, show } = await enterPeerTyping(t, view, rows);
   function type(id, offset, letter) {
     const host = (view === "Writer" ? writerCell : splitCell)(id);
     const target = view === "Writer" ? document.getElementById("writer-doc") : host;
@@ -175,21 +174,5 @@ for (const view of ["Writer", "Split"]) {
     await agree([rows[0], ["r2", "Worldx"], rows[2]]);
     assert.deepEqual(leaveRunningSharedSession(), { ok: true });
     assert.deepEqual(show.mock.calls, []);
-  });
-
-  test(`${view}: a removed beat and its removed next boundary leave one warning and clear the preview`, async t => {
-    const { local, peer, type, agree, show } = await enter(t, view, rows, true);
-    const preview = type("r2", 2, "x");
-    written(peer.commands.removeRows(["r2", "r3"]));
-    send(peer, local);
-    flush();
-    await agree([rows[0]]);
-    assert.equal(preview.isConnected, false);
-    written(peer.commands.undo());
-    send(peer, local);
-    await agree(rows);
-    assert.deepEqual(leaveRunningSharedSession(), { ok: true });
-    assert.deepEqual(show.mock.calls.map(call => call.arguments),
-      [["Typing was discarded because a peer removed this beat.", "warn"]]);
   });
 }

@@ -12,7 +12,7 @@ import { changeNativeRegistry } from "../../../../src/adapters/collab/native/reg
 import { mergeProductionTags } from "../../../../src/core/merge/lists.ts";
 import { openNativeScript } from "../../../../src/adapters/collab/native/script.ts";
 import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
-import { removeNativeRows } from "../../../../src/adapters/collab/native/structure-commands.ts";
+import { setNativeMeta } from "../../../../src/adapters/collab/native/meta-commands.ts";
 import { openNativeUndo } from "../../../../src/adapters/collab/native/undo-commands.ts";
 import { cells, convertedScript, fixture, fixtures, freshlyShown, joinedScript, shown } from "./helpers.ts";
 
@@ -430,7 +430,7 @@ test("initial conversion refuses a press and an edit from a pre-registered befor
     if (!armed) return;
     const before = Y.encodeStateAsUpdate(doc);
     assert.deepEqual(history.undo(), { kind: "refused", reason: "busy" });
-    assert.deepEqual(removeNativeRows(script, ["A"]), { kind: "refused", reason: "busy" });
+    assert.deepEqual(setNativeMeta(script, { field: "targetSeconds", value: 60 }), { kind: "refused", reason: "busy" });
     assert.deepEqual(Y.encodeStateAsUpdate(doc), before);
     called++;
   });

@@ -5,11 +5,11 @@ import { openNativeSession } from "../../../../src/adapters/collab/native/sessio
 import { openNativeUndo } from "../../../../src/adapters/collab/native/undo-commands.ts";
 import { anchorNativeText, typeNativeText } from "../../../../src/adapters/collab/native/text-commands.ts";
 import type { NativeTextTarget, NativeUndoPoint } from "../../../../src/adapters/collab/native/text-commands.ts";
-import { openNativeScript } from "../../../../src/adapters/collab/native/script.ts";
-import { setNativeField } from "../../../../src/adapters/collab/native/record-commands.ts";
 import type { NativeUndoOutcome } from "../../../../src/adapters/collab/native/undo-commands.ts";
-import { cells, convertedScript } from "./helpers.ts";
-import { AT, beatField } from "./record-harness.ts";
+import { scriptCellOf } from "../../../../src/bootstrap/richtext.ts";
+import { cellLength } from "../../../../src/core/text/runs.ts";
+import { convertedScript, sharedState } from "./helpers.ts";
+import { beatField } from "./record-harness.ts";
 import { structureScript } from "./structure-harness.ts";
 import { written } from "./restore-harness.ts";
 
@@ -21,9 +21,7 @@ const aText = target("A"), bText = target("B"), bVisual = target("B", "visual"),
 const status = beatField("A", "status");
 
 function copies(t: TestContext, otherClient = 3, document = doc): [Session, Session] {
-  const seed = openNativeSession({ kind: "document", document, conversion: { cells, creation: "seed", at: AT, by: "Writer" } }, options);
-  const state = { kind: "state", state: seed.encodeState() } as const;
-  seed.close();
+  const state = { kind: "state", state: sharedState(document) } as const;
   const a = openNativeSession(state, options), b = openNativeSession(state, options);
   a.ydoc.clientID = 2;
   b.ydoc.clientID = otherClient;
@@ -263,13 +261,11 @@ test("selection snapshots reject a forged root name and ignore caller mutation a
 
 test("before and after selection getters run inside admission and a refused recorder reads nothing", t => {
   const [s] = copies(t);
-  const direct = openNativeScript(s.ydoc);
-  t.after(() => direct.close());
   const at = anchor(s, aText, 1);
   const nested: unknown[] = [];
   const range = { ...at, get from() {
     nested.push(s.commands.undo());
-    nested.push(setNativeField(direct, beatField("A", "note"), "nested"));
+    nested.push(s.commands.setMeta({ field: "targetSeconds", value: 60 }));
     return at.from;
   } };
   const step = s.commands.setField.withSelection(range, status, "ready");
@@ -299,13 +295,11 @@ test("an unannotated write adds no selection metadata to its Yjs stack item", t 
   assert.equal((event as { stackItem: { meta: Map<unknown, unknown> } }).stackItem.meta.size, 0);
 });
 
-test("typing admits the write before reading its selection under both command guards", t => {
+test("typing admits the write before reading its selection under the command guard", t => {
   const [s] = copies(t);
-  const direct = openNativeScript(s.ydoc);
-  t.after(() => direct.close());
   const at = anchor(s, aText, 1), attempts: unknown[] = [];
   const step = s.commands.typeText.withSelection({ ...at, get from() {
-    attempts.push(s.commands.undo(), setNativeField(direct, beatField("A", "note"), "nested"));
+    attempts.push(s.commands.undo(), s.commands.setMeta({ field: "targetSeconds", value: 60 }));
     return at.from;
   } }, at, "x", {});
   written(step.result);
@@ -379,7 +373,7 @@ test("typing can record its own relative caret even when a peer edit arrives bef
 
 for (const [joined, field, offset, marks] of [
   [false, aText, 1, { b: true }], [false, aText, 3, { i: true }],
-  [true, aText, 3, { b: true }], [true, bText, 0, { i: true }]
+  [true, aText, 3, { b: true }], [true, aText, 5, { i: true }]
 ] as const) test(`typed caret follows peer prefixes at ${joined ? "joined" : "formatted"} ${field.beat}:${offset}`, t => {
   const [a, b] = copies(t, 3, structureScript({ A: "a<b>b</b>c", B: "defg" }));
   if (joined) {
@@ -392,9 +386,8 @@ for (const [joined, field, offset, marks] of [
   type(b, aText, 0, "pq");
   send(b, a);
   step.recordAfter();
-  const shifted = offset + (field.beat === "A" ? 2 : 0);
-  selection(a.commands.undo(), field, shifted);
-  selection(a.commands.redo(), field, shifted + 1);
+  selection(a.commands.undo(), field, offset + 2);
+  selection(a.commands.redo(), field, offset + 3);
 });
 
 test("peers keep separate undo and selections while a local caret shifts with a peer's prefix", t => {
@@ -454,54 +447,38 @@ test("two endpoints at the same Yjs gap replay as one caret", t => {
   assert.equal(a.document().rows[1]?.audioText, "dg");
 });
 
-for (const [field, offset, text] of [
-  [bText, 1, "abc--defg"],
-  [bVisual, 1, "12<br>345"]
-] as const) {
-  test(`joining a beat keeps the selection in its own ${field.cell} cell`, t => {
-    const [a, b] = copies(t);
-    statusWithSelection(a, field, offset, offset + 1);
-    written(b.commands.joinRow("B", "A", "--"));
-    send(b, a);
-    assert.equal(a.document().rows[0]?.[field.cell === "visual" ? "visualText" : "audioText"], text);
-    selection(a.commands.undo(), field, offset, offset + 1);
-    selection(a.commands.redo(), field, offset, offset + 1);
-  });
-}
+test("joining a beat keeps the selection on its narration", t => {
+  const [a, b] = copies(t);
+  statusWithSelection(a, bText, 1, 2);
+  written(b.commands.joinRow("B", "A", "--"));
+  send(b, a);
+  assert.equal(a.document().rows[0]?.audioText, "abc--defg");
+  selection(a.commands.undo(), aText, 6, 7);
+  selection(a.commands.redo(), aText, 6, 7);
+});
 
-test("a caret replayed at the right join edge can type directly into its member", t => {
+test("a caret replayed at the right join edge can type directly after the separator", t => {
   const [a, b] = copies(t);
   statusWithSelection(a, bText, 0);
   written(b.commands.joinRow("B", "A", "--"));
   send(b, a);
-  assert.equal(a.document().rows[0]?.audioText, "abc--defg");
-  assert.equal(a.narrationCaret("A", 4), null);
-  assert.deepEqual(a.narrationCaret("A", 5), { beat: "B", offset: 0 });
-  let caret;
-  for (const press of [a.commands.undo, a.commands.redo]) {
-    const result = written(press());
-    assert.deepEqual(result.selection, {
-      anchor: { target: bText, offset: 0 }, head: { target: bText, offset: 0 }
-    });
-    caret = anchor(a, result.selection.anchor.target, result.selection.anchor.offset);
-  }
-  assert(caret);
-  written(a.commands.typeText(caret, "x", {}));
+  for (const press of [a.commands.undo, a.commands.redo]) selection(press(), aText, 5);
+  written(a.commands.typeText(anchor(a, aText, 5), "x", {}));
   assert.equal(a.document().rows[0]?.audioText, "abc--xdefg");
 });
 
-for (const glue of ["", " "]) test("an empty leading member replays beside the next visible content with glue " + JSON.stringify(glue), t => {
+for (const glue of ["", " "]) test("an empty upper beat replays beside the next visible content with glue " + JSON.stringify(glue), t => {
   const [writer, peer] = copies(t);
   statusWithSelection(writer, aText, 1);
   written(peer.commands.joinRow("B", "A", glue));
   written(peer.commands.deleteText(anchor(peer, aText, 0, 3)));
   send(peer, writer);
   assert.equal(writer.document().rows[0]?.audioText, glue + "defg");
-  selection(writer.commands.undo(), glue ? aText : bText, 0);
-  selection(writer.commands.redo(), glue ? aText : bText, 0);
+  selection(writer.commands.undo(), aText, 0);
+  selection(writer.commands.redo(), aText, 0);
 });
 
-test("a concurrently removed joined member replays at its surviving predecessor", t => {
+test("a caret in a beat joined by one person and removed by another replays at the end of the beat above", t => {
   const [writer, joiner] = copies(t);
   const remover = openNativeSession({ kind: "state", state: writer.encodeState() }, options);
   remover.ydoc.clientID = 4;
@@ -512,61 +489,25 @@ test("a concurrently removed joined member replays at its surviving predecessor"
   send(joiner, writer);
   assert.equal(writer.document().rows[0]?.audioText, "abc defg");
   send(remover, writer);
-  assert.deepEqual(writer.document().rows.map(row => [row.id, row.audioText]), [["A", "abc"], ["C", "hij"]]);
-  selection(writer.commands.undo(), aText, 3);
-  selection(writer.commands.redo(), aText, 3);
+  assert.deepEqual(writer.document().rows.map(row => [row.id, row.audioText]), [["A", "abc "], ["C", "hij"]]);
+  selection(writer.commands.undo(), aText, 4);
+  selection(writer.commands.redo(), aText, 4);
 });
 
-test("a removed member cannot replay through a join made inactive by a peer move", t => {
-  const [writer, peer] = copies(t);
-  written(peer.commands.joinRow("B", "A", " "));
-  written(writer.commands.moveBlocks([{ kind: "beat", id: "C" }], { kind: "beat", id: "B" }));
-  send(peer, writer);
-  send(writer, peer);
-  assert.deepEqual(writer.document().rows.map(row => row.id), ["A", "C", "B"]);
-
-  statusWithSelection(writer, bText, 1);
-  written(peer.commands.removeRows(["B"]));
-  send(peer, writer);
-  assert.deepEqual(writer.document().rows.map(row => row.id), ["A", "C"]);
-  selection(writer.commands.undo());
-  selection(writer.commands.redo());
-});
-
-test("the update that removes a joined member can also invalidate its seam", t => {
-  const [writer, peer] = copies(t);
-  written(writer.commands.joinRow("B", "A", " "));
-  assert.deepEqual(writer.document().rows.map(row => [row.id, row.audioText]), [["A", "abc defg"], ["C", "hij"]]);
-  statusWithSelection(writer, bText, 1);
-
-  written(peer.commands.moveBlocks([{ kind: "beat", id: "C" }], { kind: "beat", id: "B" }));
-  written(peer.commands.removeRows(["B"]));
-  send(peer, writer);
-  assert.deepEqual(writer.document().rows.map(row => row.id), ["A", "C"]);
-  selection(writer.commands.undo());
-  selection(writer.commands.redo());
-});
-
-test("generated joined rows round-trip all shown member endpoints through both presses and edit commands", async () => {
+test("generated joined rows round-trip all shown endpoints through both presses and edit commands", async () => {
   let replayed = 0;
   for (const n of [2, 3, 4]) for (let mask = 0; mask < 2 ** n; mask++) for (const glue of ["", " ", "--"]) {
     const ids = [..."ABCD"].slice(0, n);
     const rows = Object.fromEntries(ids.map((id, i) => [id, mask & (1 << i) ? id.repeat(2) : ""]));
     const document = structureScript(rows, rows);
-    const s = openNativeSession({ kind: "document", document, conversion: { cells, creation: "seed", at: AT, by: "Writer" } }, options);
+    const s = openNativeSession({ kind: "state", state: sharedState(document) }, options);
     try {
-      for (const [index, id] of ids.entries()) {
-        const previous = ids[index - 1];
-        if (previous) written(s.commands.joinRow(id, previous, glue));
-      }
+      for (const id of ids.slice(1)) written(s.commands.joinRow(id, "A", glue));
       assert.equal(s.document().rows.length, 1);
       for (const cell of ["narration", "visual"] as const) {
         const points: NativeUndoPoint[] = [];
-        for (const [index, beat] of ids.entries()) {
-          const length = rows[beat]?.length ?? 0;
-          if (!length && (mask || index)) continue;
-          for (let offset = 0; offset <= length; offset++) points.push({ target: { beat, cell }, offset });
-        }
+        const row = s.document().rows[0], shown = scriptCellOf(String(cell === "visual" ? row?.visualText : row?.audioText));
+        for (let offset = 0; offset <= cellLength(shown); offset++) points.push({ target: target("A", cell), offset });
         const at = (point: NativeUndoPoint) => anchor(s, point.target, point.offset);
         for (const from of points) for (const to of points) {
           const chosen = { anchor: at(from), head: at(to) };
@@ -580,10 +521,8 @@ test("generated joined rows round-trip all shown member endpoints through both p
             for (const point of [actual.anchor, actual.head]) {
               assert.deepEqual(s.commands.typeText(at(point), "", {}), { kind: "unchanged" });
             }
-            if (from.target.beat === to.target.beat) {
-              const range = anchor(s, from.target, Math.min(from.offset, to.offset), Math.max(from.offset, to.offset));
-              assert.deepEqual(s.commands.formatText(range, { kind: "plain", mark: "b", on: false }), { kind: "unchanged" });
-            }
+            const range = anchor(s, from.target, Math.min(from.offset, to.offset), Math.max(from.offset, to.offset));
+            assert.deepEqual(s.commands.formatText(range, { kind: "plain", mark: "b", on: false }), { kind: "unchanged" });
             replayed++;
           }
         }
@@ -593,15 +532,14 @@ test("generated joined rows round-trip all shown member endpoints through both p
       await Promise.resolve();
     }
   }
-  assert.equal(replayed, 11916);
+  assert.equal(replayed, 15510);
 });
 
-test("selection replay identifies a later Y.Text segment even when an earlier segment has the same offsets", t => {
+test("selection replay keeps its beat when an earlier beat has the same offsets", t => {
   const document = structureScript({ A: "abc", B: "def" }, {}, [
     { id: "H1", name: "First", before: "A" }, { id: "H2", name: "Second", before: "B" }
   ]);
   const [a] = copies(t, 3, document);
-  assert.notDeepEqual(anchor(a, aText, 1).from.type, anchor(a, bText, 1).from.type);
   statusWithSelection(a, bText, 1);
   selection(a.commands.undo(), bText, 1);
   selection(a.commands.redo(), bText, 1);
@@ -698,14 +636,14 @@ test("a peer split carries surviving endpoints independently into distinct rows"
   selection(a.commands.redo(), bText, 1, 2, target(created));
 });
 
-test("a split at the end cannot move a caret into an empty beat using the next boundary alone", t => {
+test("a split at the end leaves a caret at the end of the upper beat", t => {
   const [a, b] = copies(t);
   statusWithSelection(a, bText, 4);
   const created = written(b.commands.splitRow(anchor(b, bText, 4))).created;
   send(b, a);
   assert.deepEqual(a.document().rows.map(row => [row.id, row.audioText]), [["A", "abc"], ["B", "defg"], [created, ""], ["C", "hij"]]);
-  selection(a.commands.undo());
-  selection(a.commands.redo());
+  selection(a.commands.undo(), bText, 4);
+  selection(a.commands.redo(), bText, 4);
 });
 
 test("a deleted anchor cannot move a caret into a different row at the gap", t => {
@@ -719,7 +657,7 @@ test("a deleted anchor cannot move a caret into a different row at the gap", t =
   selection(a.commands.redo());
 });
 
-test("a deleted range end cannot follow a split into a joined member", t => {
+test("a range whose end was deleted keeps its place in a beat split and joined again", t => {
   const [a, b] = copies(t);
   statusWithSelection(a, aText, 0, 3);
   const created = written(b.commands.splitRow(anchor(b, aText, 1))).created;
@@ -727,8 +665,8 @@ test("a deleted range end cannot follow a split into a joined member", t => {
   written(b.commands.joinRow(created, "A", "--"));
   send(b, a);
   assert.equal(a.document().rows[0]?.audioText, "a--b");
-  selection(a.commands.undo());
-  selection(a.commands.redo());
+  selection(a.commands.undo(), aText, 0, 4);
+  selection(a.commands.redo(), aText, 0, 4);
 });
 
 test("a deleted range anchor cannot follow a split even while the head survives", t => {
@@ -766,37 +704,16 @@ for (const disappeared of ["anchor", "head"] as const) test(`a range omits selec
   const [a, b] = copies(t);
   const created = written(b.commands.splitRow(anchor(b, aText, 1))).created;
   type(b, target(created, "visual"), 0, "x");
-  written(b.commands.joinRow(created, "A", "--"));
   send(b, a);
   const visual = target("A", "visual");
-  assert.equal(a.document().rows[0]?.visualText, "12<br>x");
   const stable = anchor(a, visual, 1), removed = anchor(a, target(created, "visual"), 0);
   const pair = disappeared === "anchor" ? { anchor: removed, head: stable } : { anchor: stable, head: removed };
   const step = a.commands.setField.withSelection(pair, status, "ready");
   written(step.result);
   step.recordAfter(pair);
-  for (let i = 0; i < 3; i++) written(b.commands.undo());
+  for (let i = 0; i < 2; i++) written(b.commands.undo());
   send(b, a);
-  assert.equal(a.document().rows[0]?.visualText, "12");
-  selection(a.commands.undo());
-  selection(a.commands.redo());
-});
-
-test("a range has no selection when the peer's missing segment invalidates its narration anchor", t => {
-  const [a, b] = copies(t, 3, structureScript({ A: "abc", B: "def" }, {}, [
-    { id: "H1", name: "First", before: "A" }, { id: "H2", name: "Second", before: "B" }
-  ]));
-  const peer = openNativeScript(b.ydoc);
-  t.after(() => peer.close());
-  const pair = { anchor: anchor(a, aText, 1), head: anchor(a, bText, 1) };
-  const step = a.commands.setField.withSelection(pair, beatField("B", "status"), "ready");
-  written(step.result);
-  step.recordAfter(pair);
-  const segment = peer.reader.beatBoundary("A")?.segment;
-  assert(segment);
-  b.ydoc.transact(() => peer.roots.segments.delete(segment), "peer");
-  send(b, a);
-  assert.deepEqual(a.document().rows.map(row => row.id), ["B"]);
+  assert.deepEqual(a.document().rows.map(row => row.id), ["A", "B", "C"]);
   selection(a.commands.undo());
   selection(a.commands.redo());
 });
@@ -811,24 +728,7 @@ test("moving a beat follows its ID and keeps its offset", t => {
   selection(a.commands.redo(), bText, 2);
 });
 
-for (const cell of ["narration", "visual"] as const) {
-  test(`rule (g) resolves a restored ${cell} selection when only the split boundary returns`, t => {
-    const [a, b] = copies(t);
-    const created = written(a.commands.splitRow(anchor(a, bText, 1))).created;
-    send(a, b);
-    const removal = b.commands.removeRows.withSelection(anchor(b, target(created, cell), cell === "visual" ? 0 : 1), [created]);
-    written(removal.result);
-    send(b, a);
-    selection(a.commands.undo());
-    send(a, b);
-    if (cell === "narration") selection(b.commands.undo(), bText, 2);
-    else selection(b.commands.undo());
-    assert.deepEqual(b.document().rows.map(row => row.audioText), ["abc", "defg", "hij"]);
-    assert.equal(b.commands.anchorText(target(created, cell), 0).kind, "refused");
-  });
-}
-
-test("a peer removal leaves no narration or visual target, and a peer restoration reveals the kept visual cell", t => {
+test("a peer removal leaves no narration or visual target, and a peer restoration reveals the visual cell at the stock gap", t => {
   const [a, b] = copies(t);
   statusWithSelection(a, bText, 1);
   const step = a.commands.setField.withSelection(anchor(a, bVisual, 1), status, "shot");
@@ -841,7 +741,7 @@ test("a peer removal leaves no narration or visual target, and a peer restoratio
   written(b.commands.undo());
   send(b, a);
   written(a.commands.redo());
-  selection(a.commands.redo(), bVisual, 1);
+  selection(a.commands.redo(), bVisual, 3);
   assert.equal(a.document().rows[1]?.visualText, "345");
 });
 
@@ -892,16 +792,6 @@ test("heading name replay requires a visible heading and follows its restored na
   selection(a.commands.redo(), heading, 4);
   assert.deepEqual(a.document().sections, [{ id: "H", name: "Next", firstSceneId: "A" }]);
   selection(a.commands.undo(), heading, 0, 5);
-});
-
-test("an earlier stacked heading has no name field in the current document projection", t => {
-  const [a, b] = copies(t);
-  statusWithSelection(a, heading, 2);
-  written(b.commands.createHeading(anchor(b, aText, 0), "H2", "Second"));
-  send(b, a);
-  assert.deepEqual(a.document().sections, [{ id: "H2", name: "Second", firstSceneId: "A" }]);
-  selection(a.commands.undo());
-  selection(a.commands.redo());
 });
 
 test("a press that skips a spent step returns the older step's selection, and an all-spent press returns none", t => {

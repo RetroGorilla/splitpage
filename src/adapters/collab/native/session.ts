@@ -14,6 +14,7 @@ function applyStoredState(doc: Y.Doc, bytes: Uint8Array): void {
 }
 
 export function openNativeSession(source: NativeSessionSource, options: NativeSessionOptions): ReturnType<typeof openFormat4LiveSession> {
+  if (source.kind === "document") return openFormat4LiveSession(source, options);
   const doc = new Y.Doc({ gc: false });
   try {
     useNativeWriterClientId(doc);
@@ -24,7 +25,7 @@ export function openNativeSession(source: NativeSessionSource, options: NativeSe
       else Y.applyUpdate(doc, source.state);
       if (roots.meta.get("format") === FORMAT4_VERSION) return openFormat4LiveSession({ kind: "loaded", doc }, options);
     }
-    return openLegacySession(doc, source, options);
+    return openLegacySession(doc, options);
   } catch (error) {
     doc.destroy();
     throw error;

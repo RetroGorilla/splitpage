@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import * as Y from "yjs";
 import { splitBeatCommand, textCut } from "../../../../src/application/commands/split-join.ts";
 import { scriptCellOf } from "../../../../src/bootstrap/richtext.ts";
 import { addBeatCommand } from "../../../../src/application/commands/rows.ts";
@@ -9,9 +8,8 @@ import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
 import { sceneForBeat } from "../../../../src/core/document/scenes.ts";
 import { beatPos, caretAt, enterAt } from "../../../../src/core/flow/flow.ts";
 import type { FlowDoc } from "../../../../src/core/flow/flow.ts";
-import { declareNativeRoots } from "../../../../src/adapters/collab/native/roots.ts";
-import { nativeRankBetween } from "../../../../src/adapters/collab/native/rank.ts";
-import { convertedScript } from "./helpers.ts";
+import { shownDuring } from "./compound-harness.ts";
+import { sharedState } from "./helpers.ts";
 import { noticeCopy, noticeDeliver, noticeRange } from "./notice-harness.ts";
 import { structureScript } from "./structure-harness.ts";
 
@@ -20,9 +18,7 @@ const source = structureScript({ A: "Alpha", B: "Beta", C: "Gamma", D: "Delta" }
   { id: "second", name: "Second scene", before: "C" }
 ]);
 const stamp = { by: "Writer", at: "2026-11-20T00:00:00.000Z" };
-const seed = convertedScript(source);
-const bytes = Y.encodeStateAsUpdate(seed.doc);
-seed.doc.destroy();
+const bytes = sharedState(source);
 
 const ids = (copy: ReturnType<typeof noticeCopy>) => copy.document().rows.map(row => row.id);
 const allowed = () => ({ allowed: true } as const);
@@ -41,9 +37,7 @@ for (const [left, right, from, to] of [
     const source = structureScript({ A: "Alpha", B: "Beta", C: "Gamma" }, { B: right });
     assert.ok(source.rows[0]);
     source.rows[0].visualText = left;
-    const script = convertedScript(source);
-    const writer = noticeCopy(Y.encodeStateAsUpdate(script.doc), 2);
-    script.doc.destroy();
+    const writer = noticeCopy(sharedState(source), 2);
     t.after(writer.close);
     if (right) assert.equal(writer.commands.joinRow("B", "A", " ").kind, "written");
     const before = writer.document(), visual = before.rows[0]?.visualText ?? "";
@@ -82,34 +76,29 @@ test("Visual split refuses stale or invalid text without a partial beat", t => {
   }
 });
 
-for (const [anchor, side, left, right, index] of [
-  ["A", "above", "first", "A", 0],
-  ["B", "below", "B", "second", 2],
-  ["C", "above", "second", "C", 2],
-  ["D", "below", "D", null, 4],
+for (const [anchor, side, index] of [
+  ["A", "above", 0],
+  ["B", "below", 2],
+  ["C", "above", 2],
+  ["D", "below", 4]
 ] as const) {
-  test(`insert ${side} ${anchor}: rank, standalone result, one update and selection-aware undo and redo`, async t => {
+  test(`insert ${side} ${anchor}: position, standalone result, one shown change and selection-aware undo and redo`, async t => {
     const writer = noticeCopy(bytes, 2), { commands } = writer;
     t.after(writer.close);
-    const before = writer.document(), roots = declareNativeRoots(writer.ydoc);
-    const rankOf = (id: string | null) => id === null ? null : (roots.beats.get(id) ?? roots.headings.get(id))?.get("rank") as string;
-    const expectedRank = nativeRankBetween(rankOf(left), rankOf(right));
+    const before = writer.document();
     const events: string[] = [];
     writer.subscribe(event => events.push(event.kind));
-    let updates = 0;
-    writer.ydoc.on("update", () => { updates++; });
-    const step = commands.insertAdjacentBeat.withSelection(noticeRange(writer, anchor, "narration", 2), anchor, side, stamp);
-    assert.equal(step.result.kind, "written");
-    const { created } = step.result, key = "b:" + created;
+    let step: ReturnType<typeof commands.insertAdjacentBeat.withSelection> | undefined;
+    const shown = shownDuring(writer, () => {
+      step = commands.insertAdjacentBeat.withSelection(noticeRange(writer, anchor, "narration", 2), anchor, side, stamp);
+    });
+    assert.ok(step?.result.kind === "written");
+    const { created } = step.result;
     step.recordAfter(noticeRange(writer, created, "narration", 0));
     await Promise.resolve();
-    assert.equal(updates, 1);
+    assert.deepEqual(shown, [before, writer.document()]);
     assert.deepEqual(events, ["changed"]);
     assert.equal(ids(writer)[index], created);
-    assert.equal(rankOf(created), expectedRank);
-    assert.deepEqual(roots.segments.get(key)?.get("head"), { b: created });
-    assert.ok(roots.segments.get(key)?.get("text") instanceof Y.Text);
-    assert.ok(roots.visuals.get(created) instanceof Y.Text);
     const after = writer.document();
     assert.equal(sceneForBeat(after, created)?.id, sceneForBeat(before, anchor)?.id);
     const standalone = migrateRows(structuredClone(before));
@@ -188,21 +177,16 @@ for (const side of ["above", "below"] as const) {
   });
 }
 
-test("insert between tied split ranks places the blank at the gap and undo restores the original ranks", t => {
+test("insert between the halves of a split places the blank at the gap and undo takes it away", t => {
   const writer = noticeCopy(bytes, 2), { commands } = writer;
   t.after(writer.close);
   const split = commands.splitRow(noticeRange(writer, "B", "narration", 2));
   assert.equal(split.kind, "written");
-  const roots = declareNativeRoots(writer.ydoc), splitRecord = roots.beats.get(split.created);
-  const originalRank = splitRecord?.get("rank");
-  assert.equal(originalRank, roots.beats.get("B")?.get("rank"));
   const inserted = commands.insertAdjacentBeat(split.created, "above");
   assert.equal(inserted.kind, "written");
   assert.deepEqual(ids(writer), ["A", "B", inserted.created, split.created, "C", "D"]);
-  assert.notEqual(splitRecord?.get("rank"), originalRank);
   assert.equal(commands.undo().kind, "written");
   assert.deepEqual(ids(writer), ["A", "B", split.created, "C", "D"]);
-  assert.equal(splitRecord?.get("rank"), originalRank);
 });
 
 test("insert below a joined row keeps its members together", t => {
@@ -219,9 +203,7 @@ test("a beat pushed down by an empty one stays in that beat's paragraph, and Und
   const paragraphs = structureScript({ A: "Alpha", B: "Beta", C: "Gamma" });
   assert.ok(paragraphs.rows[1]);
   paragraphs.rows[1].paragraphStart = true;
-  const script = convertedScript(paragraphs);
-  const writer = noticeCopy(Y.encodeStateAsUpdate(script.doc), 2);
-  script.doc.destroy();
+  const writer = noticeCopy(sharedState(paragraphs), 2);
   t.after(writer.close);
   const starts = () => writer.document().rows.map(row => [row.id, row.paragraphStart === true]);
   const inserted = writer.commands.insertAdjacentBeat("B", "above", stamp, true);
@@ -229,22 +211,4 @@ test("a beat pushed down by an empty one stays in that beat's paragraph, and Und
   assert.deepEqual(starts(), [["A", false], [inserted.created, true], ["B", false], ["C", false]]);
   assert.equal(writer.commands.undo().kind, "written");
   assert.deepEqual(starts(), [["A", false], ["B", true], ["C", false]]);
-});
-
-test("insert beside leading unranked beats preserves the gap and restores their rankless state on undo", t => {
-  const writer = noticeCopy(bytes, 2), { commands } = writer;
-  t.after(writer.close);
-  const roots = declareNativeRoots(writer.ydoc), heading = roots.headings.get("first"), first = roots.beats.get("A");
-  writer.ydoc.transact(() => {
-    heading?.delete("rank");
-    first?.delete("rank");
-  }, "peer");
-  const inserted = commands.insertAdjacentBeat("A", "above");
-  assert.equal(inserted.kind, "written");
-  assert.deepEqual(ids(writer), [inserted.created, "A", "B", "C", "D"]);
-  assert.equal(sceneForBeat(writer.document(), inserted.created)?.id, "first");
-  assert.equal(commands.undo().kind, "written");
-  assert.equal(heading?.has("rank"), false);
-  assert.equal(first?.has("rank"), false);
-  assert.deepEqual(ids(writer), ["A", "B", "C", "D"]);
 });

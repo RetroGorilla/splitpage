@@ -10,7 +10,8 @@ import { applyNativePeerUpdate } from "../../../../src/adapters/collab/native/pe
 import { upgradeNativeToFormat4 } from "../../../../src/adapters/collab/format4/convert.ts";
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
 import { eventResult, failNextIdbWrite, holdComplete, idbDone, idbResult } from "./indexeddb-fixture.ts";
-import { DB_NAME, REPLICAS, STORED, STORE_OPTIONS, fixture, seedReplica, stored, storedBytes, storedEntries, typeAt, type OpenReplica } from "./local-store-fixture.ts";
+import { DB_NAME, REPLICAS, STORED, STORE_OPTIONS, fixture, olderState, seedReplica, stored, storedBytes, storedEntries, typeAt, type OpenReplica } from "./local-store-fixture.ts";
+import { structureScript } from "./structure-harness.ts";
 
 import { localStoreContract, open } from "./local-store-contract.ts";
 
@@ -28,7 +29,7 @@ for (const offline of [false, true]) test("a converted checkpoint replaces only 
   const { factory, store } = fixture();
   const name = "conversion";
   const first = await open(t, store, name);
-  seedReplica(first.session);
+  assert.ok(first.seed(olderState(3, structureScript({ A: "start" }))));
   const converted = upgradeNativeToFormat4(first.session.encodeState());
   if (offline) typeAt(first.session, 0, "Local ");
   const original = first.session.encodeState();
@@ -80,8 +81,8 @@ function onReceipt(replica: OpenReplica, accept: (receipt: NativeLocalStoreRecei
 
 test("A gets its commit receipt even with B queued, and aborting B reopens at A", bounded, async t => {
   const { factory, store } = fixture(), handles = watchConnections(t, factory);
-  const replica = await open(t, store, "receipt-order"), { session } = replica;
-  seedReplica(session);
+  const replica = await open(t, store, "receipt-order");
+  const session = seedReplica(replica);
   assert.deepEqual(await replica.flush(), stored(1));
   const seen: NativeLocalStoreReceipt[] = [];
   replica.subscribe(() => { throw new Error("subscriber failed"); });
@@ -126,8 +127,8 @@ test("A gets its commit receipt even with B queued, and aborting B reopens at A"
 });
 
 test("flush alone retries quota failures, and the next edit never jumps over a retained update", bounded, async t => {
-  const { factory, store } = fixture(), replica = await open(t, store, "retry"), { session } = replica;
-  seedReplica(session);
+  const { factory, store } = fixture(), replica = await open(t, store, "retry");
+  const session = seedReplica(replica);
   assert.deepEqual(await replica.flush(), stored(1));
   const fail = onReceipt(replica, result => result.kind === "failed");
   failNextIdbWrite(t, "add", "quota");
@@ -159,15 +160,15 @@ test("an error on the request is reported when the abort has no transaction erro
     return add.call(this, value);
   });
   failNextIdbWrite(t, "add", "quota");
-  seedReplica(replica.session);
+  seedReplica(replica);
   const result = await replica.flush();
   assert.equal(result.kind, "failed");
   assert.equal(result.reason, "quota");
 });
 
 test("a failed generation is published even when a later generation is already queued", bounded, async t => {
-  const { store } = fixture(), replica = await open(t, store, "superseded"), { session } = replica;
-  seedReplica(session);
+  const { store } = fixture(), replica = await open(t, store, "superseded");
+  const session = seedReplica(replica);
   assert.deepEqual(await replica.flush(), stored(1));
   const ready = eventResult<undefined>(), add = IDBObjectStore.prototype.add;
   const observer = t.mock.method(IDBObjectStore.prototype, "add", function (this: IDBObjectStore, value: unknown) {
@@ -190,7 +191,7 @@ test("a failed generation is published even when a later generation is already q
 test("close after an already failed append tries it once and returns the unsaved state if still failing", bounded, async t => {
   const { factory, store } = fixture(), handles = watchConnections(t, factory);
   const replica = await open(t, store, "close-failure");
-  seedReplica(replica.session);
+  seedReplica(replica);
   assert.deepEqual(await replica.flush(), stored(1));
   const initial = replica.session.encodeState();
   const fail = t.mock.method(IDBObjectStore.prototype, "add", () => { throw new DOMException("full", "QuotaExceededError"); });
@@ -212,8 +213,8 @@ test("close after an already failed append tries it once and returns the unsaved
 });
 
 test("failed session close checkpoints a private copy of the terminal bytes even without an update", bounded, async t => {
-  const { factory, store } = fixture(), replica = await open(t, store, "failed-session"), { session } = replica;
-  seedReplica(session);
+  const { factory, store } = fixture(), replica = await open(t, store, "failed-session");
+  const session = seedReplica(replica);
   assert.deepEqual(await replica.flush(), stored(1));
   const closed = eventResult<Uint8Array>();
   const off = t.mock.method(session.ydoc, "off");
@@ -241,9 +242,9 @@ test("failed session close checkpoints a private copy of the terminal bytes even
 });
 
 test("a recovery checkpoint reopens with the local edit and a peer update waiting for its prerequisite", bounded, async t => {
-  const { factory, store } = fixture(), replica = await open(t, store, "waiting-peer"), { session } = replica;
+  const { factory, store } = fixture(), replica = await open(t, store, "waiting-peer");
   const initial = "start", local = "local ", prerequisite = "?", later = "!";
-  seedReplica(session, { A: initial });
+  const session = seedReplica(replica, { A: initial });
   assert.deepEqual(await replica.flush(), stored(1));
 
   const peer = openNativeSession({ kind: "state", state: session.encodeState() }, STORE_OPTIONS);
@@ -274,9 +275,9 @@ test("a recovery checkpoint reopens with the local edit and a peer update waitin
 });
 
 test("checkpoint and range delete commit atomically, and only one compaction can be scheduled", bounded, async t => {
-  const { factory, store } = fixture(), replica = await open(t, store, "checkpoint"), { session } = replica;
+  const { factory, store } = fixture(), replica = await open(t, store, "checkpoint");
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  seedReplica(session);
+  const session = seedReplica(replica);
   for (let index = 0; index < 510; index++) typeAt(session, index, "x");
   assert.deepEqual(await replica.flush(), stored(511));
   t.mock.timers.tick(0);
@@ -331,9 +332,9 @@ test("checkpoint and range delete commit atomically, and only one compaction can
 });
 
 test("compaction leaves uncommitted edits outside its checkpoint", bounded, async t => {
-  const { factory, store } = fixture(), replica = await open(t, store, "compact-pending"), { session } = replica;
+  const { factory, store } = fixture(), replica = await open(t, store, "compact-pending");
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  seedReplica(session);
+  const session = seedReplica(replica);
   for (let index = 0; index < 511; index++) typeAt(session, 0, "x");
   assert.deepEqual(await replica.flush(), stored(512));
   const before = session.encodeState();
@@ -354,9 +355,9 @@ test("compaction leaves uncommitted edits outside its checkpoint", bounded, asyn
 
 test("close keeps the database handle and writer lock until an active checkpoint settles", bounded, async t => {
   const { factory, store } = fixture(), handles = watchConnections(t, factory);
-  const replica = await open(t, store, "close-checkpoint"), { session } = replica;
+  const replica = await open(t, store, "close-checkpoint");
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  seedReplica(session);
+  const session = seedReplica(replica);
   for (let index = 0; index < 511; index++) typeAt(session, 0, "x");
   assert.deepEqual(await replica.flush(), stored(512));
   const complete = eventResult<() => boolean>(), put = IDBObjectStore.prototype.put;
@@ -387,8 +388,8 @@ test("the writer lock and key range also protect delete; the close drops receipt
   assert.deepEqual(await otherTab.open("deployment/first", STORE_OPTIONS), locked);
   assert.deepEqual(await otherTab.delete("deployment/first"), locked);
   const independent = await open(t, otherTab, "deployment/second");
-  seedReplica(independent.session);
-  seedReplica(replica.session);
+  seedReplica(independent);
+  seedReplica(replica);
   const otherBytes = independent.session.encodeState();
   independent.session.close();
   await independent.closed;
@@ -449,8 +450,8 @@ test("lock request rejection is an outcome; close waits for the real lock releas
 
 test("a version change closes the old session before an active append can release its lock", bounded, async t => {
   const { factory, store } = fixture(), handles = watchConnections(t, factory);
-  const replica = await open(t, store, "version"), { session } = replica;
-  seedReplica(session);
+  const replica = await open(t, store, "version");
+  const session = seedReplica(replica);
   assert.deepEqual(await replica.flush(), stored(1));
   const queued = eventResult<undefined>(), add = IDBObjectStore.prototype.add;
   const watcher = t.mock.method(IDBObjectStore.prototype, "add", function (this: IDBObjectStore, value: unknown) {
@@ -632,7 +633,7 @@ test("missing storage facilities refuse open and persistence availability is rep
     ...options, storage: { persist: () => Promise.reject(new Error("retention denied")) }
   }), "denied");
   assert.equal(await denied.persistent, false);
-  seedReplica(denied.session);
+  seedReplica(denied);
   assert.deepEqual(await denied.flush(), stored(1));
 });
 
@@ -679,9 +680,9 @@ test("the busy append queue checkpoints before its tail can grow past 2048 recor
 });
 
 test("the recovery checkpoint can replace a full tail without an intervening compaction read", bounded, async t => {
-  const { store, factory } = fixture(), replica = await open(t, store, "full-tail-recovery"), { session } = replica;
+  const { store, factory } = fixture(), replica = await open(t, store, "full-tail-recovery");
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  seedReplica(session);
+  const session = seedReplica(replica);
   const text = session.ydoc.getText("tail");
   for (let index = 0; index < 2047; index++) text.insert(index, "x");
   assert.deepEqual(await replica.flush(), stored(2048));
@@ -696,9 +697,9 @@ test("the recovery checkpoint can replace a full tail without an intervening com
 
 for (const phase of ["queued", "committed"] as const) {
   test(`an idle compaction drops its read when a newer recovery checkpoint is ${phase}`, bounded, async t => {
-    const { store, factory } = fixture(), replica = await open(t, store, `superseded-${phase}`), { session } = replica;
+    const { store, factory } = fixture(), replica = await open(t, store, `superseded-${phase}`);
     t.mock.timers.enable({ apis: ["setTimeout"] });
-    seedReplica(session);
+    const session = seedReplica(replica);
     const text = session.ydoc.getText("tail");
     for (let index = 0; index < 511; index++) text.insert(index, "x");
     assert.deepEqual(await replica.flush(), stored(512));
@@ -821,8 +822,8 @@ test("a scheduled checkpoint rechecks the closing session before it reads the jo
 
 test("loss during a failed session close forbids the terminal checkpoint", bounded, async t => {
   const { factory, store } = fixture(), handles = watchConnections(t, factory);
-  const { session, flush, closed } = await open(t, store, "failed-after-loss");
-  seedReplica(session);
+  const replica = await open(t, store, "failed-after-loss"), { flush, closed } = replica;
+  const session = seedReplica(replica);
   assert.deepEqual(await flush(), stored(1));
   const confirmed = session.encodeState(), puts = t.mock.method(IDBObjectStore.prototype, "put");
   const cause = new Error("Yjs cleanup stopped");
@@ -867,7 +868,7 @@ test("loss while awaiting a hard checkpoint stops the append waiting behind it",
 
 test("appending an existing record key fails without replacing that record", bounded, async t => {
   const { factory, store } = fixture(), replica = await open(t, store, "duplicate");
-  seedReplica(replica.session);
+  seedReplica(replica);
   assert.deepEqual(await replica.flush(), stored(1));
   const committed = await storedEntries(factory, "duplicate"), original = committed[0];
   assert.ok(original);

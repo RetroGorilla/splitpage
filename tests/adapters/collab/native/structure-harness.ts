@@ -4,13 +4,12 @@ import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
 import type { ValidatedDocument } from "../../../../src/core/document/validated.ts";
 import { nativeSegmentSpans } from "../../../../src/adapters/collab/native/reader.ts";
 import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
-import { joinNativeRow, removeNativeRows, splitNativeRow, unjoinNativeRow } from "../../../../src/adapters/collab/native/structure-commands.ts";
 import { anchorNativeText } from "../../../../src/adapters/collab/native/text-commands.ts";
 import type { NativeTextRange } from "../../../../src/adapters/collab/native/text-commands.ts";
 import { ScriptNet, convertedScript, joinedScript } from "./helpers.ts";
 import { testNativeUndo } from "./undo-harness.ts";
 import type { TestNativeUndo } from "./undo-harness.ts";
-import type { NativeMoveBlock } from "../../../../src/adapters/collab/native/move-commands.ts";
+import type { NativeMoveBlock } from "../../../../src/adapters/collab/native/session-edits.ts";
 
 export interface Section { readonly id: string; readonly name: string; readonly before: string }
 
@@ -56,28 +55,6 @@ export function caret(script: NativeScript, beat: string, at: number): NativeTex
   const anchored = anchorNativeText(script, { beat, cell: "narration" }, at);
   assert.equal(anchored.kind, "anchored", `no caret in ${beat} at ${at}`);
   return (anchored as { range: NativeTextRange }).range;
-}
-
-export function split(script: NativeScript, beat: string, at: number): string {
-  const outcome = splitNativeRow(script, caret(script, beat, at));
-  assert.equal(outcome.kind, "written", JSON.stringify(outcome));
-  script.reader.refresh();
-  return (outcome as { created: string }).created;
-}
-
-export function remove(script: NativeScript, ...beats: string[]): void {
-  assert.deepEqual(removeNativeRows(script, beats), { kind: "written" });
-  script.reader.refresh();
-}
-
-export function join(script: NativeScript, beat: string, into: string, glue = " "): void {
-  assert.deepEqual(joinNativeRow(script, beat, into, glue), { kind: "written" });
-  script.reader.refresh();
-}
-
-export function unjoin(script: NativeScript, beat: string): void {
-  assert.deepEqual(unjoinNativeRow(script, beat), { kind: "written" });
-  script.reader.refresh();
 }
 
 export function press(undo: TestNativeUndo, script: NativeScript, redo = false): void {
