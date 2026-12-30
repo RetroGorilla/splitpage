@@ -142,7 +142,7 @@ test("replica writes finish during a pending relay operation, and a stale result
     assert.deepEqual(await page.invoke(["close", name, lease]), STORED);
   });
 
-for (const event of ["destroyed", "render-process-gone"] as const) {
+for (const event of ["destroyed", "render-process-gone", "did-navigate"] as const) {
   test(`desktop keeps a lost renderer's lease until its active disk operation settles (${event})`, { timeout: 5000 }, async t => {
     const { first, second, intercept } = await desktopFixture(t);
     const id = "gone";
