@@ -96,6 +96,7 @@ function createProjection(ports: SharedSessionPorts, initialKind: AbsorbedKind =
   let revision = 0;
   let epoch = ports.after ? ports.after.epoch : 0;
   let generation = ports.after ? ports.after.generation : 0;
+  const nextEpoch = ports.after?.nextEpoch ?? ((current: number) => current + 1);
   let disposed = false;
   let delivering = false;
   let entered = false;
@@ -144,7 +145,7 @@ function createProjection(ports: SharedSessionPorts, initialKind: AbsorbedKind =
     document = step.document;
     revision = at;
     if (ports.replica.isStamp?.()) return;
-    if (kind === "adopt" || kind === "recovery") epoch++;
+    if (kind === "adopt" || kind === "recovery") epoch = nextEpoch(epoch);
     if (kind === "edit" || kind === "replay") generation++;
     const changes = kind === "adopt" ? WHOLE_DOCUMENT
       : kind === "edit" && ports.replica.saveNow?.() ? changeSet({ ...step.changes, saveNow: true }) : step.changes;

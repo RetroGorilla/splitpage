@@ -336,7 +336,9 @@ test("a projected standalone owner can enter a shared session, and restore puts 
     const shared = hydrated(adoptShared, "shared", "Shared");
     assert.deepEqual([sharedSession(), projectedSession(), currentDocument()?.title, sharedRecoverySession() === shared.owner()],
       [true, true, "Shared", true]);
-    assert.deepEqual(shared.given().after, { epoch: solo.owner().epoch(), generation: solo.owner().generation() });
+    const { nextEpoch, ...after } = shared.given().after;
+    assert.deepEqual(after, { epoch: solo.owner().epoch(), generation: solo.owner().generation() });
+    assert.equal(typeof nextEpoch, "function");
     shared.swap.restore();
     assert.deepEqual([sharedSession(), projectedSession(), currentDocument()?.title, sharedRecoverySession()], [false, true, "Projected", null]);
     assert.equal(saveDocumentLifetime(), lifetime);

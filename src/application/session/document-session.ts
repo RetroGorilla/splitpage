@@ -98,6 +98,7 @@ export interface SessionPorts {
 export interface SessionCounters {
   readonly epoch: number;
   readonly generation: number;
+  readonly nextEpoch?: ((current: number) => number) | undefined;
 }
 
 export type AbsorbedKind = "disk" |"reload" | "recovery" | "adopt";
@@ -227,6 +228,7 @@ export function createDocumentSession(ports: SessionPorts): DocumentSession {
   let initialKind = ports.initialKind ?? "adopt";
   let epoch = ports.after ? ports.after.epoch : 0;
   let generation = ports.after ? ports.after.generation : 0;
+  const nextEpoch = ports.after?.nextEpoch ?? ((current: number) => current + 1);
   let disposed = false;
 
   function enter(raw: unknown): ValidatedDocument | null {
@@ -287,7 +289,7 @@ export function createDocumentSession(ports: SessionPorts): DocumentSession {
     ports.undo.adopt(doc);
     const kind = initialKind;
     initialKind = "adopt";
-    if (kind === "adopt" || kind === "recovery") epoch++;
+    if (kind === "adopt" || kind === "recovery") epoch = nextEpoch(epoch);
     document = doc;
     announce(changeOf(kind, WHOLE_DOCUMENT));
     return doc;
@@ -301,7 +303,7 @@ export function createDocumentSession(ports: SessionPorts): DocumentSession {
 
   function take(kind: "disk" | "recovery", doc: ValidatedDocument | null): ValidatedDocument | null {
     ports.undo.absorbDisk(doc);
-    if (kind === "recovery") epoch++;
+    if (kind === "recovery") epoch = nextEpoch(epoch);
     document = doc;
     announce(changeOf(kind, WHOLE_DOCUMENT));
     return doc;

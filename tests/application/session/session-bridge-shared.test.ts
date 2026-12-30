@@ -143,7 +143,9 @@ test("D3, D37: entering builds the shared owner with the old owner's counters an
   try {
     assert.deepEqual(counters(), { epoch: 1, generation: 1 });
     const entered = enter();
-    assert.deepEqual(entered.given().after, { epoch: 1, generation: 1 });
+    const { nextEpoch, ...after } = entered.given().after;
+    assert.deepEqual(after, { epoch: 1, generation: 1 });
+    assert.equal(typeof nextEpoch, "function");
     assert.equal(entered.given().capability, currentCapabilities());
     assert.deepEqual([sharedSession(), made.replaced(), currentDocument()], [true, 1, null]);
     entered.replica.write("hydration", projection("Shared"));
@@ -309,6 +311,47 @@ test("a refused standalone landing puts the shared document back with its own sa
     landed.restore();
     assert.deepEqual([sharedSession(), currentDocument()?.title], [true, "Shared"]);
     assert.equal(saveDocumentLifetime(), shared, "a save that was running for the shared document still belongs to it");
+  } finally { made.stop(); }
+});
+
+test("the number of a refused shared entry is not given to the script opened next", () => {
+  const made = start();
+  try {
+    const entered = hydrated(made);
+    const refused = liveSession().epoch();
+    entered.swap.restore();
+    assert.equal(liveSession().epoch(), 1, "the script put back keeps its number");
+    adoptReplacement(migrateRows(projection("Next"), made.migration.ports));
+    assert.deepEqual([refused, liveSession().epoch()], [2, 3]);
+  } finally { made.stop(); }
+});
+
+test("the number of a refused shared entry is not given to the script put back when it is recovered in place", () => {
+  const made = start();
+  try {
+    hydrated(made).swap.restore();
+    standaloneSession().absorbRecovery(projection("Recovered"));
+    assert.equal(liveSession().epoch(), 3);
+  } finally { made.stop(); }
+});
+
+test("the number of a refused shared entry is not given to the next shared script either", () => {
+  const made = start();
+  try {
+    hydrated(made).swap.restore();
+    hydrated(made);
+    assert.equal(liveSession().epoch(), 3);
+  } finally { made.stop(); }
+});
+
+test("the number of a refused standalone landing is not given to the script opened next", () => {
+  const made = start();
+  try {
+    hydrated(made);
+    landStandalone(migrateRows(projection("Left"), made.migration.ports), capabilities("standalone")).restore();
+    assert.equal(liveSession().epoch(), 2, "the shared script put back keeps its number");
+    adoptReplacement(migrateRows(projection("Next"), made.migration.ports), capabilities("standalone"));
+    assert.equal(liveSession().epoch(), 4);
   } finally { made.stop(); }
 });
 
