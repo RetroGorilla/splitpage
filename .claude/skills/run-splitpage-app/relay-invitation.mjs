@@ -707,7 +707,7 @@ for (const variant of ["accepted", "phone", "refused", "deleted", "pictures", "r
   const shell = join(kit.directory, "shell");
   const fixture = join(kit.directory, "browser");
   await Promise.all([mkdir(shell), mkdir(fixture)]);
-  await writeShell(shell);
+  await Promise.all([writeShell(shell), writeFile(join(fixture, "index.html"), "<!doctype html>")]);
   let state = kit.seedFormat4();
   if (pictures.length) {
     const source = seedFormat4Session();
