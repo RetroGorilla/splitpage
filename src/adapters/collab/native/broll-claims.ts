@@ -18,8 +18,14 @@ export function nativeBrollMarkerAt(items: readonly NativeDeltaItem[], index: nu
   return undefined;
 }
 
+// why: a line that still has its marker is there, whoever deleted another copy of it; a gap only spaces a label
+function standingLine({ insert, attributes, folded }: NativeDeltaItem): string {
+  const marker = attributes?.[NATIVE_BROLL_MARKER];
+  return typeof insert === "string" && !folded && !attributes?.[NATIVE_BROLL_GAP] && typeof marker === "string" ? marker : "";
+}
+
 export function nativeBrollLineHeld(items: readonly NativeDeltaItem[], source: string): boolean {
-  return items.some(item => !item.folded && item.attributes?.[NATIVE_BROLL_MARKER] === source);
+  return items.some(item => standingLine(item) === source);
 }
 
 export function nativeBrollSource({ client, clock }: Y.ID): string {
@@ -34,11 +40,12 @@ export function nativeBrollUndoFilter(doc: Y.Doc): (item: Y.Item) => boolean {
   return ({ id }) => !formats.get(id.client)?.has(id.clock);
 }
 
-export function writeNativeBrollMarker(doc: Y.Doc, text: Y.Text, delimiter: number, marker: string): void {
+export function writeNativeBrollMarker(doc: Y.Doc, text: Y.Text, delimiter: number, marker: string, length: number): void {
   const formats = markerFormats.get(doc), client = doc.clientID;
   const first = formats ? nativeClock(doc) : 0;
-  // why: the following space keeps the formatting span live while the delimiter is replaced
-  text.format(delimiter, 2, { [NATIVE_BROLL_MARKER]: marker });
+  // why: the following space keeps the formatting span live while the delimiter is replaced; without one, the name's
+  // first letter carries it, since the gap that takes the space's place belongs to the label
+  text.format(delimiter, length, { [NATIVE_BROLL_MARKER]: marker });
   if (!formats) return;
   const end = nativeClock(doc);
   const clocks = formats.get(client) ?? new Set<number>();
@@ -126,19 +133,19 @@ interface NativeBrollHidden {
 export interface NativeBrollCellLayout {
   readonly objects: readonly StoredEmbed[];
   readonly embeds: readonly StoredEmbed[];
-  claimFold?: { readonly claims: Claims; readonly hidden: NativeBrollHidden };
+  claimFold?: { readonly claims: Claims; readonly standing: string; readonly hidden: NativeBrollHidden };
 }
 
-function hiddenByClaims(embeds: readonly StoredEmbed[], claims: Claims): NativeBrollHidden {
+function hiddenByClaims(embeds: readonly StoredEmbed[], claims: Claims, standing: string): NativeBrollHidden {
   const winners = new Map<string, { id: string; priority: number; embed: StoredEmbed }>();
   const hidden = new Set<StoredEmbed>(), gaps = new Set<string>();
-  const here = new Set(embeds.map(embed => embed.k)), removed = nativeRemovedBrollLines(claims);
+  const here = new Set(embeds.map(embed => embed.k)), lines = standing.split(","), removed = nativeRemovedBrollLines(claims);
   for (const embed of embeds) {
     const { k: id, [NATIVE_BROLL_SOURCE]: source } = embed;
     if (typeof id !== "string" || typeof source !== "string") continue;
     const stored = claims.get(id), priority = stored?.source === source ? PRIORITY[stored.state] : 0, winner = winners.get(source);
     // why: a co-writer's label for a line someone deleted belongs to that line, whichever of the two arrived first
-    if (removed.get(source)?.some(other => !here.has(other.id) && other.priority >= priority)) {
+    if (!lines.includes(source) && removed.get(source)?.some(other => !here.has(other.id) && other.priority >= priority)) {
       hidden.add(embed);
       gaps.add(id);
     } else if (!winner || priority > winner.priority || priority === winner.priority && id < winner.id) {
@@ -172,7 +179,10 @@ export function readNativeBrollLayout(items: readonly NativeDeltaItem[], previou
 
 export function projectNativeBrollCell(items: readonly NativeDeltaItem[], claims: Claims, layout: NativeBrollCellLayout): readonly NativeDeltaItem[] {
   if (!layout.embeds.length || layout.embeds.length < 2 && !nativeRemovedBrollLines(claims).size) return items;
-  if (layout.claimFold?.claims !== claims) layout.claimFold = { claims, hidden: hiddenByClaims(layout.embeds, claims) };
+  const standing = items.map(standingLine).filter(Boolean).join();
+  if (layout.claimFold?.claims !== claims || layout.claimFold.standing !== standing) {
+    layout.claimFold = { claims, standing, hidden: hiddenByClaims(layout.embeds, claims, standing) };
+  }
   const { embeds, gaps } = layout.claimFold.hidden;
   if (!embeds.size) return items;
   return items.map(item => {

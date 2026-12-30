@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import type { TestContext } from "node:test";
+import * as Y from "yjs";
 import { dom } from "../../../../src/test/_dom.mjs";
 import { openFormat4LiveSession } from "../../../../src/adapters/collab/format4/live-session.ts";
+import { nativeBrollLineHeld } from "../../../../src/adapters/collab/native/broll-claims.ts";
+import type { NativeDeltaItem } from "../../../../src/adapters/collab/native/inline.ts";
 import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
 import { scriptCellOf } from "../../../../src/bootstrap/richtext.ts";
 import { brollMarkerLines } from "../../../../src/core/production/broll.ts";
@@ -163,6 +166,86 @@ for (const storage of STORAGES) for (const clients of [[5101, 5202], [5202, 5101
     assert.equal(labels(remover).length, 1);
   });
 
+  for (const first of [0, 1] as const) for (const apart of [false, true]) for (const space of [" ", ""]) {
+    const title = `${name}: words the other person restored keep their label when person ${first + 1} presses Redo ${apart ? "before hearing of it" : "after"}`;
+    test(title + (space ? "" : ", no space after the marker"), t => {
+      const both = pair(t, `B-roll:${space}drone\nold words`), redoes = both[first], stays = both[first ? 0 : 1];
+      for (const copy of both) link(copy);
+      for (const copy of both) REMOVALS["deleting the line"]?.remove(copy);
+      sync(both, reversed);
+      written(redoes.commands.undo());
+      if (!apart) sync(both, reversed);
+      written(stays.commands.undo());
+      if (!apart) sync(both, reversed);
+      written(redoes.commands.redo());
+      sync(both, reversed);
+      assert.equal(labels(redoes).length, 1);
+      assert.match(text(redoes), /^Wide<br><span[^>]*>[^<]*<\/span> drone<br>old words$/);
+      assert.deepEqual(shots(redoes), [["drone", "old words", ""]]);
+
+      written(redoes.commands.undo());
+      sync(both, reversed);
+      assert.equal(labels(redoes).length, 1);
+      written(redoes.commands.redo());
+      sync(both, reversed);
+      assert.match(text(redoes), /^Wide<br><span[^>]*>[^<]*<\/span> drone<br>old words$/);
+      written(stays.commands.redo());
+      sync(both, reversed);
+      assert.equal(text(stays), "Wide<br>");
+      assert.deepEqual(shots(stays), [["drone", "old words", ""]]);
+    });
+  }
+
+  for (const heard of [true, false]) for (const presser of [0, 1] as const) {
+    test(`${name}: a label that Undo brought back goes with the line when person ${presser + 1} deletes it later, link heard ${heard ? "before" : "after"}`, t => {
+      const both = pair(t), [remover] = both;
+      for (const copy of both) link(copy);
+      if (heard) sync(both, reversed);
+      REMOVALS["deleting the line"]?.remove(remover);
+      written(remover.commands.undo());
+      sync(both, reversed);
+      assert.equal(labels(remover).length, 1);
+      const deleter = both[presser];
+      REMOVALS["deleting the line"]?.remove(deleter);
+      sync(both, reversed);
+      assert.equal(text(remover), "Wide<br>");
+      written(deleter.commands.undo());
+      sync(both, reversed);
+      assert.match(text(remover), /^Wide<br><span[^>]*>[^<]*<\/span> drone<br>old words$/);
+      written(deleter.commands.redo());
+      sync(both, reversed);
+      assert.equal(text(remover), "Wide<br>");
+    });
+  }
+
+  for (const way of ["moves the line to a new beat", "deletes the line too and presses Undo"] as const) {
+    // why: in older storage a split keeps one shared text, so the other person's deletion takes the moved words as well
+    if (storage !== "shared" && way === "moves the line to a new beat") continue;
+    test(`${name}: a label stays with its line, note and status when its writer ${way} while the other deletes the line`, t => {
+      const [writer, other] = pair(t);
+      link(writer);
+      link(other);
+      const id = writer.document().brollShots[0]?.id ?? "";
+      written(writer.commands.changeRegistry({ kind: "set", collection: "shots", ids: [id], fields: { notes: "Dawn", status: "shot" } }));
+      const moves = way === "moves the line to a new beat";
+      if (moves) written(writer.commands.splitVisual("A", text(writer), 5, 5, stamp));
+      else {
+        REMOVALS["deleting the line"]?.remove(writer);
+        written(writer.commands.undo());
+      }
+      REMOVALS["deleting the line"]?.remove(other);
+      sync([writer, other], reversed);
+      const cells = writer.document().rows.map(row => row.visualText ?? "").filter(Boolean);
+      assert.match(cells.at(-1) ?? "", /<span[^>]*>[^<]*<\/span> drone<br>old words$/);
+      assert.equal(labels(writer).length, 1);
+      const shown = writer.document().brollShots.find(shot => shot.id === labels(writer)[0]);
+      assert.deepEqual([shown?.name, shown?.notes, shown?.status], ["drone", "Dawn", "shot"]);
+      written(other.commands.undo());
+      sync([writer, other], reversed);
+      assert.ok(labels(writer).length);
+    });
+  }
+
   test(`${name}: undoing only the link keeps the other person's label, and the line can be linked again after a removal`, t => {
     const [remover, other] = pair(t);
     link(remover);
@@ -181,6 +264,21 @@ for (const storage of STORAGES) for (const clients of [[5101, 5202], [5202, 5101
   });
 }
 
+function storedItems(session: Session): NativeDeltaItem[] {
+  const text = session.ydoc.getMap("visuals").get("A");
+  assert.ok(text instanceof Y.Text);
+  return text.toDelta() as NativeDeltaItem[];
+}
+
+function linesWithLabel(session: Session, step: string): number {
+  const items = storedItems(session), shown = labels(session), stored = new Set(items.flatMap(({ insert }) => typeof insert === "string" ? [] : [insert.brollSource]));
+  // why: the generated steps type no space, so one behind the marker is the line's own and not a co-writer's plain text
+  const own = items.filter(({ insert, attributes }) => typeof insert === "string" && insert.startsWith(" ") && !attributes?.brollGap);
+  const lines = [...stored].filter(source => typeof source === "string" && nativeBrollLineHeld(own, source));
+  for (const source of lines) assert.ok(items.some(({ insert }) => typeof insert !== "string" && insert.brollSource === source && shown.includes(String(insert.k))), step + ": a line with its words shows a label");
+  return lines.length;
+}
+
 function numbers(state: number) {
   return (below: number) => {
     state = Math.imul(state ^ state >>> 15, 0x2c1b3c6d) + 0x9e3779b9 | 0;
@@ -189,8 +287,8 @@ function numbers(state: number) {
 }
 
 for (const storage of STORAGES) test(`${storage}: generated links, removals, Undo and Redo by three people leave equal copies, and a fresh copy reads the same`, t => {
-  let hidden = 0, returned = 0;
-  for (let run = 0; run < 40; run++) {
+  let hidden = 0, returned = 0, held = 0;
+  for (let run = 0; run < 150; run++) {
     const pick = numbers(run * 7919 + 3), all = copies(t, storage, run % 2 ? [5101, 5202, 5303] : [5303, 5101, 5202], run % 3 ? undefined : "B-roll:drone\nold words");
     for (let step = 0; step < 18; step++) {
       const session = all[pick(3)] as Session, length = cellLength(visual(session)), from = pick(length + 1), kind = pick(9);
@@ -201,18 +299,22 @@ for (const storage of STORAGES) test(`${storage}: generated links, removals, Und
       else if (kind === 5) session.commands.typeText(range(session, from), "qz\n"[pick(3)] ?? "", {}, stamp);
       else if (kind === 6) session.commands.undo();
       else if (kind === 7) session.commands.redo();
-      else sync(all, !!pick(2));
+      else {
+        sync(all, !!pick(2));
+        held += linesWithLabel(session, `run ${run}, step ${step}`);
+      }
     }
     sync(all, !!pick(2));
     const [session] = all as [Session], fresh = open(session.encodeState(), 7001);
     assert.deepEqual(fresh.document(), session.document(), `run ${run}: a fresh copy reads the same`);
     assert.deepEqual(fresh.shotAlternatives(), session.shotAlternatives());
     fresh.close();
+    held += linesWithLabel(session, `run ${run}`);
     const removed = Object.values(session.ydoc.getMap("shots").toJSON() as Record<string, { brollLineRemoved?: boolean }>).some(shot => shot.brollLineRemoved);
     if (removed && !labels(session).length) hidden++;
     if (!removed && labels(session).length) returned++;
   }
-  assert.ok(hidden > 5 && returned > 5, JSON.stringify({ hidden, returned }));
+  assert.ok(hidden > 5 && returned > 5 && held > 60, JSON.stringify({ hidden, returned, held }));
 });
 
 for (const storage of STORAGES) for (const order of [[0, 1, 2], [2, 1, 0], [1, 2, 0]]) for (const clients of [[5101, 5202, 5303], [5303, 5202, 5101]]) {

@@ -1967,7 +1967,9 @@ listed under **Unmerged edit**. Lines closed in Format 4 before this mark was wr
 **Deleting a line two people closed** ([#2917](https://github.com/RetroGorilla/splitpage/issues/2917)). Deleting a
 line's label together with its words sets `brollLineRemoved` on the shot record of the deleted label, in the same undo
 step. The reader then hides every other label with the same `brollSource` in that cell, whichever arrived first, and
-reads the shot's name and description from the marked record. A named label is not hidden by the deletion of an unnamed
+reads the shot's name and description from the marked record. It hides none while the line's marker is still on words in
+that cell: a co-writer's Undo, or a split of the Visual, can leave a copy of the line that the deletion did not reach.
+For a line with no space after its marker, the name's first letter carries it. A named label is not hidden by the deletion of an unnamed
 one. Words a co-writer typed on the line meanwhile stay as plain text. Undo sets the mark back to `false`, also on a
 record a co-writer marked, so the line returns with one label. Versions without this rule ignore the mark and show the
 second label. Deleting only the label and keeping its words sets no mark: the other label carries on.

@@ -45,7 +45,7 @@ function leaveOtherLabel(s: Session): void {
   const from = words(s).lastIndexOf("\ufffc") + 1;
   written(cut(s, from, words(s).length));
 }
-const unlinked = (s: Session) => brollMarkerLines(visual(s)).some(({ marker }) => !marker.key);
+const unlinked = (s: Session) => brollMarkerLines(visual(s)).filter(({ marker }) => !marker.key).length;
 const setShot = (s: Session, id: string, fields: Record<string, unknown>) =>
   s.commands.changeRegistry({ kind: "set", collection: "shots", ids: [id], fields });
 const listed = (document: Document) => document.brollShots.find(shot => shot.id === LISTED.id);
@@ -73,10 +73,17 @@ const OPENED: Record<string, (document: Document) => Document | Promise<Document
   }
 };
 
-async function keepsShots(document: Document): Promise<void> {
+async function keepsShots(document: Document, unlinkedLines = 0): Promise<void> {
+  const known = new Set(document.brollShots.map(shot => shot.id));
   for (const [way, open] of Object.entries(OPENED)) {
-    const opened = await open(document);
-    assert.deepEqual(opened.brollShots.map(shot => shot.id).sort(), document.brollShots.map(shot => shot.id).sort(), way + ": the same shots");
+    const opened = await open(document), added = opened.brollShots.filter(shot => !known.has(shot.id));
+    assert.deepEqual(opened.brollShots.filter(shot => known.has(shot.id)).map(shot => shot.id).sort(), [...known].sort(), way + ": the same shots");
+    // why: opening a file gives each line nobody linked a shot of its own, and a new share copies only the listed ones
+    assert.equal(added.length, way === "shared again" ? 0 : unlinkedLines, way + ": one more shot for each unlinked line");
+    for (const { id, name, notes, origin } of added) {
+      assert(!labelled(document).includes(id), way + ": an added shot takes no label the script had");
+      assert.deepEqual([!!name, notes, origin], [true, "", "script"], way + ": an added shot comes from its line's words");
+    }
     for (const { id } of document.brollShots) assert.deepEqual(details(opened, id), details(document, id), way + ": " + id);
   }
 }
@@ -258,12 +265,10 @@ for (const format of FORMATS) test(`${format.name}: no shown shot is lost by sav
         const id = label(pair[0]);
         // why: once Undo takes back the label's own record, the open script shows no details for its line either
         if (!id || !lineName(pair[0]) || !pair[0].brollClaimSource(id)) continue;
-        // why: opening a file gives a line nobody linked a shot of its own
-        if (unlinked(pair[0])) continue;
         checked++;
         if (id !== first) second++;
         assert(details(document, id), `run ${run}, step ${step}: the line's shot is under its label's id`);
-        await keepsShots(document);
+        await keepsShots(document, unlinked(pair[0]));
       }
     } finally { for (const session of pair) session.close(); }
   }

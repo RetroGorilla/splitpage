@@ -307,7 +307,7 @@ export function closeNativeBroll(script: NativeEditingScript, beat: string, stam
       splices.push(() => {
         if (join && breakRange) deleteNativeBrollBreak(breakRange.text, items, view, join, breakRange.base);
         if (match[0] === match[0].trimEnd()) text.insert(until, " ", { [NATIVE_BROLL_GAP]: id });
-        if (!priorMarker) writeNativeBrollMarker(script.doc, text, until - 1, markerSource);
+        if (!priorMarker) writeNativeBrollMarker(script.doc, text, until - 1, markerSource, /\s$/.test(match[0]) || source.length === match[0].length ? 2 : 3);
         text.insertEmbed(from, { k: id, label: (match[1] ?? "") + (match[2] ?? ""), [NATIVE_BROLL_SOURCE]: markerSource }, {});
         text.delete(from + 1, until - from);
       });
