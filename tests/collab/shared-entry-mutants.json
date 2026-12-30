@@ -278,6 +278,15 @@
       ]
     },
     {
+      "label": "a file from outside forgets the session it was announced in",
+      "file": "src/features/desktop/desktop.ts",
+      "find": "protection ?? mine.opening.protect(undefined, endsLaterSession);",
+      "replace": "protection ?? mine.opening.protect();",
+      "tests": [
+        "tests/bootstrap/shared-entry-paths.test.ts"
+      ]
+    },
+    {
       "label": "desktop open-with ignores entry refusal",
       "file": "src/features/desktop/desktop.ts",
       "find": "      if (mine.entry.before()) { mine.documentState.settled(); return; }",

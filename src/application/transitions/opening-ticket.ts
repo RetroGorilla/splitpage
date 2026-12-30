@@ -25,23 +25,26 @@ export function createOpeningTickets(operations: Operations, edits: () => number
     return { signal: latest.signal };
   }
 
-  function protect(kind?: "automatic"): OpeningProtection {
+  // why: the session joined since the file was chosen is not the one its opening may end
+  function chosen(): () => boolean {
+    const chosenIn = session();
+    return () => { const now = session(); return now !== null && now !== chosenIn; };
+  }
+
+  function protect(kind?: "automatic", endsLaterSession = chosen()): OpeningProtection {
     settle();
     const context = operations.capture();
     const changes = edits();
-    const beforeUserRead = latestIsUser ? null : userRead, chosenIn = session();
+    const beforeUserRead = latestIsUser ? null : userRead;
     return Object.assign(() => {
       if (!operations.stillOwns(context)) return "superseded";
       if (kind === "automatic" && beforeUserRead !== userRead) return "superseded";
       settle();
       return changes !== edits() ? "edited" : null;
-    }, {
-      // why: the session joined since the file was chosen is not the one its opening may end
-      endsLaterSession: () => { const now = session(); return now !== null && now !== chosenIn; }
-    });
+    }, { endsLaterSession });
   }
 
-  return { bytesRead, protect, invalidate };
+  return { bytesRead, chosen, protect, invalidate };
 }
 
 export function projectReadAdmission(bytesRead: () => OpeningTicket) {

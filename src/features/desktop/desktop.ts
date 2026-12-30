@@ -79,12 +79,14 @@ function initDesktop() {
 
   const mine = ports as DesktopPorts;
   const shell = mine.shell() as DesktopShell;
-  let openRequestId: number | undefined, protection: OpeningProtection | null = null;
+  let openRequestId: number | undefined, protection: OpeningProtection | null = null, endsLaterSession: (() => boolean) | undefined;
   const current = (requestId: number | undefined) => ports === mine && requestId === openRequestId;
   shell.onOpenFileStarted?.(requestId => {
     if (ports !== mine) return;
     openRequestId = requestId;
-    protection = mine.document.current() && !mine.entry.before() ? mine.opening.protect() : null;
+    // why: a tab still joining a shared script may not start the opening, yet the file was chosen before that session
+    endsLaterSession = mine.opening.chosen();
+    protection = mine.document.current() && !mine.entry.before() ? mine.opening.protect(undefined, endsLaterSession) : null;
     mine.documentState.awaitHanded("open-file", requestId);
   });
 
@@ -103,8 +105,9 @@ function initDesktop() {
     function proceed() {
       if (!current(requestId)) return;
       if (mine.entry.before()) { mine.documentState.settled(); return; }
-      const handle = mine.makeHandle(entry), asked = protection ?? mine.opening.protect();
+      const handle = mine.makeHandle(entry), asked = protection ?? mine.opening.protect(undefined, endsLaterSession);
       protection = null;
+      endsLaterSession = undefined;
       const read = async () => {
         const file = await handle.getFile();
         return current(requestId) ? file : null;

@@ -170,7 +170,7 @@ test("C8 desktop open-with keeps entry pending from file read through standalone
   reset(); const s = switcher(), read = Promise.withResolvers<File>(), ready = Promise.withResolvers<undefined>();
   let completion: Promise<unknown> | null = null, settled = 0;
   let incoming: ((entry: DesktopOpenedFile) => void) | null = null;
-  const ports: DesktopPorts = { entry: documentEntry, opening: { protect: documentOpenings.protect, track: work => {
+  const ports: DesktopPorts = { entry: documentEntry, opening: { chosen: documentOpenings.chosen, protect: documentOpenings.protect, track: work => {
     const result = documentOpenings.track(work); completion = Promise.resolve(result); return result;
   } }, running: () => true,
     shell: () => ({ onOpenFile: callback => { incoming = callback; }, onRestoreNotice: () => {}, onReassignDocId: () => {}, onMenuCommand: () => {},
@@ -192,6 +192,36 @@ test("C8 desktop open-with keeps entry pending from file read through standalone
     if (completion) await completion; desktop.dispose(); close();
   }
 });
+
+for (const [when, joining, starting, from] of [["while the tab joins a shared script", true, false, "solo"], ["before the tab has a document", false, true, "solo"],
+  ["before the tab has a document, when no session is joined", false, true, "none"], ["while its own shared script is busy", true, false, "shared"]] as const) {
+  const lands = from !== "solo";
+  test("a file from outside announced " + when + (lands ? " still lands" : " does not end the session joined then"), async t => {
+    if (from === "shared") await share(); else reset();
+    const opened = Promise.withResolvers<unknown>(), ready = Promise.withResolvers<undefined>();
+    let missing = starting, settled = 0, started: ((requestId: number) => void) | undefined, incoming: ((entry: DesktopOpenedFile, requestId?: number) => void) | undefined;
+    const ports: DesktopPorts = { entry: documentEntry, opening: { chosen: documentOpenings.chosen, protect: documentOpenings.protect, track: work => {
+      const result = documentOpenings.track(work); opened.resolve(result); return result;
+    } }, running: () => true,
+      shell: () => ({ onOpenFileStarted: callback => { started = callback; }, onOpenFile: callback => { incoming = callback; }, onRestoreNotice: () => {}, onReassignDocId: () => {}, onMenuCommand: () => {},
+        openPrompterInBrowser: async () => ({ ok: false, code: "OPEN_FAILED" }) }),
+      canOpenPrompterInBrowser: () => false, sharedScript: () => false, makeHandle: () => ({ getFile: async () => new File([SLOW], "Slow.splitpage") }), wireBlobs: () => {},
+      document: { current: () => missing ? null : currentDocument() }, place: { fileHome: () => null }, notices: { show: () => { assert.fail("unexpected desktop notice"); } },
+      documents: { open: openDocument }, saves: { unsaved: unsavedChanges, save: async () => {} }, startup: { ready: () => ready.promise },
+      flushDraft: () => {}, reassignDocId: () => false, documentState: { notify: () => {}, settled: () => { settled++; }, awaitHanded: () => {} }, menuCommands: { run: () => false } };
+    const desktop = startDesktopView(ports), release = joining ? holdSessionCommands("session-switching", "entries") : () => {};
+    try {
+      desktop.initDesktop(); assert.ok(started); assert.ok(incoming);
+      started(1);
+      release(); missing = false;
+      const unchanged = lands ? null : await joinDuringOpening(t, "Entry source", "Slow.splitpage");
+      incoming({ id: "slow", name: "Slow.splitpage" }, 1);
+      assert.equal(await opened.promise, undefined);
+      assert.equal(settled, 1);
+      if (unchanged) unchanged(); else assert.deepEqual([currentDocument()?.title, sharedSession()], ["Slow", false]);
+    } finally { release(); desktop.dispose(); close(); }
+  });
+}
 
 for (const kind of ["direct open", "direct new", "New", "demo", "dropped file", "recent file", "preparsed inbound"] as const) test("C8 leaves before the next script lands for " + kind, async () => {
   const page = await share();
