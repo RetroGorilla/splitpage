@@ -1,7 +1,7 @@
 import { endsSentence } from "../../core/text/sentences.ts";
 import { numberHtml } from "../common/number-html.ts";
 import { forgetReadingLine, sizePrompterBar } from "./bar-fit.ts";
-import { indexBeatRows, keptBeat, lineBreaksChanged, paragraphMembership, resolveWordAtPlace, wordsUnchanged } from "./beat-place.ts";
+import { indexBeatRows, keptBeat, lineBreaksChanged, onlyRegrouped, paragraphMembership, resolveWordAtPlace } from "./beat-place.ts";
 import type { PrompterLineBreaks, PrompterWordPlace } from "./beat-place.ts";
 import { VOICE_FLOW_MS, matchedWords, voiceJump } from "./voice-match.ts";
 import { VOICE_NOT_MATCHING, isClearableVoiceWarning, voiceLostPlace, voiceWarningText } from "./voice-warnings.ts";
@@ -694,12 +694,11 @@ function wordPlace(word: number): PrompterWordPlace | null {
   if (word < 0 || word >= state.promptWords.length || !state.beatRowIds.length) return null;
   const beat = beatAtWord(word);
   const start = state.beatWordStart[beat] as number;
-  const script = beatWords(0, state.promptWords.length), words = script.slice(start, state.beatWordEnd[beat] as number);
-  return { rowIds: state.beatRowIds, from: beat, offset: word - start, words, word, script };
+  return { rowIds: state.beatRowIds, from: beat, offset: word - start, words: beatWords(start, state.beatWordEnd[beat] as number), word };
 }
 
-function wordAtPlace(place: PrompterWordPlace): number {
-  return resolveWordAtPlace(place, state.beatRowIndex, state.beatWordStart, state.beatWordEnd, state.promptWords.length, beatWords);
+function wordAtPlace(place: PrompterWordPlace, regrouped: boolean): number {
+  return resolveWordAtPlace(place, state.beatRowIndex, state.beatWordStart, state.beatWordEnd, state.promptWords.length, beatWords, regrouped);
 }
 
 function rebuildForBeatChange(): void {
@@ -709,26 +708,27 @@ function rebuildForBeatChange(): void {
   const readingShift = reading ? (state.promptWords[readingWord] as PromptWord).el.offsetTop - scroller.scrollTop : 0;
   const spoken = ports.state.voiceFollowing() || state.voiceStarting ? wordPlace(state.wordCursor) : null;
   const prevBeatIndex = state.promptBeatIndex;
-  const prevBeatRowIds = state.beatRowIds;
+  const prevBeatRowIds = state.beatRowIds, prevWords = state.promptWords;
   const findPlace = state.promptBeatFind ? wordPlace(state.promptBeatFind.word) : null;
   const cued = state.cuedWord === readingWord;
   const held = state.promptBeatMode && prevBeatIndex !== -1 ? wordPlace(Math.min(Math.max(readingWord, state.beatWordStart[prevBeatIndex] as number), (state.beatWordEnd[prevBeatIndex] as number) - 1)) : null;
   buildPrompterContent();
-  const readingAt = reading ? wordAtPlace(reading) : -1;
+  const regrouped = onlyRegrouped(prevBeatRowIds, state.beatRowIds, prevWords, state.promptWords);
+  const readingAt = reading ? wordAtPlace(reading, regrouped) : -1;
   if (cued) state.cuedWord = readingAt;
   if (readingAt !== -1) scroller.scrollTop = Math.max(0, (state.promptWords[readingAt] as PromptWord).el.offsetTop - readingShift);
   if (ports.state.isPlaying()) state.playRate = readingRate();
   if (spoken) {
-    state.wordCursor = wordAtPlace(spoken);
+    state.wordCursor = wordAtPlace(spoken, regrouped);
     const at = state.speakable.findIndex((word) => word >= state.wordCursor);
     state.speakCursor = at === -1 ? state.speakable.length - 1 : at;
     applySpokenUpTo(state.wordCursor);
   }
   if (state.promptBeatMode && prevBeatIndex !== -1) {
-    const beat = held && wordsUnchanged(held, beatWords(0, state.promptWords.length)) ? beatAtWord(held.word) : keptBeat(prevBeatRowIds, prevBeatIndex, state.beatRowIndex, findNonEmptyBeatIndex, state.beatRowIds.length - 1);
+    const beat = held && regrouped ? beatAtWord(wordAtPlace(held, regrouped)) : keptBeat(prevBeatRowIds, prevBeatIndex, state.beatRowIndex, findNonEmptyBeatIndex, state.beatRowIds.length - 1);
     state.promptBeatIndex = beat;
-    if (findPlace && (state.beatRowIds[beat] === prevBeatRowIds[prevBeatIndex] || wordsUnchanged(findPlace, beatWords(0, state.promptWords.length)))) {
-      state.promptBeatFind = { word: wordAtPlace(findPlace), range: null };
+    if (findPlace && (regrouped || state.beatRowIds[beat] === prevBeatRowIds[prevBeatIndex])) {
+      state.promptBeatFind = { word: wordAtPlace(findPlace, regrouped), range: null };
     }
   } else if (state.promptBeatMode) cueBeatForCurrentPosition();
   updateBeatReadout();

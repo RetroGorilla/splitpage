@@ -7,7 +7,6 @@ export interface PrompterWordPlace {
   readonly offset: number;
   readonly words: readonly string[];
   readonly word: number;
-  readonly script: readonly string[];
 }
 
 export interface PrompterLineBreaks {
@@ -68,8 +67,15 @@ export function keptBeat(
 }
 
 // why: a co-writer's split or join regroups the beats without changing a word, so each word keeps its index
-export function wordsUnchanged(place: PrompterWordPlace, words: readonly string[]): boolean {
-  return place.script.length === words.length && place.script.every((word, i) => word === words[i]);
+export function onlyRegrouped(
+  rowIds: readonly string[],
+  rowIdsNow: readonly string[],
+  words: readonly { readonly el: Node }[],
+  wordsNow: readonly { readonly el: Node }[]
+): boolean {
+  const ids = new Set(rowIds);
+  if (rowIds.length === rowIdsNow.length && rowIdsNow.every((id) => ids.has(id))) return false;
+  return words.length === wordsNow.length && words.every((word, i) => word.el.textContent === wordsNow[i]?.el.textContent);
 }
 
 export function offsetAfterEdit(
@@ -106,10 +112,15 @@ export function resolveWordAtPlace(
   beatWordStart: readonly number[],
   beatWordEnd: readonly number[],
   wordCount: number,
-  wordsInBeat: (start: number, end: number) => readonly string[]
+  wordsInBeat: (start: number, end: number) => readonly string[],
+  regrouped = false
 ): number {
   if (!wordCount) return -1;
-  if (wordsUnchanged(place, wordsInBeat(0, wordCount))) return place.word;
+  if (regrouped) {
+    const beat = index.get(place.rowIds[place.from] as string);
+    const now = beat === undefined ? [] : wordsInBeat(beatWordStart[beat] as number, beatWordEnd[beat] as number);
+    if (now.length !== place.words.length || now.some((word, i) => word !== place.words[i])) return place.word;
+  }
   for (let i = place.from; i < place.rowIds.length; i++) {
     const beat = index.get(place.rowIds[i] as string);
     if (beat === undefined) continue;

@@ -53,3 +53,27 @@ wait readout() === 'Beat A.2 of 3'
 expect Math.abs(y(at)-top_) < 3
 jsclick #pp-close
 eval S.leave()
+
+# ===== Two beats with the same words: a move keeps the place in the one being read ===
+eval F.openFile(new File([JSON.stringify({schema:2,title:'Twins',rows:[['a','t'],['b','t'],['c','c']].map(([id,text])=>({id:id,audioText:words(text),visualText:''}))})],'twins.splitpage'));true
+wait F.state().title === 'Twins'
+eval S.enter()
+wait S.read().peer && JSON.stringify(S.read().app)===JSON.stringify(S.read().peer)
+eval window.twin=n=>[...document.querySelectorAll('#prompter-content .w')].filter(w=>w.textContent==='tw30')[n];window.seen=n=>twin(n).offsetTop-sc().scrollTop;window.put=n=>{sc().scrollTop=twin(n).offsetTop-sc().clientHeight/2;window.top_=seen(n);return true};true
+jsclick #btn-present
+wait !Q('#prompter').hidden && twin(1)
+wait readout() === 'Beat A.1 of 3'
+jsclick #pp-scene-next
+wait readout() === 'Beat A.2 of 3'
+eval put(1)
+eval S.nativePeer.moveBeat('b',{kind:'beat',id:'a'}).kind
+wait S.read().app.rows[0].id === 'b'
+wait readout() === 'Beat A.1 of 3'
+expect Math.abs(seen(0)-top_) < 3
+jsclick #pp-scene-mode
+eval put(0)
+eval S.nativePeer.moveBeat('a',{kind:'beat',id:'b'}).kind
+wait S.read().app.rows[0].id === 'a'
+expect Math.abs(seen(1)-top_) < 3
+jsclick #pp-close
+eval S.leave()

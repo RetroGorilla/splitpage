@@ -52,7 +52,7 @@ test("resolveWordAtPlace keeps the edited word on a surviving beat and falls for
   const start = afterDelete.map((_, i) => i * 2);
   const end = afterDelete.map((_, i) => i * 2 + 2);
   const word = resolveWordAtPlace(
-    { rowIds: original, from: 0, offset: 1, words: ["old", "word"], word: 1, script: ["old", "word"] },
+    { rowIds: original, from: 0, offset: 1, words: ["old", "word"], word: 1 },
     indexed.map, start, end, afterDelete.length * 2, () => ["new", "word"]
   );
   assert.equal(word, 0);
@@ -60,7 +60,7 @@ test("resolveWordAtPlace keeps the edited word on a surviving beat and falls for
 
   const same = countingIndex(original);
   const kept = resolveWordAtPlace(
-    { rowIds: original, from: 0, offset: 1, words: ["alpha", "beta"], word: 1, script: ["alpha", "beta"] },
+    { rowIds: original, from: 0, offset: 1, words: ["alpha", "beta"], word: 1 },
     same.map,
     original.map((_, i) => i * 3),
     original.map((_, i) => i * 3 + 3),
