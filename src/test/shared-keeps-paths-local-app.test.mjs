@@ -95,7 +95,9 @@ test("a beat put back from a version that holds a local place comes back without
   const older = open(encodeStateAsUpdate(startFormat4Document(source, scriptCellOf).doc), 11);
   t.after(older.close);
   const saved = structuredClone(older.historyOutline().find(item => "beat" in item && item.beat.id === "B").beat);
-  assert.deepEqual(linksOf(saved.fields), [cover, second, beside]);
+  assert.deepEqual(holds(older.encodeState()), LOCAL);
+  assert.deepEqual(linksOf(saved.fields), bare);
+  linksOf(saved.fields).forEach((link, index) => { link.location = [cover, second, beside][index].location; });
   const plain = migrateRows({ ...source, rows: [{ id: "A", audioText: "alpha" }] });
   const shared = open(encodeStateAsUpdate(startFormat4Document(plain, scriptCellOf).doc), 12);
   t.after(shared.close);

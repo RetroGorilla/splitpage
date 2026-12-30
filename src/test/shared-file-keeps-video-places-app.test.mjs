@@ -193,6 +193,26 @@ test("a beat, a link and a file replaced by a co-writer do not come back with th
   }
 });
 
+test("a place that a co-writer's older app sends is neither shown nor written, and the original keeps its own", { timeout: 40_000 }, async t => {
+  const h = await open(t);
+  await h.share();
+  const theirs = await h.coWriter(), fields = theirs.ydoc.getMap("fields");
+  theirs.ydoc.transact(() => {
+    for (const [key, value] of fields) if (key.includes("/link:")) {
+      fields.set(key, { ...value, link: { ...value.link, location: { kind: "path", path: "D:\\their-shoot\\" + value.link.name } } });
+    }
+  });
+  const title = theirs.commands.anchorText({ beat: "r1", cell: "narration" }, 5, 5);
+  assert.equal(theirs.commands.typeText(title.range, " too", {}).kind, "written");
+  await until(() => currentDocument().rows[0].audioText === "Hello too", undefined, 5000);
+  assert.ok(Buffer.from(theirs.encodeState()).includes("their-shoot"));
+  const shown = [placesOf(currentDocument()), buildSplitpageFile(exportDocumentOf(currentDocument())), buildMarkdownProject(exportDocumentOf(currentDocument()))];
+  await h.leave();
+  assert.deepEqual(shown[0], [...NONE, ...NONE, ...NONE]);
+  for (const text of [...shown.slice(1), await h.text(), JSON.stringify(currentDocument())]) assert.ok(!text.includes("their-shoot"));
+  for (const doc of [await h.read(), currentDocument()]) assert.deepEqual(placesOf(doc), [...ALL, ...ALL, ...ALL]);
+});
+
 test("Stop sharing keeps the places in the original and in the open script", { timeout: 40_000 }, async t => {
   const h = await open(t);
   await h.share();

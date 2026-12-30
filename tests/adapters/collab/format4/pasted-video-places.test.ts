@@ -26,7 +26,8 @@ for (const solo of [false, true]) {
     const link = { name: "take.mp4", size: 42, poster: true };
     const row = theirs.document().rows[0];
     assert.equal(row?.audioText, "alpha Desk");
-    assert.deepEqual(row.imageLinks, [solo ? { ...link, location: { kind: "path", path } } : link]);
+    assert.deepEqual(row.imageLinks, [link]);
+    assert.deepEqual(mine.document().rows[0]?.imageLinks, [solo ? { ...link, location: { kind: "path", path } } : link]);
     assert.equal(Buffer.from(mine.encodeState()).includes("private-shoot"), solo);
   });
 }
