@@ -8,6 +8,7 @@ import { videoLinkText } from "../storage/02d-gallery.ts";
 import type { CommentBody } from "./export-projections.ts";
 import { beatFacts, scriptSceneFacts } from "./export-projections.ts";
 import { exportComments, exportFacts, exportRuns, exportSummaryParts } from "./export-kit.ts";
+import type { ExportFacts } from "./export-kit.ts";
 import type { PrintSection } from "./print-page.ts";
 import { buildPrintPage, printLink, printPicture } from "./print-page.ts";
 import { videoHostLabel } from "./video-host.ts";
@@ -47,12 +48,16 @@ function commentBody(entry: CommentBody, input: ScriptPrintInput): string {
     : `<p class="print-text">${escapeHtml(piece.text)}</p>`).join("");
 }
 
+export function scriptStatusLine(facts: Pick<ExportFacts, "status">): string {
+  return `Filmed ${facts.status.shot} · Ready ${facts.status.ready} · To do ${facts.status.todo} · Grey rows: filmed beats`;
+}
+
 export function scriptPrintSections(input: ScriptPrintInput): PrintSection[] {
   const { doc, assets, services } = input;
   const facts = exportFacts(doc, services);
   const beats = beatFacts(doc, services);
   const summary = exportSummaryParts(facts).concat(facts.date).join(" · ");
-  const statusSummary = beats.length ? `<p class="print-meta">Filmed ${facts.status.shot} · Ready ${facts.status.ready} · To do ${facts.status.todo} · Grey rows: filmed beats</p>` : "";
+  const statusSummary = beats.length ? `<p class="print-meta">${scriptStatusLine(facts)}</p>` : "";
   const rows = doc.beats.map((row, index) => {
     const beat = beats[index];
     if (!beat) throw new Error("Missing captured scene facts");

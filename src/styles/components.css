@@ -1347,6 +1347,14 @@ body:has([role="menu"]:not([hidden]), .anchor-popover, .link-popover:not([hidden
 .pv-sc { padding: 3.5px 0 3px; border-bottom: 0.5px solid var(--pv-border); font-size: 5.6px; line-height: 1.45; }
 .pv-sc > div { min-width: 0; overflow-wrap: break-word; }
 .pv-script-word .pv-sh { border-bottom-color: var(--pv-text-dim); }
+.pv-script-pdf .pv-sh, .pv-script-pdf .pv-sc { grid-template-columns: 24px minmax(0, 1fr) minmax(0, 1fr) 14px; }
+.pv-script-pdf .pv-sh { background: var(--pv-surface-2); }
+.pv-script-pdf .pv-sh span:nth-child(2) { color: var(--pv-visual); background: var(--pv-visual-soft); }
+.pv-script-pdf .pv-sh span:nth-child(3) { color: var(--pv-audio); background: var(--pv-audio-soft); }
+.pv-script-pdf .pv-dot { display: none; }
+.pv-section { display: flex; justify-content: space-between; gap: var(--space-6); padding: 3px 0; border-bottom: 0.5px solid var(--pv-border); font-size: 6px; font-weight: 700; }
+.pv-section span:last-child { font-weight: 400; }
+.pv-shot { background: var(--pv-surface-2); }
 .pv-aud { font-size: 6px; }
 .pv-gut { line-height: 1.1; }
 .pv-gut b { font-size: 7.5px; }
