@@ -14,6 +14,8 @@ export interface SelectionCapture {
   moved?: string;
 }
 
+export type TypedField = "audioText" | "visualText" | "title";
+
 export interface TypedText {
   readonly cell: Element;
   readonly selection: CellRange;
@@ -31,7 +33,7 @@ export function draftEndpoint(buffered: TypedText, offset: number, assoc: 0 | -1
   return { point: buffered.paint?.point(original, assoc) ?? null, index: bound ? (assoc === 0 ? 0 : buffered.text.length) : null, bound };
 }
 
-export function resolveDraftEndpoint(native: Pick<Native, "titleOffset" | "narrationOffset">, beat: string, field: "audioText" | "visualText" | "title",
+export function resolveDraftEndpoint(native: Pick<Native, "titleOffset" | "narrationOffset">, beat: string, field: TypedField,
   endpoint: ReturnType<typeof draftEndpoint>, inserted: RelativePoint | null | undefined, assoc: 0 | -1) {
   const resolve = (point: RelativePoint) => field === "title" ? native.titleOffset({ from: point }, assoc) : native.narrationOffset(beat, { from: point }, assoc);
   if (!endpoint.bound) {

@@ -9,12 +9,12 @@ import type { SharedDocumentSession } from "../../application/session/shared-ses
 import { addBeatCommand, isBlankBeat, swapBeatsCommand } from "../../application/commands/rows.ts";
 import { hasMediaFiles, notAttachableText, videoLinksInText } from "../../features/clipboard/cell-clipboard.ts";
 import { galleryAddedText, galleryFullText, rowSlots, rowVideoLinks } from "../../core/document/gallery.ts";
-import { sceneBeforeBeat, sceneForBeat, scenesInOrder, storedSceneName } from "../../core/document/scenes.ts";
+import { sceneBeforeBeat, sceneForBeat, storedSceneName } from "../../core/document/scenes.ts";
 import type { SceneDocument } from "../../core/document/scenes.ts";
 import { titleInsertion } from "../../core/document/file-title.ts";
 import { enterSharedDocument } from "../../core/migrate.ts";
 import { brollInCell, brollMarkerLines, brollNameJoins } from "../../core/production/broll.ts";
-import { backspaceAt, beatPos, comparePos, deleteForwardAt, enterAt, enterInHeading, FLOW_REFUSALS, HEADING_MARKER, headingPos, inlineMarkdown, isCollapsed, joinWithPrevious, lineBreakAt, orderedRange, pasteText, replaceRange, SCENE_NAME_MAX, setMarkAcross, startsParagraph, withinOneBeat } from "../../core/flow/flow.ts";
+import { backspaceAt, beatPos, comparePos, deleteForwardAt, enterAt, HEADING_MARKER, headingPos, inlineMarkdown, isCollapsed, joinWithPrevious, lineBreakAt, orderedRange, replaceRange, setMarkAcross, startsParagraph, withinOneBeat } from "../../core/flow/flow.ts";
 import type { FlowDoc, FlowOutcome, FlowPorts, FlowPos, FlowRange } from "../../core/flow/flow.ts";
 import { setVisualForRange } from "../../core/flow/visual.ts";
 import { cueShortcutRange } from "../../core/text/cues.ts";
@@ -53,7 +53,7 @@ import type { NativeEditorRecords } from "./native-shared-records.ts";
 import { htmlWithEmojiText, pasteSharedPictureCaption, readSharedCellPaste, separatePastedPlaces, sharedPastedRecords, writeSharedTextCopy, writeSharedTextCut, writeSharedWriterCut } from "./native-shared-clipboard.ts";
 import { nativeAnchors } from "./native-anchors.ts";
 import { draftEndpoint, resolveDraftEndpoint } from "./native-draft-endpoints.ts";
-import type { SelectionCapture, TrackedPaint } from "./native-draft-endpoints.ts";
+import type { SelectionCapture, TrackedPaint, TypedField } from "./native-draft-endpoints.ts";
 import { mountEmptyWriter } from "./native-empty-writer.ts";
 import { guardUnload } from "../startup/page-lifetime.ts";
 import { besideCaret, caretHasLeft, composedChange, composedWord, isUnchanged } from "./native-composed-word.ts";
@@ -61,7 +61,10 @@ import type { ComposedChange, ComposedWord } from "./native-composed-word.ts";
 import { graphemeRange, inputRange, readCellContent, readCellSelection, stepWord, titleInputRange, titleLine, titleSelection, touchesProtectedText } from "./native-input-range.ts";
 import { barVisualCell, cellForCaret, narrationAt, narrationSurfaceOf, shownNarrationSurface, shownWriterBeat, splitNarration, visualTextSurface, writerNarration, writerSelectionCells } from "./native-narration-surfaces.ts";
 import { currentRowsRender } from "./render.ts";
+import { createEmptiedHeadings } from "./native-emptied-headings.ts";
+import { createHeadingInput } from "./native-heading-input.ts";
 import { joinDirection } from "./native-join-edge.ts";
+import { PENDING, STALE, UNSUPPORTED } from "./native-refusals.ts";
 import { endingHeaderPress, holdsSceneMove, pressSceneHeaderEdge } from "./scene-headers.ts";
 import { focusMemory, paintGuard, rowDrag } from "./editor-owners.ts";
 import type { NativeTextSurface } from "./native-narration-surfaces.ts";
@@ -105,9 +108,6 @@ const FORMAT_MARKS = new Map<string, NativePlainMark>([
   ["bold", "b"], ["italic", "i"], ["underline", "u"], ["strikeThrough", "s"], ["highlight", "hl"], ["direction", "dir"]
 ]);
 const EVENTS = ["beforeinput", "input", "compositionstart", "compositionupdate", "compositionend", "copy", "paste", "cut", "drop", "keydown", "click", "pointerdown", "focusin", "focusout"] as const;
-const UNSUPPORTED = "native-input-unavailable";
-const STALE = "native-selection-stale";
-const PENDING = "native-input-pending";
 const BATCH_MS = 32;
 const BATCH_UNITS = 256;
 // why: the old shared backend starts a new undo step after a pause of one second between typing records
@@ -125,7 +125,7 @@ interface Draft {
   readonly moved?: { readonly focused: boolean };
   readonly cell: Element;
   readonly surface: NativeTextSurface;
-  readonly field: "audioText" | "visualText" | "title";
+  readonly field: TypedField;
   range: NativeTextRange | null;
   readonly deletion: { readonly direction: -1 | 1; readonly at: number } | null;
   readonly before: NativeUndoSelectionInput | null;
@@ -271,14 +271,14 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
   let lastWrite: number | null = null;
   let stopWriterPaint: (() => void) | null = null;
   let closeLink: (() => void) | null = null;
-  const { nativeRange, shownVisualSelection, caretAnchor } = nativeAnchors(native);
+  const { nativeRange, shownVisualSelection, caretAnchor, writerSelection } = nativeAnchors(native);
   const { clearMovePaint, trackPaintFrom, visualSelection, currentCaret, leaveForRowMenu, pressRowMenu, takeInsertMenuSelection,
     captureMoveSelection, settleMoveSelection } = createMoveSelection({ native, session, paintIsCurrent, typed: () => draft, publish: () => { publish(); },
     pressRefusal: () => stopped || draft?.composing ? beforePress() ?? PENDING : null, finish: selection => finish(selection, false),
     flush: (cell, selection) => flushForInput(cell, selection, false, false) ?? stopped ?? STALE });
   const tagField = createVisualTagField({ native, session, now, publish, refuse: refuseCommand, admissionRefusal,
     selectedText: cell => structureCaret(cell, true, true, true),
-    ready: () => {
+    leaveTypedTag: () => {
       typedTag.cancel();
       if (!stopped && !draft?.composing) return true;
       beforePress();
@@ -297,9 +297,11 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     prepareEdit: structureCaret,
     onAccepted: tagField.labelVisual
   });
-  let headingComposition: { readonly emptyRange?: FlowRange; readonly id: string; readonly range: NativeTextRange; readonly before: NativeUndoSelectionInput;
-    readonly heading: Element; readonly caret: number; word?: ComposedWord | null } | null = null;
-  const emptiedHeadings = new Map<string, { readonly stored: string; readonly first: string; readonly above: string | null; readonly range: NativeTextRange }>();
+  const emptied = createEmptiedHeadings({ native, session, refuse: refuseCommand, admissionRefusal, publish: () => { publish(); }, stopped: () => !!stopped,
+    gestureOpen: () => draggingHeading || !!draft?.composing || acrossBlocks.composing() });
+  const { emptiedDelete, removeEmptiedHeading, leaveEmptiedHeadings, dropEmptiedHeadings, forgetEmptiedHeadings } = emptied;
+  const { composingHeading, headingGesture, headingInput, startHeadingComposition, continueHeadingComposition, finishHeadingComposition } = createHeadingInput({
+    native, session, emptied, refuse: refuseCommand, admissionRefusal, beforePress, stopped: () => !!stopped, applyFlow: applyWriterFlow, publish: () => { publish(); } });
   let emptyWriter: ReturnType<typeof mountEmptyWriter> | null = null;
   const brollSteps = new Map<number, string>();
   const heldBroll = new Set<string>();
@@ -1014,21 +1016,6 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     if (!row) return;
     const newline = projection(scriptCellOf(row.audioText)).indexOf("\n");
     if (newline === -1 || head.offset <= newline) pendingHeading = beat;
-  }
-
-  function writerAnchor(point: FlowPos) {
-    if (point.kind === "heading") {
-      const anchored = native.commands.anchorText({ beat: point.sceneId, cell: "name" }, point.offset);
-      return anchored.kind === "anchored" ? anchored.range : null;
-    }
-    const nativePoint = native.narrationCaret(point.rowId, point.offset);
-    return nativePoint ? caretAnchor(nativePoint.beat, nativePoint.offset) : native.anchorProjectedCaret(point.rowId, false, point.offset);
-  }
-
-  function writerSelection(range: FlowRange | null): NativeUndoSelectionInput | null {
-    if (!range) return null;
-    const anchor = writerAnchor(range.anchor), head = writerAnchor(range.head);
-    return anchor && head ? { anchor, head } : null;
   }
 
   function applyWriterFlow(range: FlowRange, operation: (doc: FlowDoc, ports: FlowPorts, shown: DocumentView) => FlowOutcome,
@@ -1830,7 +1817,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     native, stopped: () => !!stopped, refusal: admissionRefusal, settle: () => !finish(undefined, false) && paintIsCurrent(),
     refuse: refuseCommand, write: (range, operation) => writeWriterFlow(range, operation), publish: () => { publish(); }, report
   });
-  const composesApart = (): boolean => !!headingComposition || !!emptyWriter?.composing() || acrossBlocks.composing();
+  const composesApart = (): boolean => composingHeading() || !!emptyWriter?.composing() || acrossBlocks.composing();
 
   const writerPaste = createWriterPaste({
     native, preparePictures, plainText: data => clipboardText(data, true), applyFlow: applyWriterFlow, admissionRefusal, beforePress, paintIsCurrent, report,
@@ -1845,319 +1832,6 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       writerControls()?.writerFlowControl()?.place(range, true);
     }
   });
-
-  function headingGesture(event: Event, heading: Element, line: boolean, enter: boolean): void {
-    const range = writerControls()?.writerFlowControl()?.selection();
-    const id = heading.getAttribute("data-scene");
-    if (!range || !id || range.anchor.kind !== "heading" || range.head.kind !== "heading" ||
-      range.anchor.sceneId !== id || range.head.sceneId !== id) { session.refuse(STALE); return; }
-    if (enter && !line && isCollapsed(range) && emptiedEntry(id)) {
-      removeEmptiedHeading(id, "below");
-      return;
-    }
-    if (line || enter) {
-      applyWriterFlow(range, (doc, ports) => line ? lineBreakAt(doc, range, ports)
-        : isCollapsed(range) ? enterInHeading(doc, range.head, ports) : enterAt(doc, range, ports));
-      return;
-    }
-    const data = (event as ClipboardEvent).clipboardData;
-    if (!data) { session.refuse(UNSUPPORTED); return; }
-    const emptied = event.type === "paste" ? emptiedEntry(id) : null;
-    if (emptied) { pasteIntoEmptied(id, emptied, range, data.getData("text/plain")); return; }
-    if (event.type === "cut") {
-      if (isCollapsed(range)) return;
-      applyWriterFlow(range, (doc, ports, shown) => {
-        const name = storedSceneName(doc, id);
-        if (name === null || name !== heading.textContent) return { refused: STALE };
-        const { anchor, head } = range;
-        if (Math.min(anchor.offset, head.offset) === 0 && Math.max(anchor.offset, head.offset) === name.length) {
-          copyFlowClipboard(shown, range, data, writerFlowPorts, randomHexBytes(16), migrateRows);
-        } else data.setData("text/plain", name.slice(Math.min(anchor.offset, head.offset), Math.max(anchor.offset, head.offset)));
-        return replaceRange(doc, range, [], ports);
-      });
-      return;
-    }
-    const text = data.getData("text/plain").replace(/\r\n?/g, "\n");
-    if (text) applyWriterFlow(range, (doc, ports) => pasteText(doc, range, text.split(/\n+/), ports));
-  }
-
-  function startHeadingComposition(heading: Element): void {
-    const refused = admissionRefusal();
-    if (refused) { refuseCommand(refused); return; }
-    if (beforePress()) return;
-    const id = heading.getAttribute("data-scene"), selection = readSelection(heading, document.getSelection());
-    const emptied = id && emptiedEntry(id);
-    if (id && selection && emptied && emptied.shown === heading.textContent) {
-      headingComposition = { id, heading, caret: 0, word: null, range: emptied.range, before: emptied.range, emptyRange: {
-        anchor: headingPos(id, selection.anchor), head: headingPos(id, selection.head) } };
-      return;
-    }
-    if (!id || !selection || storedSceneName(native.document(), id) !== heading.textContent) { session.refuse(STALE); return; }
-    const { anchor, head } = selection, target = { beat: id, cell: "name" } as const;
-    const range = native.commands.anchorText(target, Math.min(anchor, head), Math.max(anchor, head));
-    if (range.kind === "refused") { refuseCommand(range.reason); return; }
-    let before: NativeUndoSelectionInput = range.range;
-    if (anchor > head) {
-      const start = native.commands.anchorText(target, anchor), end = native.commands.anchorText(target, head);
-      if (start.kind !== "anchored" || end.kind !== "anchored") { session.refuse(STALE); return; }
-      before = { anchor: start.range, head: end.range };
-    }
-    headingComposition = { id, heading, caret: head, range: range.range, before, ...(anchor !== head && { word: null }) };
-  }
-
-  function continueHeadingComposition({ type, data }: CompositionEvent): void {
-    if (type === "compositionend") finishHeadingComposition(data);
-    else if (headingComposition?.word === undefined && headingComposition) {
-      const { id, heading, caret, range } = headingComposition, typed = heading.textContent !== storedSceneName(native.document(), id);
-      headingComposition.word = typed ? null : composedWord(native, heading, caret, data, range);
-    }
-  }
-
-  function finishHeadingComposition(text: string): void {
-    const composition = headingComposition;
-    if (!composition || stopped) return;
-    headingComposition = null;
-    if (composition.emptyRange) {
-      const emptied = emptiedEntry(composition.id);
-      if (emptied && cleanText(text)) pasteIntoEmptied(composition.id, emptied, composition.emptyRange, cleanText(text));
-      else writerControls()?.restoreWriterPaint();
-      return;
-    }
-    const change = composedChange(composition.word, composition.heading, text);
-    if (change && isUnchanged(change)) {
-      publish();
-      if (composition.heading.textContent === storedSceneName(native.document(), composition.id)) return;
-      const flow = writerControls()?.writerFlowControl(), { selection } = change;
-      const kept = selection ? { anchor: headingPos(composition.id, selection.from), head: headingPos(composition.id, selection.to) } : flow?.selection();
-      writerControls()?.restoreWriterPaint();
-      if (kept) flow?.place(kept);
-      return;
-    }
-    text = change ? change.text : cleanText(text);
-    const typed = change ? change.caret - change.at.from : text.length;
-    const name = storedSceneName(native.document(), composition.id);
-    const changed = change?.live && native.commands.anchorText(composition.range.target, change.live.from, change.live.to);
-    const range = !change ? composition.range : changed?.kind === "anchored" ? changed.range : null;
-    const live = range && native.resolveTextSelection(range);
-    let landing = live?.anchor.offset;
-    if ((text || change) && live && name !== null) {
-      const refusal = admissionRefusal();
-      const next = name.slice(0, live.anchor.offset) + text + name.slice(live.head.offset);
-      const tooLong = [...next].length > SCENE_NAME_MAX;
-      if (change && !refusal && !next.trim() && emptyHeading(composition.id, name, next, live.anchor.offset)) return;
-      if (refusal || !next.trim() || tooLong || cleanText(text) !== text || /[\r\n]/.test(text)) {
-        refuseCommand(refusal ?? (tooLong ? FLOW_REFUSALS.sceneName : UNSUPPORTED));
-      } else {
-        const step = native.commands.renameHeading.withSelection(composition.before, range, text);
-        if (step.result.kind === "refused") refuseCommand(step.result.reason);
-        else {
-          landing = live.anchor.offset + typed;
-          const after = native.commands.anchorText(composition.range.target, landing);
-          if (step.result.kind === "written" && after.kind === "anchored") step.recordAfter(after.range);
-        }
-      }
-    } else if (text || change) refuseCommand(STALE);
-    publish();
-    writerControls()?.restoreWriterPaint();
-    if (landing !== undefined && name !== null) {
-      const anchor = headingPos(composition.id, landing), head = !text && !change && live ? headingPos(composition.id, live.head.offset) : anchor;
-      writerControls()?.writerFlowControl()?.place({ anchor, head });
-    }
-  }
-
-  function emptiedEntry(id: string) {
-    const entry = emptiedHeadings.get(id), shown = writerControls()?.writerFlowControl()?.heldEmptyHeadings().get(id);
-    if (entry && shown !== undefined) return { ...entry, shown };
-    if (entry) emptiedHeadings.delete(id);
-    return null;
-  }
-
-  function emptiedStillShown(doc: SceneDocument, id: string, entry: { readonly stored: string; readonly first: string; readonly above: string | null }) {
-    const scene = scenesInOrder(doc)?.find(item => item.id === id);
-    const index = scene ? doc.rows.findIndex(row => row.id === scene.firstSceneId) : -1;
-    return !!scene && scene.name === entry.stored && scene.firstSceneId === entry.first && (doc.rows[index - 1]?.id ?? null) === entry.above;
-  }
-
-  function forgetEmptiedHeadings(): boolean {
-    if (!emptiedHeadings.size) return false;
-    const control = writerControls()?.writerFlowControl();
-    for (const id of emptiedHeadings.keys()) control?.holdEmptyHeading(id, null);
-    emptiedHeadings.clear();
-    return true;
-  }
-
-  function dropEmptiedHeadings(): void {
-    if (forgetEmptiedHeadings()) writerControls()?.restoreWriterPaint();
-  }
-
-  function settleEmptiedHeadings(): void {
-    if (!emptiedHeadings.size) return;
-    const doc = native.document(), control = writerControls()?.writerFlowControl();
-    for (const [id, entry] of [...emptiedHeadings]) {
-      if (emptiedEntry(id) && emptiedStillShown(doc, id, entry)) continue;
-      emptiedHeadings.delete(id);
-      const range = control?.selection();
-      control?.holdEmptyHeading(id, null);
-      writerControls()?.restoreWriterPaint();
-      const live = native.resolveTextSelection(entry.range);
-      if (range?.head.kind !== "heading" || range.head.sceneId !== id || !live || storedSceneName(doc, id) === null) continue;
-      const at = headingPos(id, live.head.offset);
-      control?.place({ anchor: at, head: at });
-    }
-  }
-
-  function emptiedDelete(heading: Element): string | null {
-    const id = heading.getAttribute("data-scene") ?? "", entry = emptiedEntry(id);
-    if (!entry) return null;
-    const selected = cellSelection(heading);
-    return selected && selected.from === selected.to && selected.to >= entry.shown.length ? id : null;
-  }
-
-  function removeEmptiedIn(target: NativeInputPorts["native"]): void {
-    const doc = target.document();
-    for (const [id, entry] of emptiedHeadings) {
-      if (emptiedStillShown(doc, id, entry)) target.commands.removeHeading(id);
-    }
-  }
-
-  function removeEmptiedHeading(id: string, landing: "above" | "below" | "keep"): void {
-    const control = writerControls()?.writerFlowControl();
-    const range = control?.selection() ?? null;
-    emptiedHeadings.delete(id);
-    control?.holdEmptyHeading(id, null);
-    const refusal = admissionRefusal();
-    if (refusal) { refuseCommand(refusal); writerControls()?.restoreWriterPaint(); return; }
-    const doc = native.document(), scene = scenesInOrder(doc)?.find(item => item.id === id);
-    const before = native.commands.anchorText({ beat: id, cell: "name" }, 0);
-    if (!scene || before.kind === "refused") { writerControls()?.restoreWriterPaint(); return; }
-    const previous = doc.rows[doc.rows.findIndex(row => row.id === scene.firstSceneId) - 1];
-    const keep = landing === "keep" && range && [range.anchor, range.head].every(pos => pos.kind !== "heading" || pos.sceneId !== id);
-    const point = landing === "above" && previous ? beatPos(previous.id, cellLength(scriptCellOf(previous.audioText))) : beatPos(scene.firstSceneId, 0);
-    const after = keep && range ? range : { anchor: point, head: point };
-    const step = native.commands.removeHeading.withSelection(before.range, id);
-    if (step.result.kind === "refused") { refuseCommand(step.result.reason); writerControls()?.restoreWriterPaint(); return; }
-    if (step.result.kind === "unchanged") return;
-    step.recordAfter(writerSelection(after));
-    native.endTypingGroup();
-    publish();
-    if (document.activeElement?.id === "writer-doc") control?.place(after, true);
-  }
-
-  function leaveEmptiedHeadings(force = false): void {
-    if (!emptiedHeadings.size) return;
-    const control = writerControls()?.writerFlowControl();
-    if (!control || stopped || native.isClosingOrClosed()) { dropEmptiedHeadings(); return; }
-    if (draggingHeading || draft?.composing || acrossBlocks.composing()) return;
-    const range = control.selection();
-    if (!force && (!range || document.activeElement?.id !== "writer-doc")) return;
-    for (const id of [...emptiedHeadings.keys()]) {
-      if (!emptiedEntry(id) || !force && range?.head.kind === "heading" && range.head.sceneId === id) continue;
-      removeEmptiedHeading(id, "keep");
-    }
-  }
-
-  function headingInput(event: Event, heading: Element, remove: boolean): void {
-    const refusal = admissionRefusal();
-    if (refusal) { refuseCommand(refusal); return; }
-    if (beforePress()) return;
-    const id = heading.getAttribute("data-scene") ?? "";
-    const control = writerControls()?.writerFlowControl(), emptied = emptiedEntry(id);
-    const doc = native.document(), scene = scenesInOrder(doc)?.find(item => item.id === id), previousName = storedSceneName(doc, id);
-    const selection = readSelection(heading, document.getSelection());
-    if (!scene || !selection || !heading.isConnected || previousName === null || heading.textContent !== (emptied?.shown ?? previousName)) {
-      session.refuse(STALE);
-      return;
-    }
-    if (emptied && remove) { removeEmptiedHeading(id, "above"); return; }
-    if (remove || !emptied && joinDirection(event, heading, true) === 1) {
-      const at = headingPos(id, remove ? 0 : previousName.length);
-      applyWriterFlow({ anchor: at, head: at }, (current, ports) =>
-        remove ? backspaceAt(current, at, ports) : deleteForwardAt(current, at, ports));
-      return;
-    }
-    const target = { beat: id, cell: "name" } as const;
-    const anchor = emptied ? 0 : selection.anchor, head = emptied ? 0 : selection.head;
-    let before: NativeUndoSelectionInput;
-    if (anchor > head) {
-      const directed = writerSelection({ anchor: headingPos(id, anchor), head: headingPos(id, head) });
-      if (!directed) { session.refuse(STALE); return; }
-      before = directed;
-    } else {
-      const range = native.commands.anchorText(target, anchor, head);
-      if (range.kind === "refused") { session.refuse(range.reason); return; }
-      before = range.range;
-    }
-    const input = event as InputEvent;
-    const range = inputRange(input, heading);
-    const text = input.inputType === "insertText" || input.inputType === "insertReplacementText" ? input.data ?? input.dataTransfer?.getData("text/plain") ?? ""
-      : /^delete(?:Content|Word|SoftLine|HardLine)(?:Backward|Forward)$/.test(input.inputType) ? "" : null;
-    if (!range || text === null || input.isComposing || /[\r\n]/.test(text)) { session.refuse(UNSUPPORTED); return; }
-    const painted = emptied?.shown ?? previousName, name = painted.slice(0, range.from) + text + painted.slice(range.to);
-    const offset = range.from + text.length, at = headingPos(id, offset);
-    if ([...name].length > SCENE_NAME_MAX) { session.refuse(FLOW_REFUSALS.sceneName); return; }
-    if (!name.trim() && !control) { session.refuse(UNSUPPORTED); return; }
-    if (!name.trim()) { emptyHeading(id, previousName, name, offset); return; }
-    if (emptied) { nameEmptiedHeading(id, emptied.range, name, offset, previousName.length); return; }
-    const edit = native.commands.anchorText(target, range.from, range.to);
-    if (edit.kind === "refused") { session.refuse(edit.reason); return; }
-    const step = native.commands.renameHeading.withSelection(before, edit.range, text);
-    if (step.result.kind === "refused") { refuseCommand(step.result.reason); return; }
-    const after = step.result.kind === "written" && native.commands.anchorText(target, offset);
-    if (after) {
-      if (after.kind === "anchored") step.recordAfter(after.range);
-      publish();
-    }
-    writerControls()?.writerFlowControl()?.place({ anchor: at, head: at });
-  }
-
-  function emptyHeading(id: string, stored: string, name: string, offset: number): boolean {
-    const control = writerControls()?.writerFlowControl(), doc = native.document(), at = headingPos(id, offset);
-    const scene = scenesInOrder(doc)?.find(item => item.id === id);
-    if (!control || !scene) return false;
-    if (!emptiedEntry(id)) {
-      const whole = native.commands.anchorText({ beat: id, cell: "name" }, 0, stored.length);
-      if (whole.kind === "refused") { session.refuse(whole.reason); return true; }
-      const above = doc.rows[doc.rows.findIndex(row => row.id === scene.firstSceneId) - 1]?.id ?? null;
-      emptiedHeadings.set(id, { stored, first: scene.firstSceneId, above, range: whole.range });
-    }
-    control.holdEmptyHeading(id, name);
-    writerControls()?.restoreWriterPaint();
-    control.place({ anchor: at, head: at });
-    return true;
-  }
-
-  function pasteIntoEmptied(id: string, emptied: { readonly shown: string; readonly range: NativeTextRange }, range: FlowRange, text: string): void {
-    const refusal = admissionRefusal();
-    if (refusal) { refuseCommand(refusal); return; }
-    const stored = storedSceneName(native.document(), id);
-    const from = Math.min(range.anchor.offset, range.head.offset), to = Math.max(range.anchor.offset, range.head.offset);
-    const name = emptied.shown.slice(0, from) + text + emptied.shown.slice(to), at = headingPos(id, from + text.length);
-    if (!text) return;
-    if ([...name].length > SCENE_NAME_MAX) { session.refuse(FLOW_REFUSALS.sceneName); return; }
-    if (stored === null || /[\r\n]/.test(text) || cleanText(text) !== text) { session.refuse(UNSUPPORTED); return; }
-    if (name.trim()) { nameEmptiedHeading(id, emptied.range, name, from + text.length, stored.length); return; }
-    writerControls()?.writerFlowControl()?.holdEmptyHeading(id, name);
-    writerControls()?.restoreWriterPaint();
-    writerControls()?.writerFlowControl()?.place({ anchor: at, head: at });
-  }
-
-  function nameEmptiedHeading(id: string, emptied: NativeTextRange, name: string, offset: number, stored: number): void {
-    const target = { beat: id, cell: "name" } as const, at = headingPos(id, offset);
-    const typed = native.commands.anchorText(target, Math.min(offset, stored));
-    if (typed.kind === "refused") { session.refuse(typed.reason); return; }
-    const step = native.commands.renameHeading.withSelection(typed.range, emptied, name);
-    if (step.result.kind === "refused") { refuseCommand(step.result.reason); return; }
-    const written = step.result.kind === "written";
-    if (written) {
-      const after = native.commands.anchorText(target, offset);
-      if (after.kind === "anchored") step.recordAfter(after.range);
-    }
-    emptiedHeadings.delete(id);
-    writerControls()?.writerFlowControl()?.holdEmptyHeading(id, null);
-    if (written) publish();
-    else writerControls()?.restoreWriterPaint();
-    writerControls()?.writerFlowControl()?.place({ anchor: at, head: at });
-  }
 
   function writeAcrossJoin(cell: Element, selection: CellRange, text: string, backward: boolean, gesture: Draft["deletion"], inputType: string): void {
     const current = flushForInput(cell, selection, false, false);
@@ -2703,7 +2377,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     if (moving && !writer && !sharedSession() && !draft?.composing && !stopped) { finish(); return; }
     const splitting = key ? enter && (writer ? !key.altKey && (!key.shiftKey || modified) : key.altKey) : writer && commandInput && inputType === "insertParagraph";
     if (writer && acrossBlocks.intercept(event, () => { settleHeadingBeforeEdit(null); })) { imeTarget = null; return; }
-    if (headingComposition && writer) {
+    if (composingHeading() && writer) {
       if (event.type === "compositionend" || event.type === "compositionupdate") {
         event.stopImmediatePropagation();
         continueHeadingComposition(event as CompositionEvent);
@@ -2722,7 +2396,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     if (heading && event.type === "compositionstart") {
       event.stopImmediatePropagation();
       startHeadingComposition(heading);
-      if (!headingComposition) event.preventDefault();
+      if (!composingHeading()) event.preventDefault();
       return;
     }
     if (refusedJoinComposition && cell) {
@@ -3339,8 +3013,8 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       if (!refusal) dropEmptiedHeadings();
       return refusal;
     },
-    settleEmptiedHeadings,
-    emptied: () => emptiedHeadings.size > 0,
+    settleEmptiedHeadings: emptied.settleEmptiedHeadings,
+    emptied: emptied.hasEmptied,
     refuseCommand,
     currentCaret,
     visualSelection,
@@ -3358,7 +3032,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     composing: () => !!draft?.composing || composesApart(),
     bufferedIn: (beat: string, field: "audioText" | "visualText") => draft?.beat === beat && draft.field === field,
     abandonComposition: () => {
-      if (headingComposition) finishHeadingComposition("");
+      if (composingHeading()) finishHeadingComposition("");
       acrossBlocks.abandon();
       emptyWriter?.abandon();
       if (draft?.composing && !stopped) endComposition(draft, "");
@@ -3375,7 +3049,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         clearMovePaint();
         stopped = null;
       }
-      removeEmptiedIn(reopened);
+      emptied.removeEmptiedIn(reopened);
       forgetEmptiedHeadings();
       return reopened.encodeState();
     },
