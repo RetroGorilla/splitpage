@@ -429,7 +429,8 @@ export function lowerHiddenScenes(s: Format4Session, removed: ReadonlySet<string
   }
   if (waiting) moves.push({ keys: waiting, before: null });
   return () => {
-    for (const { keys, before } of moves) {
+    // why: s.order still has the positions from before this edit, so the lowest scene moves before those above it
+    for (const { keys, before } of moves.toReversed()) {
       const moving = new Set(keys), rows = [...s.order.ids()];
       const { index, preceding } = insertion(s, rows, before === null ? rows.length : rows.indexOf(before), moving);
       const moved = keys.map(key => orderEntry(key, (s.order.winner.get(key)?.count ?? 0) + 1, crypto.randomUUID()));

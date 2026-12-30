@@ -21,8 +21,22 @@ them and takes them. Undo of the removal puts the order back. One overlap
 drops a shared scene's name from view: one person empties the scene and
 removes the header below it while another, who has not received that, adds a
 beat to it. The beat stays where it stood and joins the scene above, until the
-removal is undone. Inserting or
-splitting a beat inherits membership from its position. Moving a header moves
+removal is undone.
+
+Three overlaps with removing the header below a deleted scene are accepted.
+Take Intro, Kitchen, Garden and Shed, with Kitchen's deletion on both copies:
+
+- One person removes Garden while another removes Shed: Kitchen shows again,
+  over Shed's beats.
+- One person removes Garden while another adds or moves a beat to the end of
+  Garden: in one of the two client-id orders, Kitchen shows over that beat.
+- One person undoes Kitchen's deletion and splits its beat while another
+  removes Garden: the two halves are apart until that removal is undone.
+
+No words are lost, the copies agree, and undoing the removal brings Garden
+back.
+
+Inserting or splitting a beat inherits membership from its position. Moving a header moves
 every beat in its group. Removing it joins its beats to the preceding group,
 or joins them to automatic, unnamed Scene A at the top.
 

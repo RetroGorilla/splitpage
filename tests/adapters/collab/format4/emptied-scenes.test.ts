@@ -215,6 +215,24 @@ test("beats Write puts at the end of the scene above, or in place of a scene's o
   assert.equal(shown(last), "[Intro] alpha garden zulu new");
 });
 
+test("one Write edit that removes two headers, each below a deleted scene, moves both deleted scenes out of the way", t => {
+  const ids = ["a", "x", "b", "c", "y", "d", "e"];
+  const session = open(documentToFormat4(migrateRows({
+    schema: 5, title: "Script", docId: "two-emptied-scenes", rows: ids.map(id => ({ id, audioText: id })),
+    sections: ids.map(id => ({ id: "H" + id, name: id.toUpperCase(), firstSceneId: id }))
+  }), cells), 2001);
+  t.after(() => { session.close(); });
+  written(session.commands.removeRows(["x", "y"]));
+  assert.equal(session.commands.writerEdit({
+    order: ["Ha", "a", "b", "Hc", "c", "d", "He", "e"].map(id => ({ kind: id.startsWith("H") ? "heading" : "beat", id })),
+    create: [], splices: [], marks: [], removeBeats: [], removeHeadings: ["Hb", "Hd"], removeComments: [], paragraphs: [], stamped: []
+  }, { by: "Ann", at: "2026-12-29T00:00:00.000Z" }).kind, "written");
+  assert.equal(shown(session), "[A] a b [C] c d [E] e");
+  undo(session);
+  undo(session);
+  assert.equal(shown(session), "[A] a [X] x [B] b [C] c [Y] y [D] d [E] e");
+});
+
 interface Beat { id: string; state: "shown" | "archived" | "deleted" }
 interface Scene { id: string; beats: Beat[] }
 type Script = Scene[];
