@@ -55,7 +55,7 @@ function harness(start: { running?: boolean; intent?: string; doc?: boolean } = 
   const flushDraft = (request: { readonly keep: boolean }) => { log.push("flush:" + request.keep); return "flushed"; };
   const ports: DesktopPorts = {
     entry: fakeEntry(),
-    opening: { track: work => work(), protect: () => () => null },
+    opening: { track: work => work(), chosen: () => () => false, protect: () => () => null },
     running: () => state.running,
     shell: () => (state.running ? shell : null),
     canOpenPrompterInBrowser: () => state.running,
