@@ -14,6 +14,8 @@ import type { TableColumnController } from "../common/table-columns.ts";
 import type { BrollSheetPorts } from "./ports.ts";
 import { createBrollShotInspector } from "./sheet-inspector.ts";
 import type { BrollShotInspector } from "./sheet-inspector.ts";
+import { createSheetGrouping } from "./sheet-grouping.ts";
+import type { SheetGrouping } from "./sheet-grouping.ts";
 import { sheetTableHtml } from "./sheet-table.ts";
 import { createCutsClamp } from "./cuts-clamp.ts";
 import { createBrollShotWriters } from "./sheet-writers.ts";
@@ -52,6 +54,7 @@ export interface BrollSheetView {
   readonly onExitSelect: () => void;
   readonly renderBulkBar: (host: HTMLElement, ctx: { readonly exitSelect: () => void }) => void;
   readonly boxes: OpenBoxGroup;
+  readonly grouping: SheetGrouping["current"];
   readonly dispose: () => void;
 }
 
@@ -67,12 +70,6 @@ export const BROLL_SHEET_COLUMNS: readonly TableColumnDef[] = Object.freeze([
   { id: "notes", label: "Notes", defaultWidth: 230, minWidth: 110 }
 ]);
 
-export const BROLL_SHEET_GROUPS = Object.freeze([
-  { id: "scene", label: "By beat" },
-  { id: "location", label: "By location" },
-  { id: "prop", label: "By prop" }
-] as const);
-
 const NOTES_BOX = "broll-sheet-notes-input";
 const UNSAVED_WHAT: Record<string, string> = { "broll-insp-rename-input": "new name", "broll-insp-prop-input": "prop" };
 const SHEET_BOXES = ["broll-sheet-add-input", "broll-sheet-notes-input"];
@@ -85,8 +82,6 @@ interface NoteFocus {
   end: number;
 }
 
-type SheetGroup = typeof BROLL_SHEET_GROUPS[number]["id"];
-
 function emptyHtml(all: readonly BrollEntry[], scope: WorkspaceScope | null | undefined): string {
   const text = scope && all.length ? scopeEmptyText(scope, "shots")
     : all.length ? "No shots match this search." : "No B-roll shots yet. Write B-roll: in the script, or add one below.";
@@ -97,7 +92,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
   const writers = createBrollShotWriters(ports);
   let ctx: BrollSheetRenderContext | null = null;
   let shownIds: ReadonlySet<string> | null = null;
-  let group: SheetGroup = "scene";
+  const grouping = createSheetGrouping();
   let columns: TableColumnController | null = null;
   let listeners: (() => void)[] = [];
   const selection = new Set<string>();
@@ -296,11 +291,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
 
   function subbarHtml(shown: readonly BrollEntry[]): string {
     const left = shown.filter(e => e.status !== "shot").length;
-    return '<div class="broll-sheet-bar">' +
-      '<div class="broll-seg" role="group" aria-label="Group shots">' +
-        BROLL_SHEET_GROUPS.map(g => '<button type="button" class="broll-sheet-group" data-group-by="' + g.id + '" aria-pressed="' +
-          (g.id === group) + '">' + g.label + '</button>').join("") +
-      '</div>' +
+    return '<div class="broll-sheet-bar">' + grouping.buttonsHtml() +
       '<span class="broll-sheet-summary">' + left + ' left · ' + plural(shown.length, "shot", "shots") + '</span>' +
     '</div>';
   }
@@ -394,8 +385,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
       }
       const groupBtn = target.closest<HTMLElement>("[data-group-by]");
       if (groupBtn) {
-        const next = BROLL_SHEET_GROUPS.find(g => g.id === groupBtn.getAttribute("data-group-by"));
-        if (next && next.id !== group) { group = next.id; c.render(); }
+        if (grouping.choose(groupBtn.getAttribute("data-group-by"))) c.render();
         return;
       }
       if (target.closest(".broll-sheet-add")) { adding = true; addFocused = true; c.render(); return; }
@@ -524,7 +514,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
     const table = {
       tableId: BROLL_SHEET_TABLE, columns: BROLL_SHEET_COLUMNS, order: layout().order, selectMode: c.selectMode, inspectedId: c.inspectedId, selection, ownerName,
       cuts: cuts.html,
-      groups: brollGroups(shown, group, { rows: doc?.rows ?? [], people: doc?.people ?? [] })
+      groups: brollGroups(shown, grouping.current(),{ rows: doc?.rows ?? [], people: doc?.people ?? [] })
     };
 
     const root = document.createElement("div");
@@ -581,6 +571,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
       chosen: () => writers.entries().filter(e => selection.has(e.id))
     }),
     boxes,
+    grouping: grouping.current,
     dispose: () => {
       settleNote();
       stopReplaced();

@@ -204,7 +204,7 @@ async function exportAs(kind: string, more?: Readonly<Record<string, unknown>>) 
   if (saved) built.warnings.forEach(function (warning) { notices.show(warning, "warn"); });
 }
 
-async function runExport(action: string | null, leftOutSaid?: boolean) {
+async function runExport(action: string | null, leftOutSaid?: boolean, choices?: Readonly<Record<string, unknown>>) {
   const exporter = running().formats.byAction(action);
   if (!exporter) return false;
   const why = exporter.reason ? exporter.reason(running().exports.captureExportDocument()) : "";
@@ -213,7 +213,8 @@ async function runExport(action: string | null, leftOutSaid?: boolean) {
     running().notices.show(exporter.refusal || why + ".", "warn");
     return false;
   }
-  await exportAs(exporter.id, leftOutSaid ? { ...exporter.defaults, leftOutSaid } : exporter.defaults);
+  const options = choices ? { ...exporter.defaults, ...choices } : exporter.defaults;
+  await exportAs(exporter.id, leftOutSaid ? { ...options, leftOutSaid } : options);
   return active;
 }
 
