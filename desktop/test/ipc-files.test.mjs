@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { test } from "node:test";
+import { SILENT_DRIVES, cutOffDrive } from "./support.mjs";
 
 const require = createRequire(import.meta.url);
 const { createFileIpc } = require("../ipc-files.ts");
@@ -11,8 +12,9 @@ const { createRecents } = require("../recents.ts");
 const { createFileKeys, createFileRegistry, pathKey } = require("../file-service.ts");
 const { createSavePicks } = require("../save-picks.ts");
 const { createTabRegistry } = require("../tab-registry.ts");
+const { createSharedFileCopies } = require("../shared-file-copy.ts");
 
-function harness(t, saved = {}, reservedCopyPath) {
+function harness(t, saved = {}, reservedCopyPath, sharedFileCopies) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "splitpage-file-dialog-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   let state = { recents: [], ...saved };
@@ -38,6 +40,7 @@ function harness(t, saved = {}, reservedCopyPath) {
   const documents = path.join(root, "Documents");
   const savePicks = createSavePicks(fileKeys);
   const prepared = { gate: null, refused: null };
+  const copies = sharedFileCopies && createSharedFileCopies({ read: () => ({ sharedFileCopies }) }, fileIds, async p => !!tabOnFile(p), fileKeys);
   const { registerFileIpc } = createFileIpc({
     dialog: {
       showOpenDialog: async (_parent, options) => {
@@ -54,7 +57,7 @@ function harness(t, saved = {}, reservedCopyPath) {
     fileIds, recents, fileKeys, tabOnFile, savePicks,
     tabOf: (event) => event.sender?.tab ?? null, dialogParentFor: () => undefined,
     consumeTestDialogAnswer: () => answers.shift(),
-    testDialogsSeen: () => 0, testMode: false, reservedCopyPath,
+    testDialogsSeen: () => 0, testMode: false, reservedCopyPath: copies?.reserved ?? reservedCopyPath, mayBeCopyPath: copies?.mayBeOriginal,
     bundleJobs: {
       noteSaveTarget: (id, tab) => { noted.push({ id, tab }); },
       prepareWrite: async (id) => {
@@ -90,6 +93,106 @@ test("a shared file copy's path rejects Save As and file IDs granted before shar
   const id = h.fileIds.register(file);
   await assert.rejects(h.invoke("write-file", id, "another tab's work"), /kept by a shared script/);
   assert.equal(fs.readFileSync(file, "utf8"), "shared copy");
+});
+
+const docId = "d" + "a".repeat(32);
+
+function sharedCopyOn(t, { recordedThrough = "mapped", extension = "splitpage" } = {}) {
+  const records = [];
+  const h = harness(t, {}, undefined, records);
+  const at = (...parts) => path.join(h.root, ...parts);
+  for (const folder of ["share", "healthy"]) fs.mkdirSync(at(folder));
+  fs.symlinkSync(at("share"), at("mapped"), "junction");
+  const name = "Pilot." + extension, original = at("share", name), held = JSON.stringify({ docId, title: "Original" });
+  fs.writeFileSync(original, held);
+  records.push({ deployment: "test", script: "script", docId, fingerprint: "a".repeat(64), missing: 0, absPath: at(recordedThrough, name) });
+  const tab = { id: "S", source: { kind: "shared" } };
+  const save = async (picked, script = false) => {
+    h.answers.push(picked);
+    const pick = await h.from(tab, "save-file-dialog", { suggestedName: name, script });
+    if (pick) await h.from(tab, "write-file", pick.id, "exported");
+    return pick;
+  };
+  return { ...h, at, original, held, records, save };
+}
+
+for (const [state, cutOff] of SILENT_DRIVES) {
+  for (const extension of ["splitpage", "md"]) for (const script of [false, true]) {
+    test(`${script ? "Save As" : "an export"} cannot replace a shared script's own .${extension} copy by its real path when its recorded drive ${state}`, async t => {
+      const h = sharedCopyOn(t, { extension });
+      cutOff(t, h.at("mapped"));
+      assert.equal(await h.save(h.original, script), null);
+      assert.equal(fs.readFileSync(h.original, "utf8"), h.held);
+      assert.deepEqual(h.warnings.map(w => w.message), [`Pilot.${extension} may be a file that a shared script already keeps.`]);
+      assert.match(h.warnings[0].detail, /different name/);
+      assert.equal(h.savePicks.savingTab(h.original), null, "the refused pick holds nothing");
+    });
+  }
+
+  test(`an export cannot replace a file under another name that holds a shared script's text when the recorded drive ${state}`, async t => {
+    const h = sharedCopyOn(t), picked = h.at("healthy", "Renamed.splitpage");
+    fs.writeFileSync(picked, h.held);
+    cutOff(t, h.at("mapped"));
+    assert.equal(await h.save(picked), null);
+    assert.equal(fs.readFileSync(picked, "utf8"), h.held);
+  });
+
+  test(`an export replaces an unrelated file and writes a new one when a shared copy's drive ${state}`, async t => {
+    const h = sharedCopyOn(t), unrelated = h.at("healthy", "Other.splitpage"), fresh = h.at("healthy", "Pilot.splitpage");
+    fs.writeFileSync(unrelated, "Replaced on purpose");
+    cutOff(t, h.at("mapped"));
+    for (const picked of [unrelated, fresh]) {
+      assert.ok(await h.save(picked));
+      assert.equal(fs.readFileSync(picked, "utf8"), "exported");
+    }
+    assert.deepEqual(h.warnings, []);
+    assert.equal(fs.readFileSync(h.original, "utf8"), h.held);
+  });
+}
+
+test("an export cannot replace a shared script's own copy through a folder that always gives its real name late", async t => {
+  const h = sharedCopyOn(t, { recordedThrough: "share" });
+  SILENT_DRIVES[0][1](t, h.at("mapped"));
+  assert.equal(await h.save(h.at("mapped", "Pilot.splitpage")), null);
+  assert.equal(fs.readFileSync(h.original, "utf8"), h.held);
+});
+
+test("a shared script's own copy picked by its recorded path is refused within the one-second limit when its drive never answers", async t => {
+  const h = sharedCopyOn(t);
+  cutOffDrive(t, h.at("mapped"), "hangs");
+  const saving = h.save(h.at("mapped", "Pilot.splitpage"));
+  let turns = 0;
+  const waiting = (async () => { while (turns++ < 100) await new Promise(setImmediate); return "still waiting"; })();
+  assert.equal(await Promise.race([saving, waiting]), null);
+});
+
+test("an export to a kind of file that a shared script never keeps does not ask about its copy", async t => {
+  const h = sharedCopyOn(t), picked = h.at("healthy", "Pilot.zip");
+  fs.writeFileSync(picked, h.held);
+  const drive = cutOffDrive(t, h.at("mapped"), "EIO");
+  assert.ok(await h.save(picked));
+  assert.equal(drive.asked, 0);
+});
+
+test("a pick on a drive that never answers waits only a second when no shared script keeps a file", async t => {
+  const h = sharedCopyOn(t), picked = h.at("mapped", "New.splitpage");
+  h.records.length = 0;
+  cutOffDrive(t, h.at("mapped"), "hangs");
+  h.answers.push(picked);
+  assert.ok(await h.from({ id: "S" }, "save-file-dialog", { suggestedName: "New.splitpage" }));
+});
+
+test("a file another tab opens while the shared copies are checked is refused", async t => {
+  const h = sharedCopyOn(t), picked = h.at("healthy", "Other.splitpage");
+  fs.writeFileSync(picked, "open in a tab");
+  const realpath = fs.promises.realpath;
+  t.mock.method(fs.promises, "realpath", async given => {
+    if (given === h.records[0].absPath) h.onFile({ id: "B" }, picked);
+    return realpath(given);
+  });
+  assert.equal(await h.save(picked), null);
+  assert.deepEqual(h.warnings.map(w => w.message), ["Other.splitpage is already open in another tab."]);
+  assert.equal(fs.readFileSync(picked, "utf8"), "open in a tab");
 });
 
 test("Open starts in Documents when no script has been saved or opened", async (t) => {

@@ -33,6 +33,50 @@ export function makeSender(id, onSend = () => {}) {
   return { sender, sent };
 }
 
+const under = (given, folder) => path.resolve(given).toLowerCase().startsWith(path.resolve(folder).toLowerCase());
+
+export function slowDrive(t, folder) {
+  const fsp = fs.promises, realpath = fsp.realpath;
+  const drive = { asleep: false, staysAsleep: false, lateAnswers: 0 };
+  const turn = () => new Promise(resolve => setImmediate(resolve));
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.after(() => { fsp.realpath = realpath; });
+  fsp.realpath = async given => {
+    if (!drive.asleep || !under(given, folder)) return realpath(given);
+    await turn();
+    t.mock.timers.tick(1000);
+    await turn();
+    drive.lateAnswers++;
+    await drive.onLate?.();
+    drive.asleep = drive.staysAsleep;
+    return realpath(given);
+  };
+  return drive;
+}
+
+export function cutOffDrive(t, folder, failure) {
+  const fsp = fs.promises, realpath = fsp.realpath;
+  const drive = { reachable: false, asked: 0 };
+  if (failure === "hangs") t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.after(() => { fsp.realpath = realpath; });
+  fsp.realpath = async given => {
+    if (drive.reachable || !under(given, folder)) return realpath(given);
+    drive.asked++;
+    if (failure !== "hangs") throw Object.assign(new Error(failure), { code: failure });
+    await new Promise(resolve => setImmediate(resolve));
+    t.mock.timers.tick(1000);
+    return new Promise(() => {});
+  };
+  return drive;
+}
+
+export const SILENT_DRIVES = [
+  ["always gives its real name late", (t, folder) => Object.assign(slowDrive(t, folder), { asleep: true, staysAsleep: true })],
+  ["never answers", (t, folder) => cutOffDrive(t, folder, "hangs")],
+  ["is offline and says the file is not there", (t, folder) => cutOffDrive(t, folder, "ENOENT")],
+  ["is offline and gives an error", (t, folder) => cutOffDrive(t, folder, "EIO")]
+];
+
 export function walk(dir) {
   const out = [];
   (function go(d) {

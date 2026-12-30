@@ -13,6 +13,8 @@ const { pathKey, createFileKeys, fileFingerprint, writeFileEntry }: DesktopFileS
 type Store = Pick<ReturnType<typeof createDesktopStateStore>, "read" | "write">;
 type Registry = ReturnType<DesktopFileService["createFileRegistry"]>;
 
+const KEPT_COPY_NAME = /\.(splitpage|md)$/i;
+
 function fileInfo(record: SharedFileRecord): SharedFileInfo {
   return { name: path.basename(record.absPath), docId: record.docId, missing: record.missing };
 }
@@ -53,9 +55,19 @@ function createSharedFileCopies(store: Store, files: Registry, occupied: (absPat
     return read.filter(({ answered }) => !answered).map(({ record }) => record);
   }
 
-  function mayBe(record: SharedFileRecord, keys: readonly string[], held: Buffer): boolean {
-    const name = path.basename(record.absPath).toLowerCase();
-    return held.includes(record.docId) || keys.some(key => path.basename(key).toLowerCase() === name);
+  // why: with an original's drive silent, only the chosen file's own name and text can show that it may be that original
+  function mayBeOneOf(unanswered: readonly SharedFileRecord[], keys: readonly string[], held: Buffer | null): boolean {
+    return !!held && unanswered.some(({ absPath, docId }) => held.includes(docId) ||
+      keys.some(key => path.basename(key).toLowerCase() === path.basename(absPath).toLowerCase()));
+  }
+
+  async function mayBeOriginal(absPath: string): Promise<boolean> {
+    if (!KEPT_COPY_NAME.test(absPath) || !records().length || recorded(absPath)) return false;
+    const keys = await fileKeys.readWithoutLimit(absPath);
+    const unanswered = await readIdentities();
+    if (!unanswered.length) return false;
+    try { return mayBeOneOf(unanswered, keys, await contentOf(absPath)); }
+    catch { return true; }
   }
 
   async function contentOf(absPath: string): Promise<Buffer | null> {
@@ -137,8 +149,7 @@ function createSharedFileCopies(store: Store, files: Registry, occupied: (absPat
       const taken = await occupied(absPath);
       if (newFile && taken) return unavailable;
       const held = await contentOf(absPath);
-      // why: with an original's drive silent, only the chosen file's own name and text can show that it may be that original
-      if (held && unanswered.some(original => mayBe(original, keys, held))) return maybeOriginal;
+      if (mayBeOneOf(unanswered, keys, held)) return maybeOriginal;
       const observed = held && fileFingerprint(held);
       const allowed = newFile || observed === (pendingFingerprints.get(name) ?? record.fingerprint) ||
         (mode === "overwrite" && conflicts.has(name) && observed === conflicts.get(name));
@@ -195,7 +206,7 @@ function createSharedFileCopies(store: Store, files: Registry, occupied: (absPat
     }
   }
 
-  return { lookup, recorded, forPath, reserved, stillLinked, readIdentities, matches, status, forget, releaseOrphan, write };
+  return { lookup, recorded, forPath, reserved, mayBeOriginal, stillLinked, readIdentities, matches, status, forget, releaseOrphan, write };
 }
 
 export type { createSharedFileCopies };

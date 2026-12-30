@@ -19,7 +19,7 @@ const DROPPED_NAME = new RegExp("\\.(" + OPEN_EXTENSIONS.concat("markdown").join
 
 function createFileIpc({
   dialog, documentsPath, fileIds, fileKeys, tabOnFile, recents, tabOf, dialogParentFor,
-  consumeTestDialogAnswer, testDialogsSeen, bundleJobs, savePicks, reservedCopyPath, testMode: TEST_MODE
+  consumeTestDialogAnswer, testDialogsSeen, bundleJobs, savePicks, reservedCopyPath, mayBeCopyPath, testMode: TEST_MODE
 }: DesktopFileIpcDependencies) {
   const pendingScriptSaves = new Set<string>();
 
@@ -126,6 +126,8 @@ function createFileIpc({
       if (!chosen) return null;
       const me = tabOf(event);
       const id = await savePicks.claim(asker, String(chosen), opts.script === true, () => fileIds.register(chosen));
+      // why: this waits for drives and gives real names, so every check that uses them comes after it
+      const mayBeCopy = id !== null && typeof chosen === "string" && await mayBeCopyPath?.(chosen);
       // why: a save may write over the asking tab's own file, and an export, which keeps less than the script, may not
       if (opts.script !== true && me && tabOnFile(chosen)?.id === me.id) {
         if (asker && id !== null) savePicks.release(asker.tabId, id);
@@ -142,6 +144,13 @@ function createFileIpc({
           "Saving over it from here would leave two tabs editing one file, " +
           "and each save would overwrite the other. Close that tab first, or save this " +
           "document under a different name.");
+        return null;
+      }
+      if (mayBeCopy) {
+        if (asker) savePicks.release(asker.tabId, id);
+        warnPickRefused(event, `${path.basename(chosen)} may be a file that a shared script already keeps.`,
+          "The drive of that script's own file did not answer in time, so this could not be checked, and " +
+          "saving over it could lose work. Save this document under a different name.");
         return null;
       }
       if (id === null) {
