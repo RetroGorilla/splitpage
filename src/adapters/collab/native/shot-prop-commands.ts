@@ -3,11 +3,15 @@ import { brollPropKey, resolveBrollProps } from "../../../core/document/broll.ts
 import type { BrollProp } from "../../../core/document/broll.ts";
 import { normalizeTagName } from "../../../core/document/tags.ts";
 import type { DocumentShape } from "../../../core/document/validated.ts";
+import type { TagRenameStep } from "../../../core/production/tag-rename.ts";
 import { compareNativeRankedIds, nativeRankBetween } from "./rank.ts";
+import type { NativeEditingScript } from "./script.ts";
 import {
-  NATIVE_SHOT_PROPS, nativeShotPropEntries, nativeShotPropKey, newNativeShotProp, resolveNativeShotPropEntries, shownNativeShotPropEntries
+  NATIVE_SHOT_PROPS, nativeShotPropEntries, nativeShotPropKey, newNativeShotProp, newNativeShotProps, resolveNativeShotPropEntries,
+  shownNativeShotPropEntries
 } from "./shot-props.ts";
 import type { NativeShotPropEntry } from "./shot-props.ts";
+import { recordlessTag } from "./tag-identity.ts";
 import { encodeNativeValue } from "./values.ts";
 
 type PropWrite = (map: Y.Map<unknown>) => void;
@@ -87,6 +91,58 @@ export function prepareNativeShotProps(shot: Y.Map<unknown>, tags: DocumentShape
   return { distinctCount: shown.length, damaged: bad.size > 0,
     hasName: (name: string) => shown.some(({ prop }) => normalizeTagName(prop.name) === name),
     add, remove, replace };
+}
+
+export function replaceNativeShotProps(writes: Write[], shot: Y.Map<unknown>, tags: DocumentShape["productionTags"],
+  tagGroup: (id: string) => readonly string[] | undefined, props: readonly BrollProp[]): void {
+  const list = prepareNativeShotProps(shot, tags, tagGroup);
+  if (list) list.replace(writes, props);
+  else writes.push(() => { shot.set(NATIVE_SHOT_PROPS, newNativeShotProps(props)); });
+}
+
+interface PropRename {
+  readonly holds: (prop: BrollProp) => boolean;
+  readonly records: readonly string[];
+  readonly to: BrollProp;
+}
+
+export function planNativePropRenames(script: NativeEditingScript, steps: readonly TagRenameStep[], created?: string): Write[] {
+  const document = script.reader.document(), tags = document.productionTags, living = new Set(tags.map(tag => tag?.id));
+  const { reader } = script, renames = steps.flatMap(({ cat, from, to }): PropRename[] => {
+    const name = normalizeTagName(from), item = cat === "prop" ? tags.find(tag => tag?.cat === cat && normalizeTagName(tag.name) === name) : undefined;
+    if (!item?.id) return [];
+    const { id: shown } = item, group = reader.tagGroup(shown) ?? [shown];
+    // why: an item that stands only in the text is shown with an id that a later item of its old name takes over
+    const recordless = !!recordlessTag(script, document, shown), id = created ?? (recordless ? "" : shown);
+    // why: a prop whose item was deleted shows the item standing under its name, so it goes where that item goes
+    const holds = (prop: BrollProp) => group.includes(reader.tagGroup(prop.id)?.[0] ?? prop.id) ||
+      !living.has(prop.id) && !reader.tagGroup(prop.id) && normalizeTagName(prop.name) === name;
+    return [{ holds, records: recordless ? [] : group, to: { id, name: to } }];
+  });
+  if (!renames.length) return [];
+  return [() => {
+    for (const shot of script.roots.shots.values()) if (shot instanceof Y.Map && shot.get("removed") !== true) {
+      for (const rename of renames) renameNativeShotProp(shot, rename);
+    }
+  }];
+}
+
+function renameNativeShotProp(shot: Y.Map<unknown>, { holds, records, to }: PropRename): void {
+  const map = shot.get(NATIVE_SHOT_PROPS);
+  if (!(map instanceof Y.Map)) return;
+  const entries = nativeShotPropEntries(map), target = nativeShotPropKey(to);
+  let held = entries.find(entry => entry.key === target);
+  for (const entry of entries) {
+    if (entry.removed || !holds(entry.prop)) continue;
+    if (records.includes(entry.key) || !to.id && entry.prop.id) {
+      if (entry.prop.name !== to.name) propRecord(map, entry.key).set("name", encodeNativeValue(to.name));
+      continue;
+    }
+    propRecord(map, entry.key).set("removed", true);
+    if (held && !held.removed) continue;
+    putProp(target, to, entry.rank, held)(map);
+    held = { key: target, prop: to, rank: entry.rank, removed: false };
+  }
 }
 
 function after(entry: Drop, lower: Drop | undefined): boolean {
