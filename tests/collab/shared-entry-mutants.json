@@ -55,7 +55,7 @@
     {
       "label": "entry facade ignores the running session",
       "file": "src/bootstrap/wiring/shared-session.ts",
-      "find": "return running ? leaveSharedSession(running.ports, true, explicitLeave, !explicitLeave, fileDocId) : { ok: false, reason: SHARED_NOT_RUNNING };",
+      "find": "return running ? leaveSharedSession(running.ports, true, explicitLeave, !explicitLeave, departed) : { ok: false, reason: SHARED_NOT_RUNNING };",
       "replace": "return { ok: false, reason: SHARED_NOT_RUNNING };",
       "tests": [
         "tests/bootstrap/native-shared-entry.test.ts"
@@ -407,8 +407,8 @@
     {
       "label": "leave leaves binding settlement outside its entry scope",
       "file": "src/bootstrap/wiring/shared-session.ts",
-      "find": "  const release = holdSessionCommands(SHARED_SWITCHING, \"entries\");\n  try { return leaveAvailableSession(ports, preserveSelection, explicitLeave, documentSwitch, fileDocId); } finally { release(); }",
-      "replace": "  return leaveAvailableSession(ports, preserveSelection, explicitLeave, documentSwitch, fileDocId);",
+      "find": "  const release = holdSessionCommands(SHARED_SWITCHING, \"entries\");\n  try { return leaveAvailableSession(ports, preserveSelection, explicitLeave, documentSwitch, departed); } finally { release(); }",
+      "replace": "  return leaveAvailableSession(ports, preserveSelection, explicitLeave, documentSwitch, departed);",
       "tests": [
         "tests/bootstrap/shared-entry-switch-leave-open.test.ts",
         "tests/bootstrap/native-shared-entry.test.ts"
@@ -426,8 +426,8 @@
     {
       "label": "leave admits a nested switch into its scope",
       "file": "src/bootstrap/wiring/shared-session.ts",
-      "find": "export function leaveSharedSession(ports: SharedSwitchPorts, preserveSelection = true, explicitLeave = false, documentSwitch = false, fileDocId?: string): SharedSwitchOutcome {\n  const holdReason = sessionEntryRefusal();\n  if (holdReason) return { ok: false, reason: holdReason };",
-      "replace": "export function leaveSharedSession(ports: SharedSwitchPorts, preserveSelection = true, explicitLeave = false, documentSwitch = false, fileDocId?: string): SharedSwitchOutcome {\n  const holdReason = sessionEntryRefusal();\n  void holdReason;",
+      "find": "export function leaveSharedSession(ports: SharedSwitchPorts, preserveSelection = true, explicitLeave = false, documentSwitch = false, departed?: DepartedFile): SharedSwitchOutcome {\n  const holdReason = sessionEntryRefusal();\n  if (holdReason) return { ok: false, reason: holdReason };",
+      "replace": "export function leaveSharedSession(ports: SharedSwitchPorts, preserveSelection = true, explicitLeave = false, documentSwitch = false, departed?: DepartedFile): SharedSwitchOutcome {\n  const holdReason = sessionEntryRefusal();\n  void holdReason;",
       "tests": [
         "tests/bootstrap/native-shared-entry.test.ts"
       ]

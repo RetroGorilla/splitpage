@@ -1,6 +1,7 @@
 import { cloneState } from "../../core/document/clone.ts";
 import type { FileTitleChange } from "../../core/document/file-title.ts";
 import type { BundledPathLink } from "../../core/document/gallery.ts";
+import { putVideoPlaces } from "../../core/document/video-places.ts";
 import type { TextSpan } from "../../core/text/edits.ts";
 import { stopNativeCaretWait } from "./native-switch-caret.ts";
 import { collaborationState, setSharedRetryLocalWrite } from "./collaboration-owner.ts";
@@ -19,6 +20,7 @@ import type { OwnerSwap } from "./session-owner.ts";
 import type { SharedUndoRoute } from "./undo.ts";
 import { routeSharedUndo, undoOwner } from "./undo.ts";
 import { documentReader } from "./ports/document.ts";
+import type { DepartedFile } from "./shared-file-copy.ts";
 import type { NativeEditorRecords } from "./native-shared-records.ts";
 import type { FindNativeAccess } from "../../features/find/ports.ts";
 import type { FlowWriterPorts } from "../../features/writer/ports.ts";
@@ -393,18 +395,18 @@ function sameDocument(landed: ValidatedDocument): boolean {
   return current !== null && JSON.stringify(current) === JSON.stringify(landed);
 }
 
-export function leaveRunningSharedSession(explicitLeave = true, fileDocId?: string): SharedSwitchOutcome {
-  return running ? leaveSharedSession(running.ports, true, explicitLeave, !explicitLeave, fileDocId) : { ok: false, reason: SHARED_NOT_RUNNING };
+export function leaveRunningSharedSession(explicitLeave = true, departed?: DepartedFile): SharedSwitchOutcome {
+  return running ? leaveSharedSession(running.ports, true, explicitLeave, !explicitLeave, departed) : { ok: false, reason: SHARED_NOT_RUNNING };
 }
 
-export function leaveSharedSession(ports: SharedSwitchPorts, preserveSelection = true, explicitLeave = false, documentSwitch = false, fileDocId?: string): SharedSwitchOutcome {
+export function leaveSharedSession(ports: SharedSwitchPorts, preserveSelection = true, explicitLeave = false, documentSwitch = false, departed?: DepartedFile): SharedSwitchOutcome {
   const holdReason = sessionEntryRefusal();
   if (holdReason) return { ok: false, reason: holdReason };
   const release = holdSessionCommands(SHARED_SWITCHING, "entries");
-  try { return leaveAvailableSession(ports, preserveSelection, explicitLeave, documentSwitch, fileDocId); } finally { release(); }
+  try { return leaveAvailableSession(ports, preserveSelection, explicitLeave, documentSwitch, departed); } finally { release(); }
 }
 
-function leaveAvailableSession(ports: SharedSwitchPorts, preserveSelection: boolean, explicitLeave: boolean, documentSwitch: boolean, fileDocId?: string): SharedSwitchOutcome {
+function leaveAvailableSession(ports: SharedSwitchPorts, preserveSelection: boolean, explicitLeave: boolean, documentSwitch: boolean, departed?: DepartedFile): SharedSwitchOutcome {
   const now = running;
   if (!now) return { ok: false, reason: SHARED_NOT_RUNNING };
   ports = now.ports;
@@ -438,7 +440,9 @@ function leaveAvailableSession(ports: SharedSwitchPorts, preserveSelection: bool
     resumeIngress = now.backend.stopIngress?.();
     // why: the copy is taken after the bindings settled on restart, and admission stays closed until it has landed
     const current = now.backend.landing();
-    landed = ports.migrate({ ...(current ? cloneState(current) : now.kept), docId: fileDocId ?? ports.docId() });
+    const copy = { ...cloneState(current ?? now.kept), docId: departed?.file.docId ?? ports.docId() };
+    if (departed?.places) putVideoPlaces(copy, departed.places);
+    landed = ports.migrate(copy);
     if (explicitLeave) {
       // why: leaving erases the copy on this device, so edits the relay never confirmed are then only in this script
       unconfirmed = now.backend.unconfirmedEdits?.() ?? false;
@@ -479,7 +483,7 @@ function leaveAvailableSession(ports: SharedSwitchPorts, preserveSelection: bool
   if ((explicitLeave || documentSwitch) && !recovered) faults.attempt(() => {
     holdMergeBase(cloneState(landed));
     const base = mergeBase();
-    if (base && unconfirmed && fileDocId === undefined) unconfirmedCopies.add(base);
+    if (base && unconfirmed && !departed) unconfirmedCopies.add(base);
   });
   const left = ports.left;
   if (left) faults.attempt(() => { left(true); });

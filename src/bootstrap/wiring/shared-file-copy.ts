@@ -1,7 +1,11 @@
 import type { NativeReplicaInvoke } from "../../../shared/native-replica.d.ts";
 import type { FileCopyProblem, SharedFileInfo } from "../../../shared/shared-file-copy.d.ts";
 import { fileKindFromName } from "../../../shared/file-names.ts";
+import { projectRecord } from "../../../shared/video-embed.ts";
 import { cloneState } from "../../core/document/clone.ts";
+import type { ExportDocument } from "../../core/document/export-document.ts";
+import { putVideoPlaces, videoPlacesOf } from "../../core/document/video-places.ts";
+import type { VideoPlaces } from "../../core/document/video-places.ts";
 import { createFileCopy } from "../../application/collaboration/file-copy.ts";
 import type { FileCopyWritten } from "../../application/collaboration/file-copy.ts";
 import type { SharedDocumentSession } from "../../application/session/shared-session.ts";
@@ -34,10 +38,23 @@ export const sharedFileCopy = {
   }
 };
 
+export type DepartedFile = FileCopyWritten & { readonly places?: VideoPlaces };
+
+function withPlaces(captured: ExportDocument, places: VideoPlaces): ExportDocument {
+  const document = cloneState(captured.document);
+  putVideoPlaces(document, places);
+  return { ...captured, document };
+}
+
 export function openSharedFileCopy(invoke: NativeReplicaInvoke, key: string, session: SharedDocumentSession, freshRevision?: number) {
   let closed = false;
   let owner: typeof active;
   let checked = false;
+  let places: VideoPlaces | undefined;
+  async function readPlaces() {
+    const read = await invoke(["file-copy-read", key]).catch(() => null);
+    return read?.kind === "file-copy-read" ? videoPlacesOf(projectRecord(new TextDecoder().decode(read.bytes ?? undefined))) : undefined;
+  }
   const readRevision = () => session.readAt((_document, revision) => revision);
   const ready = invoke(["file-copy-status", key]).then(result => {
     if (closed || result.kind !== "file-copy") return;
@@ -52,7 +69,9 @@ export function openSharedFileCopy(invoke: NativeReplicaInvoke, key: string, ses
       async capture(file, mode) {
         const newFile = mode === "new" || mode === "export";
         const docId = newFile ? mintDocId() : file.docId;
-        const captured = session.readAt(() => captureExportDocument({ docId }));
+        if (!newFile) places ??= await readPlaces();
+        const shared = session.readAt(() => captureExportDocument({ docId }));
+        const captured = newFile || !places?.size ? shared : withPlaces(shared, places);
         await pictures.ensureBytes(fileImagesMissing(captured));
         const missing = fileImagesMissing(captured).length;
         const body = !newFile && fileKindFromName(file.name) === "md"
@@ -61,6 +80,8 @@ export function openSharedFileCopy(invoke: NativeReplicaInvoke, key: string, ses
       },
       async write(bytes, missing, mode, docId) {
         const result = await invoke(["file-copy-write", key, bytes, missing, mode, docId]);
+        // why: after a refused write or a new destination, the next write goes over a file whose places are not known yet
+        if (result.kind !== "file-copy-written" || mode === "new") places = undefined;
         return result.kind === "file-copy-written" || result.kind === "file-copy-problem" || result.kind === "file-copy"
           ? result : { kind: "file-copy-problem", problem: "unavailable" };
       },
@@ -84,16 +105,18 @@ export function openSharedFileCopy(invoke: NativeReplicaInvoke, key: string, ses
       const result = await owner?.flush(true, mode === "new" ? "export" : "check");
       return typeof result === "string" ? result : owner?.info() && revision !== readRevision() ? "unavailable" : null;
     },
-    async beforeDeparture(reason: "leave" | "stop") {
+    async beforeDeparture(reason: "leave" | "stop"): Promise<DepartedFile | null | false> {
       await ready;
       if (!checked) {
         const chosen = await invoke(["file-copy-choice", key, "unavailable", reason]);
         return chosen.kind === "file-copy-choice" && chosen.choice === "continue" ? null : false;
       }
-      return await owner?.beforeDeparture(async problem => {
+      const original = owner?.info()?.docId;
+      const written = await owner?.beforeDeparture(async problem => {
         const chosen = await invoke(["file-copy-choice", key, problem, reason]);
         return chosen.kind === "file-copy-choice" ? chosen.choice : "cancel";
       }) ?? null;
+      return written && places && written.file.docId === original ? { ...written, places } : written;
     },
     dispose() {
       closed = true;

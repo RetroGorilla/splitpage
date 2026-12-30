@@ -76,7 +76,8 @@ function plan(s: Format4Session, script: StrandEditingScript, edit: NativeWriter
     for (const { ref, name } of edit.pastedPictures ?? []) if (addGalleryPicture(gallery, ref, name) < 0) return "gallery-full";
     for (const href of edit.pastedVideos ?? [])
       if (normalizeVideoLink({ href }) && addGalleryVideo(gallery, { href }) < 0) return "gallery-full";
-    if (edit.pastedVideoFiles && attachToGallery(gallery, edit.pastedVideoFiles).full) return "gallery-full";
+    const files = script.standalone ? edit.pastedVideoFiles : edit.pastedVideoFiles?.map(file => ({ ...file, path: undefined }));
+    if (files && attachToGallery(gallery, files).full) return "gallery-full";
     writes.push(() => replaceGallery(s, row.id, rowSlots(gallery)));
   }
   for (const mark of edit.marks) {

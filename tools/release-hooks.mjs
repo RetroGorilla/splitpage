@@ -34,7 +34,7 @@ const COLLABORATION_MARKERS = [
   "Shared scripts on this device", "note-shared", "focus-shared", "invalid-saved-relay",
   "shared-pill", "shared-popover", "sharing-and-people", "leave-shared-script", "splitpage:relay-owner-sharing",
   "data-ownership", "data-restore-permission", "Editors can restore versions", "Ownership offers for you",
-  "file-copy-banner", "file-copy-status", "file-copy-write", "file-copy-stop", "file-copy-choice", "Incomplete copy (",
+  "file-copy-banner", "file-copy-status", "file-copy-read", "file-copy-write", "file-copy-stop", "file-copy-choice", "Incomplete copy (",
   "shared-here-title", "Visual in use",
   "Link password", "Require a password", "Change password", "Remove password", "Re-enter password",
   "link-password-modal", "collab-access-reenter-password", "/password-exchange", "The link password changed.",

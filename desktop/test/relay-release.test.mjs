@@ -99,7 +99,7 @@ test("a release stage following a test stage keeps collaboration and removes the
     "data-ownership", "data-restore-permission", "Editors can restore versions", "Ownership offers for you"]) {
     assert.ok(leakedCollaboration(enabledHtml).includes(marker), marker);
   }
-  for (const marker of ["file-copy-banner", "file-copy-status", "file-copy-write", "file-copy-stop", "file-copy-choice", "Incomplete copy ("]) {
+  for (const marker of ["file-copy-banner", "file-copy-status", "file-copy-read", "file-copy-write", "file-copy-stop", "file-copy-choice", "Incomplete copy ("]) {
     assert.ok(leakedCollaboration(enabledHtml).includes(marker), marker);
   }
   for (const marker of ["Link password", "Require a password", "Change password", "Remove password", "Re-enter password",

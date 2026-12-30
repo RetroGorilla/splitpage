@@ -16,12 +16,13 @@ export interface SharedFileInfo {
 export type FileCopyProblem = "changed" | "unavailable" | "missing" | "maybe-original";
 
 export type SharedFileRequest =
-  | ["file-copy-status" | "file-copy-stop", name: string]
+  | ["file-copy-status" | "file-copy-read" | "file-copy-stop", name: string]
   | ["file-copy-write", name: string, data: Uint8Array, missing: number, mode: "check" | "overwrite" | "new" | "export", docId: string]
   | ["file-copy-choice", name: string, problem: FileCopyProblem, reason: "leave" | "stop"];
 
 export type SharedFileResult =
   | { readonly kind: "file-copy"; readonly file: SharedFileInfo | null }
+  | { readonly kind: "file-copy-read"; readonly bytes: Uint8Array | null }
   | { readonly kind: "file-copy-problem"; readonly problem: Exclude<FileCopyProblem, "missing"> }
   | { readonly kind: "file-copy-choice"; readonly choice: "retry" | "new" | "continue" | "cancel" }
   | { readonly kind: "file-copy-written"; readonly file: SharedFileInfo; readonly id: string; readonly lastModified?: number };

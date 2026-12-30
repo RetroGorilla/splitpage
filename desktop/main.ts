@@ -2413,7 +2413,7 @@ function nativeReplicaForDevice(sender: Electron.WebContents, request: unknown,
   const tab = tabs.get(webContentsIdToTabId.get(sender.id));
   const [operation, key, bytes, missing, mode, copyDocId]: unknown[] = request;
   if (fileCopies && typeof key === "string" && tab?.source.kind === "shared" && sharedScriptKey(tab.source) === key) {
-    if (operation === "file-copy-status" && request.length === 2) return fileCopies.status(key);
+    if ((operation === "file-copy-status" || operation === "file-copy-read") && request.length === 2) return fileCopies[operation === "file-copy-read" ? "read" : "status"](key);
     if (tab.sharedAttached && operation === "file-copy-stop" && request.length === 2) return fileCopies.forget(key).then<NativeReplicaReply>(ok => ok
       ? { kind: "file-copy", file: null } : { kind: "file-copy-problem", problem: "unavailable" });
     if (operation === "file-copy-choice" && request.length === 4 &&

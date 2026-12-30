@@ -73,6 +73,17 @@ test("writes are checked, reserve the source path, and remember a fingerprint ac
   assert.deepEqual(await readFile(h.absPath), body);
 });
 
+test("a read gives the original's bytes, and a missing or unreadable original is no error", async t => {
+  const h = await setup(t);
+  const service = h.reopen();
+  assert.deepEqual(await service.read(key), { kind: "file-copy-read", bytes: await readFile(h.absPath) });
+  assert.deepEqual(await service.read("different/script"), { kind: "file-copy", file: null });
+  await rm(h.absPath);
+  assert.deepEqual(await service.read(key), { kind: "file-copy-read", bytes: null });
+  await mkdir(h.absPath);
+  assert.deepEqual(await service.read(key), { kind: "file-copy-problem", problem: "unavailable" });
+});
+
 test("retry after a state write failure recognizes the file copy's own write", async t => {
   const h = await setup(t);
   let stateWritable = false;

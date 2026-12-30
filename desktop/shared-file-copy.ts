@@ -120,6 +120,12 @@ function createSharedFileCopies(store: Store, files: Registry, occupied: (absPat
     return record ? { kind: "file-copy", file: fileInfo(record) } : none;
   }
 
+  async function read(name: string): Promise<SharedFileResult> {
+    const record = lookup(name);
+    if (!record) return none;
+    try { return { kind: "file-copy-read", bytes: await contentOf(record.absPath) }; } catch { return unavailable; }
+  }
+
   async function forget(name: string, canRemove?: () => boolean, orphan = false): Promise<boolean> {
     if (busyScripts.has(name) || canRemove?.() === false) return false;
     if (!store.read().sharedFileCopies?.some(record => scriptKey(record) === name)) return true;
@@ -233,7 +239,7 @@ function createSharedFileCopies(store: Store, files: Registry, occupied: (absPat
     }
   }
 
-  return { lookup, recorded, forPath, reserved, mayBeOriginal, stillLinked, readIdentities, matches, status, forget, releaseOrphan, write };
+  return { lookup, recorded, forPath, reserved, mayBeOriginal, stillLinked, readIdentities, matches, status, read, forget, releaseOrphan, write };
 }
 
 export type { createSharedFileCopies };
