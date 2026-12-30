@@ -71,4 +71,39 @@ eval (function(){window.__mdComments = window.__md.slice(window.__md.indexOf('##
 expect window.__mdComments.indexOf('Beat A.1 · ') !== -1
 expect window.__mdComments.indexOf('Beat A.1 · ') < window.__mdComments.indexOf('Beat A.2 · ')
 
+# --- on a phone the panel covers the script, so the place link puts it away ---
+jsclick #comments-panel-close
+viewport 390 844 mobile
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.Q=s=>document.querySelector(s);window.reached=id=>{const e=Q('#rows .cmt-anchor[data-cmt="'+id+'"]');if(!e)return false;const r=e.getBoundingClientRect(),h=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return !!h&&(e.contains(h)||h.contains(e))};window.openComments=()=>{Q('button[data-for="btn-comments"]').click();return true};F.openFile(new File([JSON.stringify({schema:2,title:'Phone comments',paragraphsDecided:true,rows:Array.from({length:30},(_,i)=>({id:'r'+(i+1),audioText:'Start '+(i===19?'<span class="cmt-anchor" data-cmt="c20">word20</span>':'here')+' and '+'more words '.repeat(12),visualText:'v'})),comments:[{id:'c20',rowId:'r20',field:'audioText',anchorId:'c20',quotedText:'word20',author:'Ann',body:'note',createdAt:'2026-12-01T10:00:00.000Z',replies:[]}]})],'phone.splitpage'));true
+wait F.state().title === 'Phone comments'
+eval document.querySelectorAll('#toast-host .toast').forEach(t=>t.dismiss());openComments()
+wait !Q('#comments-panel').hidden && !!Q('.comment-card[data-id="c20"] .jump-link')
+still Q('#comments-panel').getBoundingClientRect().left
+# the rest of the card leaves the panel up, to read and answer the thread
+jsclick .comment-card[data-id="c20"] .comment-quote
+expect !Q('#comments-panel').hidden
+jsclick .comment-card[data-id="c20"] [data-action="toggle-reply"]
+wait !!Q('.reply-composer .cell-editable')
+eval (function(){const b=Q('.reply-composer .cell-editable');b.focus();document.execCommand('insertText',false,'Half a reply');b.blur();window.scrollTo(0,0);return true;})()
+click .comment-card[data-id="c20"] .jump-link
+wait Q('#comments-panel').hidden
+wait window.scrollY > 1000 && reached('c20')
+still scrollY
+expect reached('c20')
+eval openComments()
+wait !Q('#comments-panel').hidden
+expect Q('.reply-composer .cell-editable').textContent === 'Half a reply'
+jsclick #comments-panel-close
+
+# --- the same in a shared script ----------------------------------------------
+eval S.enter()
+wait S.read().peer!==null && !!Q('#rows .cmt-anchor[data-cmt="c20"]')
+eval window.scrollTo(0,0);openComments()
+wait !Q('#comments-panel').hidden && !!Q('.comment-card[data-id="c20"] .jump-link')
+still Q('#comments-panel').getBoundingClientRect().left
+click .comment-card[data-id="c20"] .jump-link
+wait Q('#comments-panel').hidden
+wait window.scrollY > 1000 && reached('c20')
+expect S.leave().ok
+
 quit

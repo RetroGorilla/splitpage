@@ -13,3 +13,11 @@ expect W.selection().head.rowId === 'b' && W.selection().head.offset === 6
 expect document.querySelector('#writer-doc .cmt-anchor[data-cmt="c-one"]').classList.contains('flash')
 expect F.state().rows[1].audioText === 'Bravo <span class="cmt-anchor" data-cmt="c-one">marked words</span> tail'
 expect W.check().length === 0
+# on a phone the panel covers the writer too, so the place link puts it away
+expect !document.getElementById('comments-panel').hidden
+viewport 390 844 mobile
+still document.getElementById('comments-panel').getBoundingClientRect().left
+click .comment-card[data-id="c-one"] .jump-link
+wait document.getElementById('comments-panel').hidden
+expect W.on() && document.activeElement.id === 'writer-doc'
+expect (function(){ const e = document.querySelector('#writer-doc .cmt-anchor[data-cmt="c-one"]'), r = e.getBoundingClientRect(), h = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!h && (e.contains(h) || h.contains(e)); })()

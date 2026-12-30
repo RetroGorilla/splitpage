@@ -27,6 +27,7 @@ import { writerControls } from "./writer.ts";
 import { runFromButton } from "./ports/actions.ts";
 import { nativeEditorRecords } from "./shared-session.ts";
 import { mountComments } from "../../features/comments/mount.ts";
+import { releaseScriptPlace } from "./side-panels.ts";
 import { internDataUrl, persist } from "../../adapters/storage/02c-blobs.ts";
 import { storedImageHtml } from "../../core/document/text-policy.ts";
 import { typePendingMarks } from "../../features/rows/render.ts";
@@ -109,7 +110,12 @@ export function mountCommentsFeature(): ReturnType<typeof mountComments> {
       restoreConflict: restoreConflictValue,
       dismissUnsaved: dismissUnsavedComment,
       menu: toggleCommentMenu,
-      jump: id => {
+      jump: (id, fromPlaceLink) => {
+        if (fromPlaceLink) {
+          sidePanels().closeIfOverlayingScript("comments-panel");
+          // why: closing a panel holds the script's place for some frames, which would scroll back over the jump
+          releaseScriptPlace();
+        }
         const flow = writerControls()?.writerFlowControl();
         if (!flow) { jumpToAnchor(id); return; }
         const comment = portDocument.current()?.comments.find(item => item.id === id);

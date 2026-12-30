@@ -47,7 +47,7 @@ function harness() {
     toggleResolve: idLog("resolve"), filter: idLog("filter"), toggleReply: idLog("reply"),
     postReply: idLog("reply-post"), deleteComment: (_button, id) => { calls.push("delete:" + id); },
     restoreConflict: idLog("restore"), dismissUnsaved: (box, record) => { calls.push("dismiss:" + box + ":" + record); },
-    menu: idLog("menu"), jump: idLog("jump"),
+    menu: idLog("menu"), jump: (id, fromPlaceLink) => { calls.push("jump:" + id + (fromPlaceLink ? ":place" : "")); },
     openPanel: log("open-panel"), closePanel: log("close-panel"),
     assigneeFilter: (value) => { calls.push("filter-assignee:" + value); },
     assignee: (id, value) => { calls.push("assignee:" + id + ":" + value); },
@@ -200,7 +200,7 @@ test("comments: B08-B16 controls return early and B18 excludes drafts, links and
     assert.deepEqual(h.calls, ["click", expected[i]]);
     h.el("action-card").remove();
   });
-  h.el("comments-panel").insertAdjacentHTML("beforeend", '<div id="comments-filter-seg"><button id="filter" data-filter="all"></button></div><div id="card" class="comment-card is-jumpable" data-id="c1"><span id="plain">Words</span><a id="link">Link</a><div class="reply-composer"><span id="draft"></span></div><div class="comment-menu"><span id="shield"></span></div></div>');
+  h.el("comments-panel").insertAdjacentHTML("beforeend", '<div id="comments-filter-seg"><button id="filter" data-filter="all"></button></div><div id="card" class="comment-card is-jumpable" data-id="c1"><button class="comment-loc"><span id="place">A.1</span></button><span id="plain">Words</span><a id="link">Link</a><div class="reply-composer"><span id="draft"></span></div><div class="comment-menu"><span id="shield"></span></div></div>');
   h.calls.length = 0;
   h.fire(h.el("filter"), "click");
   assert.deepEqual(h.calls, ["click", "filter:all"]);
@@ -219,6 +219,9 @@ test("comments: B08-B16 controls return early and B18 excludes drafts, links and
   h.calls.length = 0;
   assert.equal(owner.jumpClick(click("plain")), true);
   assert.deepEqual(h.calls, ["jump:c1"]);
+  h.calls.length = 0;
+  assert.equal(owner.jumpClick(click("place")), true);
+  assert.deepEqual(h.calls, ["jump:c1:place"]);
   const range = h.doc.createRange(); range.selectNodeContents(h.el("plain"));
   h.win.getSelection()?.addRange(range);
   assert.equal(owner.jumpClick(click("plain")), false);
