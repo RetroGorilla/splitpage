@@ -46,7 +46,7 @@ const NOTES_BOX = "broll-insp-notes";
 const RENAME_BOX = "broll-insp-rename-input";
 const PROP_BOX = "broll-insp-prop-input";
 const INSPECTOR_BOXES = ["broll-insp-notes", "broll-insp-rename-input", "broll-insp-prop-input"];
-const UNSAVED_WHAT: Readonly<Record<string, string>> = { [NOTES_BOX]: "note", [RENAME_BOX]: "new name", [PROP_BOX]: "prop" };
+export const INSPECTOR_UNSAVED_WHAT: Readonly<Record<string, string>> = { [NOTES_BOX]: "note", [RENAME_BOX]: "new name", [PROP_BOX]: "prop" };
 const LOCATION_MAX = 80;
 const URL_RE = /\bhttps?:\/\/[^\s<>"'`]+/gi;
 const PARTS = ["head", "name", "status", "location", "owner", "props", "prop-add", "cuts", "notes", "foot"] as const;
@@ -222,14 +222,6 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
     return wrote;
   }
 
-  function notesSave(id: string): TypedSave {
-    return text => {
-      const run = writers.setNotes(id, text);
-      if (run === "gone") return typedText(text).trim() ? "gone" : "saved";
-      return heldWrite(run);
-    };
-  }
-
   function commitNotes(box: HTMLTextAreaElement, quiet = false): TypedWrite | null {
     const id = box.getAttribute("data-id");
     if (id === null) return null;
@@ -238,7 +230,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
       return null;
     }
     const stored = writers.entry(id)?.notes ?? null;
-    return noteWritten(box, id, submitShotField(shotSubmit(drafts, ports, "broll-insp-notes", id, notesSave(id), quiet), "notes", box, stored));
+    return noteWritten(box, id, submitShotField(shotSubmit(drafts, ports, "broll-insp-notes", id, writers.noteSave(id), quiet), "notes", box, stored));
   }
 
   function renameSave(id: string): TypedSave {
@@ -358,7 +350,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
       const area = drawnFor(record)?.querySelector<HTMLTextAreaElement>("." + NOTES_BOX);
       if (area) { commitNotes(area, quiet); continue; }
       const stored = writers.entry(record)?.notes ?? null, over = draftBox(drafts, NOTES_BOX, record, text, stored);
-      noteWritten(over, record, submitShotField(shotSubmit(drafts, ports, "broll-insp-notes", record, notesSave(record), quiet), "notes", over, stored));
+      noteWritten(over, record, submitShotField(shotSubmit(drafts, ports, "broll-insp-notes", record, writers.noteSave(record), quiet), "notes", over, stored));
     }
   }
 
@@ -401,7 +393,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
 
   const boxes: OpenBoxGroup = {
     open: () => emptiedName() !== null || drafts.held().some(waits),
-    names: () => drafts.held().filter(waits).map(({ box, record }) => boxName("the " + UNSAVED_WHAT[box] + " for",
+    names: () => drafts.held().filter(waits).map(({ box, record }) => boxName("the " + INSPECTOR_UNSAVED_WHAT[box] + " for",
       writers.entry(record)?.name || "Untitled shot", "the B-roll side panel")),
     commit: () => { writeNotes(false); writeNames(); },
     pause: () => { writeNotes(true); }

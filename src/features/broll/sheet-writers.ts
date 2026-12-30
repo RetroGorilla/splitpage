@@ -8,6 +8,8 @@ import { BROLL_NAME_MAX, BROLL_TEXT_MAX } from "../../core/document/broll.ts";
 import { cappedLongText, cappedText, typedText } from "../../core/document/text-policy.ts";
 import type { BrollEntry } from "../../core/production/broll.ts";
 import { brollRecord } from "../../core/production/records.ts";
+import { heldWrite } from "../common/typed-drafts.ts";
+import type { TypedSave } from "../common/typed-drafts.ts";
 import type { BrollSheetPorts } from "./ports.ts";
 
 export interface BrollShotWriters {
@@ -15,7 +17,7 @@ export interface BrollShotWriters {
   readonly entry: (id: string) => BrollEntry | null;
   readonly has: (id: string, field: "name" | "notes", text: string) => boolean;
   readonly setShots: (ids: readonly string[], fields: ShotFields, owner?: OwnerChoice) => RecordCommandRun;
-  readonly setNotes: (id: string, text: string) => RecordCommandRun | "gone";
+  readonly noteSave: (id: string) => TypedSave;
   readonly nameFits: (entry: BrollEntry) => boolean;
   readonly rename: (id: string, text: string, quiet: boolean, target: BrollEntry | null) => RecordCommandRun | "gone";
   readonly addProp: (id: string, name: string) => RecordCommandRun;
@@ -50,14 +52,14 @@ export function createBrollShotWriters(ports: BrollSheetPorts): BrollShotWriters
     entry,
     setShots,
     has: (id, field, text) => field === "name" ? entry(id)?.name === cappedText(text, BROLL_NAME_MAX) : (stored(id)?.notes ?? "") === noteText(text),
-    setNotes(id, text) {
+    noteSave: id => text => {
       const native = ports.shared.native?.();
       const rec = stored(id) ?? (native ? entry(id)?.rec : null);
-      if (!rec) return "gone";
+      if (!rec) return typedText(text).trim() ? "gone" : "saved";
       const next = noteText(text);
-      if ((rec.notes ?? "") === next) return NOTHING_RAN;
-      return native?.setShots([id], { notes: next })
-        ?? recordCommandRun(ports.edits, setShotsCommand([id], { notes: next }, undefined, ports.ids));
+      if ((rec.notes ?? "") === next) return "saved";
+      return heldWrite(native?.setShots([id], { notes: next })
+        ?? recordCommandRun(ports.edits, setShotsCommand([id], { notes: next }, undefined, ports.ids)));
     },
     nameFits: e => ports.records.brollNameFits(e),
     rename(id, text, quiet, target) {

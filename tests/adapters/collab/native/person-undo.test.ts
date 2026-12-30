@@ -277,6 +277,29 @@ for (const [storage, state] of Object.entries(STORAGE)) {
     }
   });
 
+  test(`${storage}: an Undo that stops at a person a co-writer uses makes no Redo step, so Redo brings back the writer's own earlier assignment`, t => {
+    for (const [annId, benId] of IDS) for (const annFirst of [true, false]) {
+      const { ann, ben } = people(t, state(), annId, benId);
+      change(ann, { kind: "create", collection: "people", fields: { name: "Cy" } });
+      const cy = ann.document().people.find(({ name }) => name === "Cy")?.id;
+      assert.ok(cy);
+      own(ann, "tags", "t_rope", cy);
+      meet(ann, ben, annFirst);
+      own(ben, "tags", "t_lamp", cy);
+      meet(ann, ben, annFirst);
+      const assigned = ann.document();
+      written(ann.commands.undo());
+      const undone = ann.document();
+      assert.deepEqual([names(ann), owners(ann)], [["Jo", "Cy"], { Rope: "Jo", Lamp: "Cy", pier: "" }]);
+      assert.deepEqual(ann.commands.undo(), { kind: "unchanged", spent: true });
+      assert.deepEqual(ann.document(), undone);
+      assert.equal(written(ann.commands.redo()).spent, undefined);
+      meet(ann, ben, annFirst);
+      assert.deepEqual(ann.document(), assigned);
+      assert.deepEqual(ann.commands.redo(), { kind: "unchanged" });
+    }
+  });
+
   for (const from of ["a new owner", "People"]) test(`${storage}: alone, undoing everything after adding an item owned by a person from ${from} takes the person, and an owner from before stays`, t => {
     const { ann } = people(t, state());
     change(ann, { kind: "create", collection: "tags", fields: { cat: "prop", name: "Mast", owner: "p1" } });
