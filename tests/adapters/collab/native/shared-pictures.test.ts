@@ -565,6 +565,13 @@ function sized(size: number): Uint8Array {
   return bytes;
 }
 
+async function elapse(t: TestContext, ms: number) {
+  for (let at = 0; at <= ms; at += 100) {
+    t.mock.timers.tick(at ? 100 : 0);
+    for (let turn = 0; turn < 4; turn++) await nextTurn();
+  }
+}
+
 async function fullScript(t: TestContext) {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
   const store = localStore(), used = "e".repeat(64), other = "d".repeat(64), names = new Map<string, string>();
@@ -589,12 +596,7 @@ async function fullScript(t: TestContext) {
     return tracker;
   };
   const worker = start();
-  async function pass(ms: number) {
-    for (let at = 0; at <= ms; at += 100) {
-      t.mock.timers.tick(at ? 100 : 0);
-      for (let turn = 0; turn < 4; turn++) await nextTurn();
-    }
-  }
+  const pass = (ms: number) => elapse(t, ms);
   const uploads = () => relay.calls.splice(0);
   await pass(1000);
   assert.deepEqual(uploads(), ["large", "small"]);
@@ -658,6 +660,70 @@ test("a relay that does not say removing pictures helps is not asked again after
   await pass(120_000);
   assert.deepEqual(uploads(), []);
 });
+
+test("a picture the relay already holds lets the next try for room be scheduled while one is running", { timeout: 5000 }, async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
+  const store = localStore(), names = new Map<string, string>();
+  const refs = ([["small", sized(1)], ["large", sized(1000)], ["held", png]] as const).map(([name, bytes]) => {
+    const sha = imageRecordOf(bytes)?.sha256;
+    assert.ok(sha);
+    store.intern(bytes);
+    names.set(sha, name);
+    return sha;
+  });
+  assert.deepEqual(await store.persist(refs), []);
+  const calls: string[] = [];
+  const check = eventResult<Response>(), retried = eventResult<Response>();
+  const full = () => new Response(PICTURES_IN_USE_FULL, { status: 413 });
+  let puts = 0;
+  const http = sharedPictureHttp("http://127.0.0.1", NAME, "fixture", async (url, init) => {
+    calls.push(init?.method + " " + names.get(String(url).split("/").at(-1) ?? ""));
+    if (init?.method === "HEAD") return check.promise;
+    return ++puts === 3 ? retried.promise : full();
+  });
+  const worker = startSharedPictures(http, store, () => {}, undefined, undefined, false, undefined, [pictureHash]);
+  t.after(worker.stop);
+  worker.track(refs);
+  await elapse(t, 500);
+  assert.deepEqual(calls.splice(0), ["PUT small", "PUT large", "HEAD held"]);
+  worker.track(refs, [...refs, "e".repeat(64)]);
+  worker.track(refs);
+  await elapse(t, 600);
+  assert.deepEqual(calls, []);
+  check.resolve(verifiedHead());
+  await elapse(t, 6000);
+  assert.deepEqual(calls.splice(0), ["PUT small"]);
+  retried.resolve(full());
+  await elapse(t, 1000);
+  assert.deepEqual(calls, ["PUT large"]);
+});
+
+for (const status of [201, 413]) {
+  test("an upload answered " + status + " after its picture was removed is sent again when it returns", { timeout: 5000 }, async t => {
+    const store = localStore();
+    store.intern(png);
+    assert.deepEqual(await store.persist([pictureHash]), []);
+    const started = eventResult<undefined>(), held = eventResult<Response>();
+    let puts = 0;
+    const http = sharedPictureHttp("http://127.0.0.1", NAME, "fixture", async () => {
+      if (++puts > 1) return new Response(null, { status: 201 });
+      started.resolve(undefined);
+      return held.promise;
+    });
+    const worker = startSharedPictures(http, store, () => {});
+    t.after(worker.stop);
+    worker.track([pictureHash]);
+    await started.promise;
+    worker.track([]);
+    held.resolve(new Response(null, { status }));
+    await delay(20, undefined, { signal: t.signal });
+    worker.track([pictureHash]);
+    await delay(20, undefined, { signal: t.signal });
+    assert.equal(puts, 2);
+    assert.equal(worker.counts().refused, undefined);
+    assert.equal(worker.confirmedOnRelay([pictureHash]), true);
+  });
+}
 
 test("a picture over the size limit is refused without a request", async () => {
   const http = sharedPictureHttp("http://127.0.0.1", NAME, "fixture", () => assert.fail("Unexpected request"));
