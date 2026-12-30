@@ -1,13 +1,9 @@
-import { targetOf } from "../common/dom.ts";
-
-interface VideoPopoverPorts {
-  readonly confirm: (wrap: Element | null) => void;
-  readonly cancel: (wrap: Element | null) => void;
-}
+import { popoverClick, popoverKeydown } from "../common/popover-routes.ts";
+import type { PopoverAnswers } from "../common/popover-routes.ts";
 
 interface VideoPopoverMount {
   readonly window: Window;
-  readonly ports: VideoPopoverPorts;
+  readonly ports: PopoverAnswers;
 }
 
 export interface VideoPopoverRoutes {
@@ -18,37 +14,16 @@ export interface VideoPopoverRoutes {
 
 type Realm = Window & typeof globalThis;
 
-const WRAP = ".field-wrap";
-
 export function mountVideoPopover(mount: VideoPopoverMount): VideoPopoverRoutes {
-  const ports = mount.ports;
   const realm = mount.window as Realm;
   let open = true;
 
   return {
     click(e: MouseEvent): boolean {
-      if (!open) return false;
-      const target = targetOf(realm, e);
-      if (!target) return false;
-      const confirm = target.closest('[data-action="video-confirm"]');
-      if (confirm) { ports.confirm(confirm.closest(WRAP)); return true; }
-      const cancel = target.closest('[data-action="video-cancel"]');
-      if (cancel) { ports.cancel(cancel.closest(WRAP)); return true; }
-      return false;
+      return open && popoverClick(realm, e, "video", mount.ports);
     },
     keydown(e: KeyboardEvent): boolean {
-      if (!open) return false;
-      const target = targetOf(realm, e);
-      if (!target || !target.matches(".video-popover input")) return false;
-      if (e.key === "Enter") {
-        e.preventDefault();
-        ports.confirm(target.closest(WRAP));
-      } else if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopPropagation();
-        ports.cancel(target.closest(WRAP));
-      }
-      return true;
+      return open && popoverKeydown(realm, e, "video", mount.ports);
     },
     dispose(): void {
       open = false;
