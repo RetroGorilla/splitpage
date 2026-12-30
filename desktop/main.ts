@@ -542,7 +542,7 @@ function requestDraftFlush(tab: DesktopMainTab | null | undefined, budgetMs: num
     const contents = tab.view.webContents;
     const reqId = ++draftFlushReqId;
     const timer = setTimeout(() => {
-      if (pendingDraftFlushes.delete(reqId)) resolve({ ok: false, code: "EBUSY" });
+      if (pendingDraftFlushes.delete(reqId)) resolve({ ok: false, code: "NO_ANSWER" });
     }, budgetMs);
     pendingDraftFlushes.set(reqId, (result) => {
       clearTimeout(timer);
