@@ -78,7 +78,9 @@ const lost = {
   "a word after a space that the Word review note also has": ["Do go first", word(labelled.replace("</b><span", "</b> <span")), "Do go first"],
   "a word before the mark and the whole Word review note": ["Do go first[AS1]\n\n[AS1]Ask Ann first", word(labelled), "Do go first[AS1]", "[AS1]Ask Ann first"],
   "a line that is one word of the Word review note": ["Do go\nAnn", word(labelled), "Do go", "Ann"],
-  "a line that is the end of the Word review note": ["Do go\n\nAnn first", word(labelled), "Do go", "Ann first"]
+  "a line that is the end of the Word review note": ["Do go\n\nAnn first", word(labelled), "Do go", "Ann first"],
+  "a word before the mark that is the whole Word review note": ["Do go OK[AS1]", word(labelled.replace("Ask Ann first", "OK")), "Do go OK[AS1]"],
+  "a word that is the whole Word review note": ["Do go now", word(labelled.replace("Ask Ann first", "now")), "Do go now"]
 };
 
 // why: Write may paste these as Markdown or as formatting, but it must never lose a word of them

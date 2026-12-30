@@ -102,7 +102,8 @@ export function withoutWordNotes(body: Element, plain: string): string {
     while (/\s/.test(script.charAt(end - 1))) end--;
     if (script.charAt(--end) !== letters.charAt(at)) return script;
   }
-  return /\S/.test(script.charAt(end - 1)) ? script : script.slice(0, end);
+  const before = script.slice(0, end), line = before.trimEnd();
+  return !line || before.slice(line.length).includes("\n") ? before : script;
 }
 
 function sameAddress(address: string): string {
