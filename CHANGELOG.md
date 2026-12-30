@@ -5,246 +5,123 @@ What changed for a person using Splitpage, newest first. The format follows
 
 ## 0.9.3 — 2026-12-30
 
-This release stops shared scripts sending where your linked video files are
-stored, and makes **Undo** and **Redo** bring back only your own changes. It
-also closes more ways to lose work: words typed during a slow **Save As** or
-just before closing the desktop app, left out of pasted text or lost with a
-deleted B-roll line, a script lost in a crash right after leaving a shared one,
-pictures and attached files removed or overwritten by mistake, and the file
-kept for a shared script being overwritten. On phones, **Production**, **Post**
-and **Packaging** each have their own tab, and printed pages are clearer.
-
-Everyone who shares scripts should update: 0.9.2 still sends those folder paths.
-If you have shared a script with linked videos, read **Security** below.
+> **Update recommended for shared scripts:** 0.9.2 and earlier sent local folder paths of linked video files to co-writers. See **Security** below.
 
 ### Security
-- Sharing a script with 0.9.2 or earlier also sent co-writers the folder path of
-  each linked video file, which can hold your user name and folder names.
-  Sharing a script, pasting beats into a shared one and putting a beat back no
-  longer send it, and the file you shared from keeps it.
-- In scripts that are already shared, this version hides those paths, but they
-  stay in the stored data, in older versions and in backups. A co-writer on
-  0.9.2 can still read them, and still sends their own. To get rid of a
-  sensitive one, the owner uses **Stop sharing** and shares the script again as
-  a new one, and the relay operator purges the old one.
+- Strip local folder paths of linked video files when sharing a script, pasting beats into a shared script, or restoring a beat; the sharer's own file keeps them (#2993, #2995).
+- Hide previously stored linked-file paths in already-shared scripts (#2997).
+  - Old paths remain in stored relay data, older versions, and backups, and 0.9.2 clients can still read/send them. To remove sensitive paths, **Stop sharing**, re-share as a new script, and have the relay operator purge the old script.
 
 ### Added
-- **Present** has an **Underlines** switch (button or **U**) that takes away the
-  lines under commented and tagged words. It is remembered on this device.
+- **Present:** **Underlines** toggle (button or `U`, saved per device) to hide underlines on commented and tagged words (#2982).
 
 ### Changed
 
-**Phones, Production and printing**
-- In **Production**, the **Packing** tab is now **Gear**, with a **Group gear or
-  add in bulk** button.
-- On phones, the bottom bar is now **Script**, **Production**, **Post**,
-  **Packaging** and **More**. Tap **Script** again to choose **Split** or
-  **Write**. **Gear** and **B-roll** are in **Production**, and **Comments** and
-  **Beat** are under **More**.
-- On a phone, **Write** now opens at the beat you are reading instead of the
-  end of the script, and going back without moving keeps your place.
-- Rows in the Production sheets are easier to read on small screens.
-- Printed scripts, shot lists and packing lists have a clearer layout.
-- **Print** on the B-roll sheet now prints only the shots that its search and
-  beat filter show, and says what is left out.
-- Each repeat of a VFX or Music/SFX tag you add now has its own row in
-  **Production** and in the saved Markdown breakdown, with its own details from
-  the start. A file or status set on one beat's effect no longer shows on
-  another when two people work at once.
+**Phones, Production & Printing**
+- Rename **Production > Packing** to **Gear**, with a **Group gear or add in bulk** button (#2853).
+- Rework phone navigation: bottom bar is now **Script** (tap again for **Split** / **Write**), **Production** (**Gear** and **B-roll**), **Post**, **Packaging**, and **More** (**Comments** and **Beat**) (#2853).
+- Improve Production sheet rows on small screens and print layouts for scripts, shot lists, and packing lists (#2853).
+- On phones, **Write** opens at the beat you are reading instead of the end, and returning without scrolling keeps your place (#2920).
+- B-roll **Print** outputs only shots matching the active search and beat filter, and notes what was excluded (#2925).
+- Repeated VFX and Music/SFX tags you add now each get their own **Production** row and Markdown breakdown entry from the start, preventing concurrent status/file edits from bleeding across beats (#2984).
 
 **Importing**
-- Importing a table now says which columns it left out.
+- Table import lists which columns were skipped (#2931).
 
-**Speed**
-- Moving between beats, editing Visual text and scrolling **Present** on a phone
-  do less work on long scripts.
-- Changing the status of many **Post** entries at once and searching a long
-  script in **Write** are faster, and so is exporting app data with a long
-  Version history in the browser.
-- Viewers reconnect faster to shared scripts where much text has been deleted.
-- Desktop: creating a bundle of a very large script no longer pauses the app
-  while it compresses the text.
+**Performance**
+- Faster beat navigation, Visual editing, and typing/repainting on long scripts (#2786, #2798, #2865).
+- Skip background editor measurements while scrolling **Present** (#2866).
+- Faster bulk status changes in **Post** (#2867) and browser app-data export with long Version history (#2868).
+- Faster viewer reconnect on shared scripts with heavy deletions (#2869).
+- Faster search on long scripts in **Write** (#2861).
+- Desktop: compress large script bundles without freezing the UI (#2870).
 
 **Shared scripts**
-- Opening a shared script or reconnecting to it no longer sends the relay
-  pictures it already has. This needs the relay to be updated too.
-- A shared script kept on this device in an older sharing format now opens
-  read-only, with everything it holds. Export a copy to keep writing in an
-  ordinary script, or **Leave** it. An invitation to such a script can no longer
-  be joined: ask its owner to share it again.
+- Stop re-uploading pictures the relay already has on open or reconnect — requires an updated relay (#2882, #2887).
+- Legacy Format 1–3 shared scripts kept locally now open read-only (export a copy to keep editing, or **Leave**); legacy invites can no longer be joined, so ask the owner to share the script again (#2986).
 
 ### Fixed
 
-**Words, pictures and files that could be lost**
-- Words typed while **Save As** is still writing are no longer left out when you
-  switch scripts.
-- Desktop: closing or quitting right after typing no longer loses the last words
-  while the script is busy. A script that does not answer in time is asked about
-  first, as one that may have unsaved changes.
-- Desktop: saves stuck on a drive that does not answer no longer stop Splitpage
-  from keeping your unsaved work for recovery.
-- Desktop: a crash right after **Leave** or **Stop sharing** can no longer lose
-  the script. The shared copy is removed only once the script is stored on its
-  own, and a notice says when it could not be removed.
-- Pasting formatted text into **Split** or **Write** keeps words such as "not"
-  and repeated lines that the formatted copy left out. In **Split**, this does
-  not cover a copy that also has words the plain text lacks.
-- **Split** also keeps a repeated web address, and the address of a blank link,
-  when pasting.
-- When **Replace** in **Write** replaces words that run across two beats, the
-  punctuation and word endings next to them stay.
-- Deleting a B-roll line keeps its latest name and description on the shot left
-  in the B-roll list.
-- Removing the last picture from a beat no longer leaves a blank picture whose
-  removal deletes the attached files.
-- **Replace** in the gallery no longer overwrites a different picture when a
-  co-writer changed the cover while you were choosing a file.
-- Desktop: **Save as a new copy…** and exports no longer overwrite the file kept
-  for a shared script when they reach it through a folder link or another server
-  name, or while its drive is slow or offline. Two exports made at once to one
-  new file under two names no longer replace each other.
-- Desktop: media files you drop in or that **Save As** copies are checked
-  against the original, so a cut-off or changed copy is not accepted.
-- Desktop: if the backup made before restoring a version is damaged, Splitpage
-  repairs it or warns you before it goes on.
-- Post now warns before you close or switch scripts while its Add form holds a
-  file path or link and no asset name.
+**Data loss & file safety**
+- Keep words typed during a slow **Save As** when switching scripts, and keep drafts running if a drive stalls (#2672).
+- Desktop: flush pending keystrokes before closing or quitting; prompt before closing an unresponsive script that may have unsaved changes (#2963, #2966).
+- Desktop: keep the shared copy on **Leave** / **Stop sharing** until the standalone copy is saved, preventing loss on crash; a notice says if the shared copy could not be removed (#2988).
+- Preserve dropped words (e.g. "not") and repeated lines when pasting formatted text into **Split** or **Write** (#2846, #2872, #2900).
+  - In **Split**, this does not cover a formatted copy that also has words the plain text lacks.
+- Keep repeated and blank-link URLs when pasting into **Split** (#2976).
+- Keep adjacent punctuation and word endings when **Replace** in **Write** spans two beats (#2861).
+- Keep the latest name and description on a B-roll shot when its B-roll line is deleted (#2916).
+- Removing the last picture from a beat no longer leaves a blank entry whose removal deletes attached files (#2845).
+- Gallery **Replace** no longer overwrites a different picture if a co-writer changes the cover while you pick a file (#2844).
+- Desktop: **Save as a new copy…** and exports no longer overwrite a shared script's file via symlinks, alternate server names, or slow/offline drives; concurrent exports to the same path under different names no longer clobber each other (#2874, #2883, #2896, #2975).
+- Desktop: verify copied and dropped media files against originals before accepting them (#2856).
+- Desktop: verify and repair damaged pre-restore history backups, or warn before continuing (#2847).
+- Warn before closing or switching scripts when the **Post** Add form has a path or link without an asset name (#2825).
 
-**Undo and Redo**
-- They only bring back your own changes. In a shared script they no longer
-  replace or bring back a note, owner, length or other detail that someone else
-  has changed or cleared since; the rest of the step is still undone. A value
-  two people set at the very same moment counts as one change either can undo.
-- Undoing everything you did leads back to where you started: a value you set,
-  cleared and restored yourself is no longer lost, also when you work alone.
-- In a shared script, undoing a B-roll line keeps the shot's **Filmed** mark,
-  note and other details when a co-writer added to it, and undoing a new owner
-  keeps that person while a co-writer has items or shots assigned to them.
-- In a shared script, undoing a person, packaging title or thumbnail you added
-  keeps it once someone else has changed it.
-- In a shared script, Undo after two people renamed the same B-roll shot no
-  longer clears its note, owner, location, props and **Filmed** mark, in the
-  B-roll list or in saved files.
-- In a shared script, words no longer stay highlighted after the comment on
-  them is undone.
-- Undo no longer skips a step after you restore a beat from the archive and
-  archive it again.
+**Undo & Redo**
+- Undo/Redo only revert your own changes: skip fields a co-writer modified or cleared since (same-moment edits count as shared), and keep values you set, cleared, and restored yourself (#2973).
+- Shared scripts: undoing a B-roll line keeps co-writer shot details (Filmed, notes, etc.) (#2924).
+- Shared scripts: undoing a new owner keeps the person while a co-writer has items or shots assigned to them (#2941).
+- Shared scripts: undoing a person, packaging title, or thumbnail you added keeps it if someone else edited it (#2998).
+- Shared scripts: Undo after concurrent B-roll shot renames keeps the shot and its details in the list and saved files (#2922, #2945).
+- Shared scripts: clear comment highlights when a comment is undone (#2930).
+- Fix skipped Undo step after restoring a beat from the archive and re-archiving it (#2955).
 
-**Saving, version history and app data**
-- A first Save or **Save As** that finishes while you are adding or replacing a
-  picture, marking it up, importing or restoring a version no longer refuses or
-  drops that work. In a browser, a first Save also no longer stops when you open
-  a different file just as it finishes.
-- **Put this beat back** no longer places the beat above the first scene, or in
-  another scene that an old neighbour has moved to.
-- A version that is too large to store no longer keeps other scripts' versions
-  from being stored, and a version waiting to be stored keeps its pictures when
-  the script gets a new identity, as after duplicating a tab.
-- Importing or exporting app data no longer reports a picture as missing when a
-  saved version holds it in an image conflict comment, and importing still warns
-  when a version already in the history lacks one.
+**Saving, Version History & App Data**
+- First **Save** / **Save As** finishing mid-action no longer drops or blocks picture edits, markup, imports, version restores, or opening another file in the browser (#2879, #2890, #2907, #2972).
+- **Put this beat back** restores the beat to its own scene instead of above the first scene or into a moved neighbour's scene (#2974).
+- Oversized history snapshots no longer block other scripts' versions (#2850); pending versions keep picture refs after a script gets a new ID such as tab duplication (#2693).
+- App-data import/export no longer reports inline conflict-comment pictures as missing (#2849), while still warning when skipped history versions lack pictures (#2848).
 
 **Shared scripts**
-- A shared script stays connected when you choose **File ▸ Open…** or **Open
-  recent** and then cancel, when the file cannot be opened, or when it opens in
-  another tab.
-- A file that finishes loading late no longer ends a shared script you joined
-  after choosing it.
-- A file opened from Windows while a tab is joining a shared script no longer
-  ends that shared session.
-- When a version is restored while pictures or picture marks are still being
-  added, they stay out of the restored version and Splitpage says so.
-- A co-writer's new thumbnail appears as soon as it has downloaded, and marking
-  it up waits for the picture instead of closing.
-- Co-writers with the same display name no longer erase each other's thumbnail
-  marks.
-- A pasted video link gets its thumbnail without a click on the beat.
-- A picture the relay stored damaged is repaired on reconnect. This needs the
-  relay to be updated too.
-- A picture added offline to a full shared script is shared after you reconnect,
-  when you also removed one to make room.
-- When two people close the same B-roll line at the same moment, its notes and
-  other details stay with the line, in the B-roll panel and in saved files, and
-  deleting the line no longer leaves an empty second one.
-- A comment whose beat was joined to another no longer says "Deleted beat". It
-  names the beat that has the words and says they are no longer marked.
-- After two people gave overlapping words of one beat a Visual at the same
-  time, its words stay in order when you press Enter in it, paste several
-  paragraphs into it or give some of it another Visual.
+- Stay connected when **File ▸ Open…** or **Open recent** is cancelled, fails, or opens in another tab; late-loading files no longer end a newly joined session (#2999).
+- Desktop: a file opened from Windows while a tab is joining a shared script no longer ends that session (#3001).
+- Cancel in-flight picture uploads and markup saves when a shared version is restored, with a notice (#2819, #2842, #2843).
+- Show co-writer thumbnails as soon as downloaded (#2694); markup waits for the image to load instead of closing and keeps notes read-only until ready (#2766, #2818).
+- Co-writers with identical display names no longer overwrite each other's thumbnail markup (#2824).
+- Pasted video links fetch their thumbnail immediately without clicking the beat (#2855).
+- Repair damaged relay-stored pictures on reconnect — requires an updated relay (#2859).
+- Retry offline pictures refused by a full shared script once space is freed on reconnect (#2978).
+- Concurrent B-roll line closes keep shot details attached and avoid leaving a duplicate empty line on delete (#2961, #2977).
+- Comments on joined beats name the target beat and note the words are unmarked instead of showing "Deleted beat" (#2980).
+- Keep word order intact on multi-paragraph paste, or when part of the words gets another Visual, after concurrent overlapping Visual edits (#2991).
 
 **Importing**
-- A damaged Word file is reported and your script stays as it was.
-- CSV and Word import take the column headed Audio over one such as Audio notes,
-  and no longer take an actor or effects column as the spoken words when a
-  Dialogue, Narration, VO, Voiceover or Script column holds more text.
-- Beside an **Audio** column, import now takes a Dialogue, Narration, VO,
-  Voiceover or Script column as the spoken words when it holds more text,
-  wherever the two stand.
-- Tab-separated files and pasted sheets keep a quoted cell that holds tabs or
-  quote marks in one piece.
-- Importing by sentences keeps the words around decimals, web addresses and
-  quotation marks.
-- What you type in the import window is no longer overwritten when a chosen file
-  finishes loading.
-- A pasted or imported table headed **Picture** and **Words** is read by those
-  headings, in either order, instead of bringing the heading row in as a beat.
+- Report damaged Word files cleanly without altering the open script (#2871).
+- Improve CSV/Word column selection: exact **Audio** beats e.g. **Audio notes**; **Dialogue**/**Narration**/**VO**/**Voiceover**/**Script** beats actor/effects or **Audio** when it holds more text (#2875, #2888, #2905).
+- Keep quoted cells containing tabs or quotes intact in TSV files and pasted sheets (#2875).
+- Sentence import preserves words around decimals, URLs, and quotes (#2857).
+- Late file reads no longer overwrite text typed in the import dialog (#2858).
+- Recognize **Picture** and **Words** table headers in either order instead of importing the header row as a beat (#2983).
 
-**Writing, Present and printing**
-- Pasting a copied link, or a numbered list of links, into **Write** keeps the
-  titles instead of putting in the addresses, and a link pasted into a scene
-  heading there gives its title too.
-- **Write** no longer pastes a file name such as "image.png" in place of the
-  words, or a Word comment that holds a link.
-- Removing a scene header no longer puts its beats under a scene whose beats
-  you had all deleted or archived.
-- A B-roll shot now follows its prop when you delete the prop, add it again and
-  rename or merge it, keeps a renamed prop's last name after the prop is
-  deleted, and no longer switches props when an old name is tagged again.
-- Pasting cut beats in **Write** is no longer refused after you join beats or
-  edit the text under a B-roll line.
-- **Replace** in **Write** moves past a scene heading that is already spelled
-  that way.
-- The **Beat** panel lists a B-roll shot by its name, not by the text under its
-  line.
-- **Present** keeps voice following and the beat number in step when you move
-  through the script or it changes, and stays at your beat when you click
-  **Beats**, or **Skip filmed** while in Beats. It also keeps your place when a
-  co-writer splits or joins the beat you are reading.
-- Resolved comments are no longer underlined in **Present**, nor left marked in
-  **Split** or **Write** in the cases found.
-- Printing the B-roll sheet keeps its grouping by location or prop, and the PDF
-  preview now matches the PDF.
-- Switching **Compact beats** keeps the line you are typing on in place.
-- Cancelling a title edit in Packaging restores its character count and length
-  warning.
-- Comment filters keep a person selectable after a co-writer renames or removes
-  them.
-- Starting the tour with a side panel open and the script scrolled down shows
-  its first card.
+**Editor, Present & Printing**
+- Pasting links, numbered link lists, bracketed URLs, or links into scene headings in **Write** keeps link titles (#2933, #2940, #2967).
+- **Write** no longer pastes stand-in filenames (e.g. `image.png`) or Word review notes containing links (#2951, #2976).
+- Removing a scene header no longer moves its beats into an emptied or archived scene (#2921).
+- B-roll shots track deleted, re-added, renamed, and merged props without switching to unrelated props, and keep a renamed prop's last name after it is deleted (#2919, #2949).
+- Allow pasting cut beats in **Write** after joining beats or editing text under a B-roll line (#2911).
+- **Replace** in **Write** advances past an already-matching scene heading (#2860).
+- **Beat** panel lists B-roll shots by shot name instead of line text (#2895).
+- **Present** keeps voice following and beat numbers aligned on navigation/edits (#2873), holds the current beat on **Beats** / **Skip filmed** toggles (#2912), and tracks your place when a co-writer splits or joins a beat (#2985).
+- Resolved comments are no longer underlined in **Present** or left marked in **Split**/**Write** in the cases found (#2982).
+- B-roll print preserves location/prop grouping (#2884); PDF preview matches printed output, including empty scripts (#2886, #2906).
+- Toggling **Compact beats** keeps the active line in place (#2822).
+- Cancelling a Packaging title edit restores its character count and length warning (#2863).
+- Comment filters keep people selectable after a co-writer renames or removes them (#2862).
+- Tour's first card displays properly when a side panel is open and the script is scrolled (#2915).
 
 **Phones**
-- Held sideways, the filtered B-roll list scrolls with **Mark Filmed** and
-  **Done** above the bottom bar, and the **Write** toolbar is no longer cut off.
-- The **Shoot** and **Prep** lists show item names in full.
-- Tapping a comment's place link closes the comments panel so you can see the
-  words.
-- The beat **⋯** menu stays between the top and bottom bars. On every device,
-  Esc now closes it after a click or tap.
+- Landscape: filtered B-roll list scrolls with **Mark Filmed** / **Done** above the bottom bar (#2821); **Write** toolbar is no longer clipped and **Shoot**/**Prep** show full item names (#2902).
+- Tapping a comment's place link closes the comments panel (#2914).
+- Beat **⋯** menu fits between top and bottom bars, and closes with `Esc` on all devices (#2898).
 
-**Desktop updates and small fixes**
-- An update that cannot start is now reported instead of the app quitting
-  without a word, and **Stay** cancels it at once.
-- Fixed an error from undo or clear while holding a label in picture markup, and
-  several small focus and layout faults, such as **Tab** stopping on two beats
-  in the rundown.
+**Desktop & Misc**
+- Report failed desktop update starts instead of silently quitting (#2771); **Stay** cancels immediately (#2828).
+- Fix error on undo/clear while holding a markup label, rundown double `Tab` stop, and minor focus/layout glitches (#2698, #2964).
 
 ### For relay operators
-- A relay on 0.9.2 keeps working with this version. Update it to stop pictures
-  being sent again when a shared script is opened or reconnects, and to repair
-  pictures stored damaged. Storage stays at version 18.
-- A script whose sharing was stopped stays on the relay until you purge it (see
-  **Purge deleted scripts** in the relay setup guide). Purge it to remove old
-  linked-file paths; backups keep their copies.
+- 0.9.2 relays remain compatible (storage stays at version 18). Update to avoid duplicate picture uploads on open/reconnect (#2882, #2887) and to repair damaged stored pictures (#2859).
+- Stopped scripts stay on the relay until purged (**Purge deleted scripts** in the relay setup guide). Purge them to remove old linked-file paths; backups keep their copies (#2993, #2997).
 
 ## 0.9.2 — 2026-12-24
 
