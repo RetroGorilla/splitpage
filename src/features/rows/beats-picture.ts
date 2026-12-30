@@ -9,7 +9,7 @@ interface BeatsPicture {
 }
 
 const LIVE_ATTRIBUTES = ["id", "name", "tabindex", "contenteditable", "draggable", "autofocus", "for"] as const;
-const COUNTED_COMMENTS = ".cmt-anchor:not(.resolved)";
+const COUNTED_COMMENTS = ".cmt-anchor:not(.resolved, .stray)";
 
 const PAGE = "beats-page";
 
