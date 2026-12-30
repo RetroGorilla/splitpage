@@ -157,8 +157,23 @@ function publishHome(job: SaveJob<FileSaveRequest>, picked: PickedFile): Home {
   return home;
 }
 
-function landedSave(job: SaveJob<FileSaveRequest>, captured: ExportDocument, published: ValidatedDocument, forkDocId: string | null, docIdAtSave: string, seqAtSave: number, epochAtSave: number, landed: () => LandedWrite<FileSavingBaseline> | null, naming: FileTitleChange | null,
-  links: readonly BundledPathLink[] | null = null, retargeted = false, late: LandedWrite<FileSavingBaseline> | null = null, publish: (() => void) | null = null): SaveLanding {
+interface WrittenSave {
+  readonly job: SaveJob<FileSaveRequest>;
+  readonly captured: ExportDocument;
+  readonly published: ValidatedDocument;
+  readonly forkDocId: string | null;
+  readonly docIdAtSave: string;
+  readonly seqAtSave: number;
+  readonly epochAtSave: number;
+  readonly landed: () => LandedWrite<FileSavingBaseline> | null;
+  readonly naming: FileTitleChange | null;
+  readonly links: readonly BundledPathLink[] | null;
+  readonly retargeted: boolean;
+  readonly late: LandedWrite<FileSavingBaseline> | null;
+  readonly publish: (() => void) | null;
+}
+
+function landedSave({ job, captured, published, forkDocId, docIdAtSave, seqAtSave, epochAtSave, landed, naming, links, retargeted, late, publish }: WrittenSave): SaveLanding {
   return {
     current: function () {
       publish?.();
@@ -254,7 +269,7 @@ async function finishLeavingWrite(job: SaveJob<FileSaveRequest>, { handle, home,
   let unchanged = false;
   // why: the first close can return a stamp read from someone else's write. Check the bytes again before committing.
   const verify = async () => { unchanged = await holdsWrite(handle, first, stamp); };
-  const written = await writeToHandle(handle, body, () => unchanged && job.alive(), verify, undefined, undefined, keepWaiting);
+  const written = await writeToHandle(handle, body, { stillSaving: () => unchanged && job.alive(), settle: verify, keepWaiting });
   if (written === "busy") return "busy";
   if (!written) return false;
   if (home && await holdsWrite(handle, body, written.lastModified)) {
@@ -436,9 +451,11 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
       }
       const late: { check: FileSaveCheck | null } = { check: null };
       let pickedChanged = false;
-      const landedOn = await writeToHandle(handle, body, picking ? stillSaving : undefined, picking ? settle : undefined,
-        () => { if (destination) destination.closing = true; },
-        async () => {
+      const landedOn = await writeToHandle(handle, body, {
+        stillSaving: picking ? stillSaving : undefined,
+        settle: picking ? settle : undefined,
+        closing: () => { if (destination) destination.closing = true; },
+        unchanged: async () => {
           if (fallbackFingerprint !== null) {
             const latest = await readFingerprint(handle, fallbackFingerprint);
             if (latest === "unknown" || latest !== fallbackFingerprint) late.check = { ok: false, current: null };
@@ -449,7 +466,9 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
             pickedChanged = await pickedContentsChanged(handle, fingerprintAtPick);
           }
           return !pickedChanged;
-        }, keepWaiting);
+        },
+        keepWaiting
+      });
       if (landedOn === "busy") {
         if (!job.alive()) return CANCELLED;
         const reason = "Another tab is still saving a file named " + handle.name + ". Try saving again in a moment.";
@@ -475,9 +494,15 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
       // why: the next Save needs the old stamp to detect outside edits if a fresh read cannot tie the new stamp
       // to the text this save wrote
       if (job.alive() && !job.owns() && (reusing || await writesOwnFile(handle, homeAtSave))) tied = await holdsWrite(handle, body, landedOn.lastModified);
-      job.landed(landedSave(job, captured, published, forkDocId, docIdAtSave, seqAtSave, epochAtSave, function () {
-        return writtenTo && (writtenTo === reusing || currentHome() === writtenTo) && writtenTo.handle === handle ? { home: writtenTo, lastModified: landedOn.lastModified } : null;
-      }, naming, links?.length ? links : null, retargeted, tied ? { home: homeAtSave, lastModified: landedOn.lastModified } : null, placed ? function () { writtenTo = publishHome(job, placed); } : null));
+      job.landed(landedSave({
+        job, captured, published, forkDocId, docIdAtSave, seqAtSave, epochAtSave,
+        landed: function () {
+          return writtenTo && (writtenTo === reusing || currentHome() === writtenTo) && writtenTo.handle === handle ? { home: writtenTo, lastModified: landedOn.lastModified } : null;
+        },
+        naming, links: links?.length ? links : null, retargeted,
+        late: tied ? { home: homeAtSave, lastModified: landedOn.lastModified } : null,
+        publish: placed ? function () { writtenTo = publishHome(job, placed); } : null
+      }));
       if (placed && writtenTo && currentHome() === writtenTo && currentSavePermitted()) mountedPorts().lastFile.remember(handle);
       if (departure.last && !job.owns()) {
         const last = { ...departure.last, capture: asInCopy(departure.last.capture, naming, links) };
@@ -505,7 +530,10 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
       const ok = await mountedPorts().delivery.deliver(filename, body, { savedMsg: "Downloaded " + filename });
       if (!ok) return CANCELLED;
       wrote = true;
-      job.landed(landedSave(job, captured, published, forkDocId, docIdAtSave, seqAtSave, epochAtSave, function () { return null; }, null));
+      job.landed(landedSave({
+        job, captured, published, forkDocId, docIdAtSave, seqAtSave, epochAtSave,
+        landed: function () { return null; }, naming: null, links: null, retargeted: false, late: null, publish: null
+      }));
       if (job.owns() && !mountedPorts().saves.unsaved()) mountedPorts().notices.downloaded();
       warnImagesLeftOut(imagesLeftOut, filename);
       written = SAVED;
