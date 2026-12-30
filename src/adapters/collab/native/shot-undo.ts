@@ -110,7 +110,7 @@ export function trackNativeChanges(doc: Y.Doc, roots: Records, scope: Constructo
   function keepsRecord(item: Y.Item): boolean {
     // why: Yjs has taken the step off its stack when it asks, so the stack's length is that step's old place
     const step = steps[manager.undoStack.length], created = step && recordItemOf(roots, item);
-    if (!(created?.content instanceof Y.ContentType) || !Y.isDeleted(step.insertions, created.id)) return false;
+    if (!created || !Y.isDeleted(step.insertions, created.id) || !(created.content instanceof Y.ContentType)) return false;
     // why: Yjs asks about each field before the record itself, and deleting some fields must not change the answer
     const keeps = answers.get(created) ?? keeping(created, created.content.type as Y.Map<unknown>);
     answers.set(created, keeps);
