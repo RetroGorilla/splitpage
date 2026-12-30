@@ -6,12 +6,12 @@ interface OpeningCancellation {
   readonly abort: () => void;
 }
 
-export function createOpeningTickets(operations: Operations, edits: () => number, settle: () => void, cancellation: () => OpeningCancellation) {
+export function createOpeningTickets(operations: Operations, edits: () => number, settle: () => void, cancellation: () => OpeningCancellation, inShared: () => boolean = () => false) {
   let latest: OpeningCancellation | null = null;
   let userRead = 0;
   let latestIsUser = false;
   let choices = 0, reading = 0, landed = 0;
-  const chosen = new WeakMap<OpeningProtection, number>();
+  const chosen = new WeakMap<OpeningProtection, { readonly order: number; readonly shared: boolean }>();
 
   function fileLanded(): number {
     landed = Math.max(landed, reading);
@@ -25,13 +25,14 @@ export function createOpeningTickets(operations: Operations, edits: () => number
   }
 
   function bytesRead(kind?: "automatic", protection?: OpeningProtection): OpeningTicket {
-    const choice = (protection && chosen.get(protection)) ?? ++choices;
-    if (choice < landed) {
+    const choice = (protection && chosen.get(protection)) ?? { order: ++choices, shared: false };
+    // why: in solo scripts the last file read wins; one chosen in a shared script could end a session joined since
+    if (choice.shared && choice.order < landed) {
       const over = cancellation();
       over.abort();
       return { signal: over.signal };
     }
-    reading = choice;
+    reading = choice.order;
     invalidate();
     latest = cancellation();
     latestIsUser = kind !== "automatic";
@@ -50,7 +51,7 @@ export function createOpeningTickets(operations: Operations, edits: () => number
       settle();
       return changes !== edits() ? "edited" : null;
     };
-    chosen.set(protection, ++choices);
+    chosen.set(protection, { order: ++choices, shared: inShared() });
     return protection;
   }
 

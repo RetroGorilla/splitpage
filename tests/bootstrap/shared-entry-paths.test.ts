@@ -279,7 +279,7 @@ for (const picked of [false, true]) test("a file still being read when the share
   } finally { input.read.resolve(JSON.stringify(TARGET)); await opening.catch(() => {}); stop(); close(); }
 });
 
-for (const slow of ["script", "document", "script read from its handle"]) test("a file chosen later ends an earlier slow opening of a " + slow + ", which no longer keeps sharing out or lands", async () => {
+for (const slow of ["script", "document", "script read from its handle"]) test("a file chosen later ends a slow opening of a " + slow + " chosen in a shared script, which no longer keeps sharing out or lands", async () => {
   await share(); const input = heldFile(slow === "document" ? "Slow.txt" : "Slow.splitpage");
   const words = slow === "document" ? "Slow words" : JSON.stringify({ ...TARGET, docId: "d" + "3".repeat(32), title: "Slow" });
   const handle = { name: "Slow.splitpage", getFile: async () => input.file };
@@ -296,7 +296,7 @@ for (const slow of ["script", "document", "script read from its handle"]) test("
   } finally { input.read.resolve(words); await first.catch(() => {}); close(); }
 });
 
-test("a slow file that answers after a later one has landed leaves the later one on screen, and sharing works", async () => {
+test("a slow file chosen in a shared script that answers after a later one has landed leaves the later one on screen, and sharing works", async () => {
   await share(); const input = heldFile("Slow.splitpage"), words = JSON.stringify({ ...TARGET, docId: "d" + "3".repeat(32), title: "Slow" });
   const first = openDocument({ kind: "file", file: input.file, handle: null });
   try {
@@ -305,6 +305,19 @@ test("a slow file that answers after a later one has landed leaves the later one
     assert.equal(await openDocument({ kind: "file", file: new File(["Later words"], "Later.txt"), handle: null }), true);
     input.read.resolve(words); assert.equal(await first, false);
     await enterAfterLanding(switcher(), "Later");
+  } finally { input.read.resolve(words); await first.catch(() => {}); close(); }
+});
+
+for (const imported of [false, true]) test("a slow " + (imported ? "document" : "script") + " chosen in a solo script still lands after a file chosen later, and sharing works", async () => {
+  reset(); const input = heldFile(imported ? "Slow.txt" : "Slow.splitpage");
+  const words = imported ? "Slow words" : JSON.stringify({ ...TARGET, docId: "d" + "3".repeat(32), title: "Slow" });
+  const first = openDocument({ kind: "file", file: input.file, handle: null });
+  try {
+    await atRead(input.ready.promise, first);
+    assert.equal(await openDocument({ kind: "file", file: new File([JSON.stringify(TARGET)], "Target.splitpage"), handle: null }), true);
+    assert.equal(currentDocument()?.title, "Opened target");
+    input.read.resolve(words); assert.equal(await first, true);
+    await enterAfterLanding(switcher(), "Slow");
   } finally { input.read.resolve(words); await first.catch(() => {}); close(); }
 });
 

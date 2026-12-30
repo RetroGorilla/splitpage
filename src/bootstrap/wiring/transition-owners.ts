@@ -127,9 +127,9 @@ export function startTransitions(ports: LegacyTransitionPorts, beforeFileReplace
       beforeFileReplacement?.();
       const open = () => {
         const arrived = entered(() => original.open(arrival), true);
-        // why: the newest choice wins, so a file chosen earlier is over even if its read never answers
+        // why: a file chosen earlier in a shared script is over now, even if its read never answers
         const landed = mine.tickets.fileLanded();
-        for (const context of mine.openings) if (context.choices < landed) context.finish();
+        for (const context of mine.openings) if (context.shared && context.choices < landed) context.finish();
         return arrived;
       };
       // why: a reload replaces the script because the writer asked, so nothing went unnoticed
@@ -151,7 +151,7 @@ export function startTransitions(ports: LegacyTransitionPorts, beforeFileReplace
     history: ports.history,
     settle,
     openings: new Set<PendingOpening>(),
-    tickets: createOpeningTickets(operations, saveChanges, settle, () => new AbortController()),
+    tickets: createOpeningTickets(operations, saveChanges, settle, () => new AbortController(), sharedSession),
     openingLifetime: { controller: null },
     beforeFileReplacement: () => { beforeFileReplacement?.(); }
   });

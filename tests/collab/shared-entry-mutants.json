@@ -145,7 +145,7 @@
     {
       "label": "a landed file leaves an earlier opening pending",
       "file": "src/bootstrap/wiring/transition-owners.ts",
-      "find": "if (context.choices < landed) context.finish();",
+      "find": "if (context.shared && context.choices < landed) context.finish();",
       "replace": "void landed, context;",
       "tests": [
         "tests/bootstrap/shared-entry-paths.test.ts"
@@ -154,7 +154,7 @@
     {
       "label": "a landed file ends a later choice too",
       "file": "src/bootstrap/wiring/transition-owners.ts",
-      "find": "if (context.choices < landed) context.finish();",
+      "find": "if (context.shared && context.choices < landed) context.finish();",
       "replace": "void landed, context.finish();",
       "tests": [
         "tests/bootstrap/shared-entry-paths.test.ts"
@@ -163,8 +163,8 @@
     {
       "label": "an earlier file lands over a later one",
       "file": "src/application/transitions/opening-ticket.ts",
-      "find": "    if (choice < landed) {",
-      "replace": "    if (choice < 0) {",
+      "find": "    if (choice.shared && choice.order < landed) {",
+      "replace": "    if (choice.shared && choice.order < 0) {",
       "tests": [
         "tests/bootstrap/shared-entry-paths.test.ts"
       ]
@@ -176,6 +176,16 @@
       "replace": "return { signal: ticket.signal, permitted };",
       "tests": [
         "tests/bootstrap/shared-entry-paths.test.ts"
+      ]
+    },
+    {
+      "label": "a file chosen earlier in a solo script no longer lands",
+      "file": "src/application/transitions/opening-ticket.ts",
+      "find": "    if (choice.shared && choice.order < landed) {",
+      "replace": "    if (choice.order < landed) {",
+      "tests": [
+        "tests/bootstrap/shared-entry-paths.test.ts",
+        "src/test/open-picture-read-app.test.mjs"
       ]
     },
     {
