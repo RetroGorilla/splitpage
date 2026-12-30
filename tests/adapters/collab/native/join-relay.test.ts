@@ -6,10 +6,9 @@ import { HocuspocusProvider } from "@hocuspocus/provider";
 import * as Y from "yjs";
 import { openWriter } from "../../../../collab-server/storage.ts";
 import { COLLABORATION_SCHEMA } from "../../../../shared/collaboration-schema.ts";
-import { convertJoinHead } from "../../../../src/adapters/collab/native/convert-joins.ts";
-import { convertGalleryHead } from "../../../../src/adapters/collab/native/convert-gallery.ts";
 import { anchor, relaySeed, seed, written } from "./restore-harness.ts";
 import { NAME, serverHarness, storedState } from "./server-harness.ts";
+import { storedCopy } from "./stored-old-formats.ts";
 
 const timeout = 25_000;
 const current = "schema=" + COLLABORATION_SCHEMA;
@@ -43,7 +42,7 @@ async function relayHolding(t: TestContext, state: Uint8Array) {
 }
 
 test("a relay holding a Format 3 script admits only its own readers and the matching conversion", { timeout }, async t => {
-  const state = convertJoinHead(seed()).state;
+  const state = storedCopy("restore 3 from 1");
   const doc = new Y.Doc();
   Y.applyUpdate(doc, state);
   const joins = String(doc.getMap("meta").get("joinGeneration"));
@@ -63,7 +62,7 @@ test("a relay holding a Format 3 script admits only its own readers and the matc
 });
 
 test("a relay holding a Format 1 or 2 script names the gallery upgrade and refuses later formats", { timeout }, async t => {
-  const original = seed(), converted = convertGalleryHead(original, []).state;
+  const original = seed(), converted = storedCopy("restore 2");
   for (const [state, cases] of [
     [original, [["1", "synced"], ["empty", "synced"], ["read", "synced"], ["2", "unsupported-version"], ["3&joins=a", "unsupported-version"]]],
     [converted, [["2", "synced"], ["read", "synced"], ["1", "gallery-upgrade"], ["empty", "gallery-upgrade"], ["3&joins=a", "unsupported-version"]]]
@@ -75,8 +74,7 @@ test("a relay holding a Format 1 or 2 script names the gallery upgrade and refus
 });
 
 for (const format of [1, 2, 3]) test(`a Format 4 device refuses a relay holding Format ${String(format)} without sending its local changes`, { timeout }, async t => {
-  const original = seed();
-  const state = format === 1 ? original : format === 2 ? convertGalleryHead(original, []).state : convertJoinHead(original).state;
+  const state = format === 1 ? seed() : storedCopy(format === 2 ? "restore 2" : "restore 3 from 1");
   const { kit, port, token, stored } = await relayHolding(t, state);
   const device = kit.copy(port, { kind: "state", state: relaySeed() }, NAME, token);
   written(device.session.commands.typeText(anchor(device.session, 5), " edited", {}));

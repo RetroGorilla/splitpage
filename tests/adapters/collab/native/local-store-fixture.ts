@@ -8,13 +8,11 @@ import type { NativeLocalStoreOpen } from "../../../../src/adapters/collab/nativ
 import type { RetainedSharedScript } from "../../../../src/bootstrap/wiring/retained-shared-script.ts";
 import { documentToFormat4 } from "../../../../src/adapters/collab/format4/convert.ts";
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
-import { createNativeShareSnapshot } from "../../../../src/adapters/collab/native/convert.ts";
-import { convertGalleryHead } from "../../../../src/adapters/collab/native/convert-gallery.ts";
-import { convertJoinHead } from "../../../../src/adapters/collab/native/convert-joins.ts";
-import type { DocumentRow, ValidatedDocument } from "../../../../src/core/document/validated.ts";
-import { cells } from "./helpers.ts";
+import type { DocumentRow } from "../../../../src/core/document/validated.ts";
+import { cells, convertedScript } from "./helpers.ts";
 import { idbResult } from "./indexeddb-fixture.ts";
 import { sharedSeed } from "./shared-seed.ts";
+import { storedCopy } from "./stored-old-formats.ts";
 import { structureScript } from "./structure-harness.ts";
 
 globalThis.IDBKeyRange = IDBKeyRange;
@@ -39,18 +37,15 @@ export function seedSession(rows: Record<string, string>) {
 export function seedOlderSession(rows: Record<string, string>, pictures: Record<string, DocumentRow["imageRef"]> = {}) {
   const script = structureScript(rows);
   for (const row of script.rows) row.imageRef = pictures[row.id] ?? null;
-  return openNativeSession({ kind: "state", state: olderState(1, script) }, STORE_OPTIONS);
+  const { doc } = convertedScript(script);
+  try { return openNativeSession({ kind: "state", state: Y.encodeStateAsUpdate(doc) }, STORE_OPTIONS); }
+  finally { doc.destroy(); }
 }
 
 export const OLDER_FORMATS = [1, 2, 3] as const;
 export type OlderFormat = typeof OLDER_FORMATS[number];
 
-export function olderState(format: OlderFormat, source: ValidatedDocument): Uint8Array {
-  const first = createNativeShareSnapshot(source, { cells, creation: source.docId, at: "2026-11-19T00:00:00.000Z", by: "Writer" });
-  if (format === 1) return first;
-  const second = convertGalleryHead(first, []).state;
-  return format === 2 ? second : convertJoinHead(second).state;
-}
+export const olderState = (format: OlderFormat, name: string): Uint8Array => storedCopy(name + " " + String(format));
 
 export function seedReplica(replica: OpenReplica, rows: Record<string, string> = { A: "start" }): StoreSession {
   assert.ok(replica.seed(sharedSeed(structureScript(rows))));
