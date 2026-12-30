@@ -1321,14 +1321,17 @@ async function caseDesktopPdfExport(target, fixturesDir) {
     ["export-pdf", out("script")], ["export-packing-gear", out("gear")], ["export-packing-prop", out("prop")],
     ["export-broll-pdf", out("shots")], ["export-pdf", out("script-again")]
   ];
-  const now = new Date();
-  const day = "D:" + now.getFullYear() + String(now.getMonth() + 1).padStart(2, "0") + String(now.getDate()).padStart(2, "0") + "000000";
+  const day = "D:20260314000000";
 
   let app = null;
   try {
     app = await launchApp(target, { label: "pdf-export", fixtures: [fixturePath], dialogs: products.map(([, file]) => file) });
     const cdp = app.cdp;
     await waitForRows(cdp, 20000);
+    // why: the app is given a fixed past day at noon, so midnight cannot split the exports and today's date is wrong
+    await evalPage(cdp, "(function(){ var Real = Date, shift = new Real(2026, 2, 14, 12).getTime() - Real.now(); " +
+      "window.Date = class extends Real { constructor(...a) { super(...(a.length ? a : [Real.now() + shift])); } " +
+      "static now() { return Real.now() + shift; } }; })()");
     const opened = await poll(cdp, "(window.__splitpageFormats.state()||{}).title === " + JSON.stringify(title), 20000).catch(() => false);
     record(tag + ": the fixture with gear, props, b-roll and a picture is open", !!opened);
 
