@@ -7,7 +7,7 @@ const NOTHING = /^(?:[\p{Pd}\u2212]+|n\/a|none)?$/iu;
 
 function textIn(cells: readonly string[]): number {
   return cells.reduce((total, cell) => {
-    const text = cell.replace(/<br\s*\/?>/gi, " ").trim();
+    const text = cell.replace(/<br\s*\/?>/gi, " ").replace(/https?:\/\/\S+/gi, "").trim();
     return NOTHING.test(text) ? total : total + text.length;
   }, 0);
 }
@@ -37,5 +37,6 @@ export function audioColumn(header: readonly string[], alias: Alias, cells: Colu
   const audio = textIn(cells(named));
   // why: beside spoken words, "Audio" holds shorter music and effects notes; a stray cell is shorter still.
   const spoken = header.findIndex((cell, i) => namesSpokenWords(cell) && textIn(cells(i)) > audio);
-  return spoken === -1 ? named : spoken;
+  if (spoken !== -1) return spoken;
+  return audio || !cells(named).length ? named : header.findIndex(alias);
 }

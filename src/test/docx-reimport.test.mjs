@@ -342,6 +342,21 @@ test("known limit: effects notes longer than very short lines are still taken as
   await assertColumns(["Visual", "Dialogue", "Audio"], beats(SHOTS, ["Go.", "Now!"], effects), 0, 2);
 });
 
+test("a web address under Audio does not count as text", async () => {
+  const link = "https://media.example.com/audio/music/harbour-dawn/slow-strings-version-three.mp3";
+  await assertColumns(["Script", "Audio", "Visual"], [[NARRATION[0], link, SHOTS[0]]], 2, 0);
+});
+
+test("an Audio column with no text at all leaves each reader's earlier choice in place", async () => {
+  const body = beats(SHOTS, NARRATION, ["", ""]);
+  for (const [name, takenBy] of [["Narration (English)", ["csv", "word"]], ["Narrator", ["word"]]]) {
+    for (const [reader, read] of Object.entries(readers)) {
+      assert.deepEqual(plainRows(await read([["Visual", name, "Audio"], ...body])),
+        body.map(row => ({ v: row[0], a: takenBy.includes(reader) ? row[1] : "" })), reader + ": " + name);
+    }
+  }
+});
+
 test("an empty Visual column does not hide a filled Video or Picture column", async () => {
   for (const name of ["Video", "Videos", "Picture", "Video:"]) {
     for (const empty of [["", ""], ["-", "N/A"]]) {
