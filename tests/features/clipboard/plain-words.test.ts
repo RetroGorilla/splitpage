@@ -1,7 +1,7 @@
 import "../../../src/test/_dom.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { holdsCellWords, lacksWords, losesPlainWords, losesSplitWords } from "../../../src/features/clipboard/plain-words.ts";
+import { holdsCellWords, lacksWords, losesPlainWords, losesSplitWords, visibleLinks } from "../../../src/features/clipboard/plain-words.ts";
 
 for (const [name, held, text, expected] of [
   ["the same words", "One two", "One\n\ntwo", false],
@@ -163,11 +163,31 @@ for (const [name, held, plain, expected] of [
 }
 
 test("each list item is prepared once, however many lines match none", t => {
-  const items = Array.from({ length: 200 }, (_, at) => ["item " + at]);
+  const items = Array.from({ length: 200 }, (_, at) => ({ forms: ["ITEM" + at], label: "", list: null, position: at + 1 }));
   const plain = Array.from({ length: 200 }, (_, at) => "- other " + at).join("\n");
   const prepared = t.mock.method(String.prototype, "normalize");
   assert.equal(lacksWords("Go", plain, items), true);
   assert.ok(prepared.mock.callCount() < 1000, `${prepared.mock.callCount()} texts prepared`);
+});
+
+test("a gallery video holds every copy of its address, and a link only one", () => {
+  const film = "https://www.youtube.com/watch?v=abc123", cell = [{ text: "Go", marks: {} }];
+  const loses = (links: readonly string[], videos: readonly string[]) => losesSplitWords(() => {
+    const body = document.createElement("div");
+    body.innerHTML = "<p>Go</p>";
+    return body;
+  }, `Go ${film}\n${film}`, cell, links, videos);
+  assert.equal(loses([], [film]), false);
+  assert.equal(loses([film], []), true);
+  assert.equal(loses([film, film], []), false);
+});
+
+test("a link that shows nothing holds no address, and one title of two runs is one link", () => {
+  const href = "https://example.com/a", other = "https://example.com/b";
+  assert.deepEqual(visibleLinks([
+    { text: "Tide ", marks: { href } }, { text: "tables", marks: { href, b: true } }, { text: " and ", marks: {} },
+    { text: " \u200b", marks: { href: other } }, { text: "\n", marks: {} }, { text: "→", marks: { href } }
+  ]), [href, href]);
 });
 
 test("a link's address can stand for its title beside the other words", () => {

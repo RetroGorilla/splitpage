@@ -36,56 +36,94 @@ function withoutInlineSyntax(line: string): string {
   return line.replace(/`([^`]+)`|~~(.+?)~~/g, "$1$2");
 }
 
-type Items = readonly (readonly string[])[];
-type Listed = (rest: string, whole?: boolean) => boolean;
+interface ListItem { readonly forms: readonly string[]; readonly label: string; readonly list: Element | null; readonly position: number }
+type Listed = (rest: string, label: string, whole?: boolean) => boolean;
 
-function listItems(body: Element): Items {
+function labelOf(marker: string): string {
+  return /^(.*[0-9A-Za-z])[.)]\s*$/.exec(marker)?.[1] ?? "";
+}
+
+function listItems(body: Element): ListItem[] {
+  const drawn = drawnListLabels(body), sizes = new Map<Element | null, number>();
   return Array.from(body.querySelectorAll('li, [style*="mso-list"]'), item => {
-    const own = item.cloneNode(true) as Element;
-    own.querySelectorAll("ul, ol").forEach(list => { list.remove(); });
+    const own = item.cloneNode(true) as Element, list = item.parentElement, position = (sizes.get(list) ?? 0) + 1;
+    own.querySelectorAll("ul, ol").forEach(inner => { inner.remove(); });
+    sizes.set(list, position);
     const text = own.textContent;
+    if (item.matches("li")) return { forms: [joined(text)], label: labelOf(drawn.get(item) ?? ""), list, position };
     // why: Word writes an item's number as text inside it, so the item's words start after that
-    return item.matches("li") ? [text] : [text, text.trimStart().replace(LETTER_OR_NUMBER_MARKER, "")];
+    const label = LETTER_OR_NUMBER_MARKER.exec(text.trimStart())?.[0] ?? "";
+    return { forms: [text, text.trimStart().slice(label.length)].map(joined), label: labelOf(label), list, position };
   });
 }
 
 // why: a line the app bulleted or numbered stands for a list item when the HTML has no list to read
-function drawnItems(pasted: string): Items {
+function drawnItems(pasted: string): ListItem[] {
   return pasted.split("\n").flatMap(line => {
     const text = line.trimStart(), drawn = BULLET_MARKER.exec(text) ?? /^\d{1,3}\.[^\S\n]+/.exec(text);
-    return drawn ? [[text.slice(drawn[0].length)]] : [];
-  });
+    return drawn ? [{ forms: [joined(text.slice(drawn[0].length))], label: labelOf(drawn[0]), list: null }] : [];
+  }).map((item, at) => ({ ...item, position: at + 1 }));
+}
+
+function romanNumber(label: string): number {
+  const signs = Array.from(label.toLowerCase(), sign => [1, 5, 10]["ivx".indexOf(sign)] ?? NaN);
+  return signs.reduce((sum, sign, at) => sum + (sign < (signs[at + 1] ?? 0) ? -sign : sign), 0);
+}
+
+// why: labels are the list's own only when they count on through all of it; any other is a person's, as in J. Smith
+function countsOn(items: readonly ListItem[], found: ReadonlyMap<ListItem, string>): boolean {
+  if (items.some(item => item.forms.some(Boolean) && !found.has(item))) return false;
+  const labels = items.flatMap(item => found.get(item) || []), numbered = !!items[0]?.label;
+  if (numbered && labels.every(label => label === "1")) return true;
+  const from = (read: (label: string) => number): number => {
+    const starts = new Set(items.flatMap(item => found.get(item) ? [read(found.get(item) ?? "") - item.position] : []));
+    return starts.size === 1 ? Array.from(starts)[0] ?? NaN : NaN;
+  };
+  const outlines = new Set(labels.map(label => /^(?:\d+\.)*/.exec(label)?.[0]));
+  const number = outlines.size === 1 ? from(label => Number(/\d+$/.exec(label)?.[0] ?? NaN)) : NaN;
+  if (numbered ? !Number.isNaN(number) : number === 0 && outlines.has("")) return true;
+  // why: one capital letter reads as an initial, so only several in a row can be a list's labels
+  if (labels.length === 1 && /^[A-Z]/.test(labels[0] ?? "")) return false;
+  const roman = from(romanNumber);
+  return from(label => label.length === 1 ? label.toLowerCase().charCodeAt(0) - 96 : NaN) === 0 || roman === 0
+    || numbered && labels.length > 1 && !Number.isNaN(roman);
 }
 
 // why: each list item vouches for one line, in order, so it cannot excuse a second line's symbol
-function inOrder(items: Items): Listed {
-  const prepared = items.map(forms => forms.map(joined));
+function inOrder(items: readonly ListItem[], accepts: (item: ListItem, label: string) => boolean): Listed {
   let from = 0;
-  return (rest, whole) => {
+  return (rest, label, whole) => {
     const words = joined(withoutInlineSyntax(rest));
-    const holds = (item: string) => whole ? item === words : item.startsWith(words);
-    const at = words ? prepared.findIndex((forms, index) => index >= from && forms.some(holds)) : -1;
-    if (at >= 0) from = at + 1;
-    return at >= 0;
+    const holds = (form: string) => whole ? form === words : form.startsWith(words);
+    const at = words ? items.findIndex((item, index) => index >= from && item.forms.some(holds)) : -1, item = items[at];
+    if (!item) return false;
+    from = at + 1;
+    return accepts(item, label);
   };
+}
+
+function withListLabels(items: readonly ListItem[], read: (listed: Listed) => string[], keepsLabels = true): string {
+  const found = new Map<ListItem, string>();
+  const lines = read(inOrder(items, (item, label) => { found.set(item, label); return true; }));
+  if (!keepsLabels) return lines.join("\n");
+  const differing = new Set(Array.from(found).flatMap(([item, label]) => label && label !== item.label ? [item.list] : []));
+  const written = new Set(Array.from(differing).filter(list => !countsOn(items.filter(item => item.list === list), found)));
+  return (written.size ? read(inOrder(items, (item, label) => !label || label === item.label || !written.has(item.list))) : lines).join("\n");
 }
 
 // why: a line has one list marker, and what follows it is words even when it looks like another
 function withoutMarker(line: string, listed: Listed): string {
   const bullet = BULLET_MARKER.exec(line), marker = bullet ?? LETTER_OR_NUMBER_MARKER.exec(line);
   if (!marker) return line;
-  const rest = line.slice(marker[0].length), held = listed(rest);
+  const rest = line.slice(marker[0].length), held = listed(rest, labelOf(marker[0]));
   return bullet || held ? rest : line;
 }
 
-export function lacksWords(pasted: string, plain: string, items: Items = drawnItems(pasted)): boolean {
-  const listed = inOrder(items);
-  const lines = plain.replace(BRACKETED_ADDRESS, " ").split("\n").map(line => {
-    const text = line.trimStart();
-    // why: LIST_MARKER leaves an outline number such as 1.1. to count as words
-    return LIST_MARKER.test(text) ? withoutMarker(text, listed) : text;
-  });
-  return lacksLines(pasted, lines.join("\n"));
+export function lacksWords(pasted: string, plain: string, items: readonly ListItem[] = drawnItems(pasted), keepsLabels = true): boolean {
+  const lines = plain.replace(BRACKETED_ADDRESS, " ").split("\n").map(line => line.trimStart());
+  // why: LIST_MARKER leaves an outline number such as 1.1. to count as words
+  const read = (listed: Listed) => lines.map(text => LIST_MARKER.test(text) ? withoutMarker(text, listed) : text);
+  return lacksLines(pasted, withListLabels(items, read, keepsLabels));
 }
 
 function wordsOf(body: Element): string {
@@ -101,15 +139,19 @@ export function withoutWordNotes(body: Element, plain: string): string {
   const names = new Set(marks.map(mark => mark.textContent.trim()).filter(name => /^\[[^[\]]+\]$/.test(name)));
   const unmarked = (written: string) => [...names].reduce((left, name) => left.replaceAll(name, " "), written);
   marks.forEach(mark => { mark.replaceWith(" "); });
-  const note = parts.filter(part => !part.hasAttribute("href") && !parts.some(other => other !== part && other.contains(part))).map(part => { part.remove(); return part.textContent; });
-  const script = unmarked(plain), letters = unmarked(note.join(" ")).replace(/\s+/g, "");
-  let end = script.length;
-  for (let at = letters.length - 1; at >= 0; at--) {
-    while (/\s/.test(script.charAt(end - 1))) end--;
-    if (script.charAt(--end) !== letters.charAt(at)) return script;
+  const note = parts.filter(part => !part.hasAttribute("href") && !parts.some(other => other !== part && other.contains(part)));
+  const script = unmarked(plain).split("\n"), beside = addressesBesideTitles();
+  const held = beside.plain(unmarked(note.map(part => beside.body(part).textContent).join(" "))).replace(PLACES, "");
+  note.forEach(part => { part.remove(); });
+  // why: the plain text can write a link in the note as its title, its address, or both with brackets
+  const letters = (text: string) => text.replace(/\s+/g, "").replace(/\((\uE000\d+\uE000)\)/g, "$1");
+  const longest = letters(held).length;
+  for (let at = script.length, tail = ""; letters(tail).length <= longest; tail = beside.plain(script[at] ?? "") + "\n" + tail) {
+    const wanted = withWrittenTitles(held, tail).replace(MARKS, mark => tail.includes(mark) ? mark : "");
+    if (letters(tail) === letters(wanted)) return script.slice(0, at).join("\n");
+    if (--at < 0) break;
   }
-  const before = script.slice(0, end), line = before.trimEnd();
-  return !line || before.slice(line.length).includes("\n") ? before : script;
+  return script.join("\n");
 }
 
 function sameAddress(address: string): string {
@@ -144,6 +186,27 @@ function withWrittenTitles(held: string, written: string): string {
   });
 }
 
+function spaceBlocks(body: Element): void {
+  body.querySelectorAll("p, div, li, br, td, th, h1, h2, h3, h4, h5, h6").forEach(block => { block.before(" "); block.after(" "); });
+}
+
+function linkPieces(cell: readonly Run[]): { readonly href: string | undefined; readonly text: string }[] {
+  let text = "";
+  return cell.flatMap((run, at) => {
+    const { href } = run.marks, next = cell[at + 1];
+    text += projection([run]);
+    if (next && next.marks.href === href) return [];
+    const piece = { href, text };
+    text = "";
+    return [piece];
+  });
+}
+
+// why: a link on a space or an invisible sign is in the script, but nobody can see its address
+export function visibleLinks(cell: readonly Run[]): string[] {
+  return linkPieces(cell).flatMap(({ href, text }) => href && /[^\s\p{Cf}]/u.test(text) ? [href] : []);
+}
+
 // why: the plain text can write a link as its address, so each title is compared with its address after it
 function addressesBesideTitles() {
   const marks = new Map<string, string>();
@@ -156,20 +219,15 @@ function addressesBesideTitles() {
   return {
     mark: beside,
     cell(cell: readonly Run[]): string {
-      let title = "";
-      return cell.map((run, at) => {
-        const { href } = run.marks;
-        title += projection([run]);
-        if (cell[at + 1]?.marks.href === href) return "";
-        const text = title, mark = beside(href, text);
-        title = "";
+      return linkPieces(cell).map(({ href, text }) => {
+        const mark = beside(href, text);
         return mark ? "\uE001" + text + mark : text;
       }).join("");
     },
     body(body: Element): Element {
       const copy = body.cloneNode(true) as Element;
       copy.querySelectorAll(LISTED).forEach((item, at) => { item.prepend(` \uE002${at}\uE002 `); });
-      copy.querySelectorAll("p, div, li, br, td, th, h1, h2, h3, h4, h5, h6").forEach(block => { block.before(" "); block.after(" "); });
+      spaceBlocks(copy);
       copy.querySelectorAll("a[href]").forEach(link => {
         const mark = beside(link.getAttribute("href") ?? "", link.textContent);
         if (!mark) return;
@@ -183,9 +241,11 @@ function addressesBesideTitles() {
   };
 }
 
-function lacksWordsOf(body: Element, pasted: string, plain: string): boolean {
-  const read = listItems(body), items = read.length ? read : drawnItems(pasted);
-  return lacksWords(pasted, plain, items) && lacksWords(wordsOf(body), plain, items);
+function lacksWordsOf(body: Element, cell: readonly Run[], plain: string): boolean {
+  const pasted = projection(cell), read = listItems(body), items = read.length ? read : drawnItems(pasted);
+  // why: a label alone may not bring in a plain text that would lose a word of the HTML instead
+  const keepsLabels = holdsCellWords(plain, cell);
+  return [pasted, wordsOf(body)].every(held => lacksWords(held, plain, items, keepsLabels));
 }
 
 interface DrawnItem { readonly forms: readonly string[]; readonly label: string; readonly path: string; readonly position: number; readonly list: Element; readonly first: string }
@@ -252,13 +312,21 @@ function lacksPlaced(held: string, written: string, shown: string): boolean {
   return lacksLines(withWrittenTitles(held, written).replace(PLACES, place => shown.includes(place) ? place : ""), shown);
 }
 
+// why: some apps put only a stand-in such as image.png in the plain text, and it must not replace the HTML's words
+function standsIn(plain: string, pasted: string): boolean {
+  const held = comparable(pasted).match(/\S+/g) ?? [], own = comparable(plain).match(/\S+/g) ?? [];
+  if (held.length <= own.length || plain.search(ADDRESS) >= 0) return false;
+  const words = new Set(own), letters = own.join("");
+  return !held.some(word => words.has(word) || word.length > 2 && letters.includes(word));
+}
+
 export function losesPlainWords(parse: () => Element, plain: string, cell: readonly Run[]): boolean {
   const pasted = projection(cell);
-  if (!lacksWords(pasted, plain)) return false;
+  if (!lacksWords(pasted, plain) || standsIn(plain, pasted)) return false;
   const beside = addressesBesideTitles(), linked = beside.cell(cell), written = beside.plain(plain);
   if (!lacksLines(withWrittenTitles(linked, written), written)) return false;
   const body = parse(), linkedBody = beside.body(body), items = drawnListItems(body, beside.mark);
-  if (!lacksWordsOf(body, pasted, plain)) return false;
+  if (!lacksWordsOf(body, cell, plain)) return false;
   if (written === plain) return true;
   const shown = withDrawnPlaces(written.replace(BRACKETED_ADDRESS, " "), items);
   return lacksPlaced(wordsOf(linkedBody), written, shown);
@@ -273,7 +341,7 @@ function withoutSyntax(lines: readonly string[], listed: Listed): string[] {
     .map(line => {
       const text = line.trimStart().replace(QUOTE, ""), marker = MARKDOWN_MARKER.exec(text)?.[0];
       const rest = text.slice(marker?.length ?? 0);
-      const bare = marker ? listed(rest, true) ? rest : text : withoutMarker(text, listed);
+      const bare = marker ? listed(rest, "", true) ? rest : text : withoutMarker(text, listed);
       return withoutInlineSyntax(bare.replace(QUOTE, "")).replace(/\s+\|\s+/g, " ").replace(/^\||\|$/g, "");
     });
 }
@@ -320,15 +388,29 @@ function holdsLinkedList(parsed: Element, plain: string, kept: ReadonlySet<strin
   return written !== plain && !lacksPlaced(wordsOf(linkedBody), written, withDrawnPlaces(written, drawnListItems(body, beside.mark)));
 }
 
-export function losesSplitWords(parse: () => Element, plain: string, cell: readonly Run[], links: readonly string[]): boolean {
+// why: some programs write a link whose title is its address as that address and again in brackets
+const REPEATED_ADDRESS = /((?:https?:\/\/|mailto:)[^\s<>"]+)([^\S\n]*[<(])\1\/?[>)]/gi;
+
+export function losesSplitWords(parse: () => Element, plain: string, cell: readonly Run[], links: readonly string[], videos: readonly string[] = []): boolean {
   const pasted = projection(cell);
   if (!lacksLines(pasted, plain)) return false;
-  // why: browsers copy a link as its title in HTML and its address in plain text, and a kept link holds both
-  const kept = new Set(links.map(sameAddress));
-  const written = replaceAddresses(plain, address => kept.has(address) ? " " : undefined).split("\n");
-  if (!lacksLines(pasted, withoutSyntax(written, () => false).join("\n"))) return false;
-  const body = parse(), listed = inOrder(listItems(body));
+  // why: browsers copy a link as its title in HTML and its address in plain text, so each link holds one copy of it
+  const left = new Map<string, number>();
+  for (const address of links.map(sameAddress)) left.set(address, (left.get(address) ?? 0) + 1);
+  for (const address of videos.map(sameAddress)) left.set(address, Infinity);
+  const kept = new Set(left.keys());
+  const written = replaceAddresses(plain.replace(REPEATED_ADDRESS, "$1"), address => {
+    const count = left.get(address) ?? 0;
+    left.set(address, count - 1);
+    return count > 0 ? " " : undefined;
+  }).split("\n");
+  const unaddressed = (text: string) => replaceAddresses(text, address => kept.has(address) ? " " : undefined);
+  const held = unaddressed(pasted);
+  if (!lacksLines(held, withoutSyntax(written, () => false).join("\n"))) return false;
+  const body = parse(), items = listItems(body);
   if (holdsLinkedList(body, plain, kept)) return false;
-  const wanted = withoutSyntax(withoutMarkdownBlocks(written, body), listed).join("\n"), words = wordsOf(body);
-  return [pasted, words].every(held => lacksLines(held, wanted)) && lacksLines(words, plain);
+  const lines = withoutMarkdownBlocks(written, body), wanted = withListLabels(items, listed => withoutSyntax(lines, listed)), words = wordsOf(body);
+  if (!lacksLines(held, wanted) || !lacksLines(words, plain)) return false;
+  spaceBlocks(body);
+  return lacksLines(unaddressed(body.textContent), wanted);
 }

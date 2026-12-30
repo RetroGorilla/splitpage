@@ -21,6 +21,7 @@ const reviewed = `<p class=MsoNormal>Do <b>go</b><a style='mso-comment-reference
 const labelled = `<p class=MsoNormal>Do <b>go</b><span class=MsoCommentReference><a class=msocomanchor href="#_msocom_1">[AS1]</a></span></p>` +
   `<div style='mso-element:comment-list'><div style='mso-element:comment'><p class=MsoCommentText><span class=MsoCommentReference>` +
   `<a class=msocomoff href="#_msoanchor_1">[AS1]</a></span>Ask Ann first</p></div></div>`;
+const noted = body => labelled.replace("Ask Ann first", `See ${body}`);
 
 const kept = {
   "a title with an address in brackets that ends in a bracket": [`Alien (${ALIEN})`, copied("Alien", ALIEN), link("Alien", ALIEN)],
@@ -62,6 +63,14 @@ const kept = {
   "words with a Word review note labelled only in the plain text": ["Do go[AS1]\n\n[AS1] Ask Ann first", word(reviewed.replace("Ask", "[AS1]Ask")), "Do <strong>go</strong>"],
   "words with a Word review note and no mark in the plain text": ["Do go\n\nAsk Ann first", word(labelled), "Do <strong>go</strong>"],
   "words with a Word review note whose mark has a space": ["Do go[A S1]\n\nAsk Ann first", word(labelled.replaceAll("[AS1]", "[A S1]")), "Do <strong>go</strong>"],
+  "words whose plain text is a picture's file name": ["image.png", 'Buy <b>rope</b> <img src="https://example.com/a.png">', "Buy <strong>rope</strong>"],
+  "words whose plain text is a letter": ["x", "Buy <b>rope</b>", "Buy <strong>rope</strong>"],
+  "words with a Word review note whose link is an address": ["Do go[AS1]\n\n[AS1]See https://example.com/boats", word(noted(copied("Boats", BOATS))), "Do <strong>go</strong>"],
+  "words with a Word review note whose link is an address, without marks": ["Do go\n\nSee https://example.com/boats", word(noted(copied("Boats", BOATS))), "Do <strong>go</strong>"],
+  "words with a Word review note whose link is a title and an address": ["Do go\n\nSee Boats (https://example.com/boats) now", word(noted(`${copied("Boats", BOATS)} now`)), "Do <strong>go</strong>"],
+  "words with a Word review note whose link is a title": ["Do go\n\nSee Boats", word(noted(copied("Boats", BOATS))), "Do <strong>go</strong>"],
+  "words with a Word review note that holds a link twice": ["Do go\n\nSee https://example.com/boats https://example.com/boats", word(noted(`${copied("Boats", BOATS)} ${copied(BOATS, BOATS)}`)), "Do <strong>go</strong>"],
+  "a link and a Word review note with the same link": [`Do go ${BOATS}[AS1]\n\n[AS1]See ${BOATS}`, word(noted(copied("Boats", BOATS)).replace("<b>go</b>", `<b>go</b> ${copied("there", BOATS)}`)), `Do <strong>go</strong> ${link("there", BOATS)}`],
   "words with a Word review note of two paragraphs": ["Do go\n\nAsk Ann first\nThen Bob", word(labelled.replace("first</p>", "first</p><p class=MsoCommentText>Then Bob</p>")), "Do <strong>go</strong>"]
 };
 
@@ -85,6 +94,13 @@ const lost = {
   "a line that is one word of the Word review note": ["Do go\nAnn", word(labelled), "Do go", "Ann"],
   "a line that is the end of the Word review note": ["Do go\n\nAnn first", word(labelled), "Do go", "Ann first"],
   "a word before the mark that is the whole Word review note": ["Do go OK[AS1]", word(labelled.replace("Ask Ann first", "OK")), "Do go OK[AS1]"],
+  "a word beside a Word review note whose link is an address": [`Do not go\n\nSee ${BOATS}`, word(noted(copied("Boats", BOATS))), "Do not go", `See ${link(BOATS, BOATS)}`],
+  "a line with another address than the Word review note's": [`Do go\n\nSee ${TIDES}`, word(noted(copied("Boats", BOATS))), "Do go", `See ${link(TIDES)}`],
+  "a word in a Word review note whose link is an address": [`Do go\n\nNever see ${BOATS}`, word(noted(copied("Boats", BOATS))), "Do go", `Never see ${link(BOATS, BOATS)}`],
+  "a changed word": ["Stop", "<b>Go</b>", "Stop"],
+  "a changed word in a sentence": ["Stop the boat", "Move <b>the</b> boat", "Stop the boat"],
+  "words run together": ["OneTwoThree", "<b>One</b> Two", "OneTwoThree"],
+  "an address whose link was dropped": [TIDES, '<a href="/tides">Tide <b>tables</b> today</a>', link(TIDES)],
   "a word that is the whole Word review note": ["Do go now", word(labelled.replace("Ask Ann first", "now")), "Do go now"]
 };
 
