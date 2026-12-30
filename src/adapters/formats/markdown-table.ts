@@ -1,7 +1,7 @@
 import markdownit from "markdown-it";
 import type { RowMedia } from "./markdown-media.ts";
 import { MEDIA_LINES_META_RE, takeRowMedia } from "./markdown-media.ts";
-import { scriptColumn } from "./script-column.ts";
+import { audioColumn, visualColumn } from "./script-column.ts";
 
 export interface MarkdownTableRow {
   readonly media?: readonly RowMedia[];
@@ -30,9 +30,10 @@ export function isStackedSectionHeading(lines: readonly string[], at: number): b
     /^### (?:Scene|Beat) (?:[A-Z]+\.)?\d+ · (?:[1-9]\d*:)?[0-5]\d:[0-5]\d$/.test(lines[at + 2] ?? "");
 }
 
-export function columnIndicesFromHeader(header: readonly string[]): ColumnIndices {
-  let visualIdx = scriptColumn(header, "visual", c => VISUAL_HEADER_RE.test(c.trim()));
-  let audioIdx = scriptColumn(header, "audio", c => AUDIO_HEADER_RE.test(c.trim()));
+export function columnIndicesFromHeader(header: readonly string[], body: readonly (readonly string[])[] = []): ColumnIndices {
+  const cells = (column: number) => body.map(row => row[column] ?? "");
+  let visualIdx = visualColumn(header, c => VISUAL_HEADER_RE.test(c.trim()), cells);
+  let audioIdx = audioColumn(header, c => AUDIO_HEADER_RE.test(c.trim()), cells);
   if (visualIdx !== -1 && audioIdx === -1) audioIdx = visualIdx === 0 ? 1 : 0;
   else if (audioIdx !== -1 && visualIdx === -1) visualIdx = audioIdx === 0 ? 1 : 0;
   return { visualIdx: visualIdx, audioIdx: audioIdx };
@@ -98,7 +99,7 @@ export function parseMarkdownTable(text: unknown, opts?: { readonly keepEmpty?: 
   const header = parser ? first.map(c => (parser.parseInline(c, {})[0]?.children ?? [])
     .filter(token => token.type === "text" || token.type === "code_inline")
     .map(token => token.content).join("").trimEnd().replace(/:$/, "").toLowerCase()) : rawHeader;
-  const idxs = columnIndicesFromHeader(header);
+  const idxs = columnIndicesFromHeader(header, rows.slice(1));
   if (idxs.visualIdx !== -1 || idxs.audioIdx !== -1) {
     startIdx = 1;
     if (idxs.visualIdx !== -1) visualIdx = idxs.visualIdx;

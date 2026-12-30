@@ -12,6 +12,8 @@ import { strBytes } from "../adapters/formats/bytes.ts";
 import { zipRead, zipWrite } from "../adapters/formats/zip.ts";
 import { htmlToPlainText } from "../bootstrap/plain-text.ts";
 import { buildDocx, buildNarrationDocx, docxToRows } from "../adapters/formats/docx.ts";
+import { csvToRows } from "../adapters/formats/csv.ts";
+import { parseImportRows } from "../adapters/formats/import-text.ts";
 import { loadTestDocument } from "./_document.mjs";
 
 initTags();
@@ -266,12 +268,125 @@ test("Word prefers exact script columns over earlier aliases and production note
   }
 });
 
-test("Word keeps the columns main chose when newly supported aliases also appear", async () => {
+const tabbed = rows => rows.map(row => row.join("\t")).join("\n");
+const piped = ([head, ...body]) => [head, head.map(() => "---"), ...body].map(row => "| " + row.join(" | ") + " |").join("\n");
+const csvField = value => /[",\n]/.test(value) ? '"' + value.replaceAll('"', '""') + '"' : value;
+const readers = {
+  sheet: rows => parseImportRows(tabbed(rows), "twocolumn"),
+  markdown: rows => parseImportRows(piped(rows), "twocolumn"),
+  csv: rows => csvToRows(rows.map(row => row.map(csvField).join(",")).join("\n")),
+  word: async rows => (await docxToRows(asFile(foreignDocx(table("TableGrid", rows))))).rows
+};
+
+const SHOTS = ["Wide shot of the harbour", "Close on a fisher's hands"];
+const NARRATION = ["The harbour wakes long before the town does.", "Nets are mended on the quay while it is still dark."];
+const INTERVIEW = ["We never set an alarm, the gulls do it for us.", "My father taught me this knot on that same step."];
+const MUSIC = ["Music in", "Gulls, then a door"];
+const beats = (...columns) => columns[0].map((_, at) => columns.map(column => column[at]));
+
+async function assertColumns(head, body, visual, spoken) {
+  for (const [name, read] of Object.entries(readers)) {
+    assert.deepEqual(plainRows(await read([head, ...body])), body.map(row => ({ v: row[visual] ?? "", a: row[spoken] })),
+      name + ": " + head.join(" | ") + " " + JSON.stringify(body));
+  }
+}
+
+test("every reader takes the narration over the music and effects under Audio, wherever its column stands", async () => {
+  const names = ["Dialogue", "Dialog", "Dialogues", "Narration", "NARRATION", " Narration ", "Narration:", "VO", "VO:", "V.O.",
+    "Voiceover", "Voice over", "Voice-over", "Script", "Narration (VO)", "Narration (V.O.)", "Dialogue / VO"];
+  for (const name of names) {
+    await assertColumns(["Visual", name, "Audio"], beats(SHOTS, NARRATION, MUSIC), 0, 1);
+    await assertColumns(["Visual", "Audio", name], beats(SHOTS, MUSIC, NARRATION), 0, 2);
+    await assertColumns([name, "Visual", "Audio"], beats(NARRATION, SHOTS, MUSIC), 1, 0);
+  }
+  await assertColumns(["Visual", "Narration", "Audio:"], beats(SHOTS, NARRATION, MUSIC), 0, 1);
+  await assertColumns(["Visual", "Audio:", "Dialogue"], beats(SHOTS, MUSIC, NARRATION), 0, 2);
+});
+
+test("a few filled cells do not beat an Audio column that holds the narration", async () => {
+  for (const [name, cells] of [
+    ["Dialogue", ["Sam: Hi", ""]], ["Script", ["p. 3", ""]], ["Script", ["p. 3", "p. 4"]], ["VO", ["Yes", "Yes"]],
+    ["VO", ["Pat", "Pat"]], ["Dialogue", ["-", "N/A"]], ["Narration", ["", ""]]
+  ]) {
+    await assertColumns(["Visual", "Audio", name], beats(SHOTS, NARRATION, cells), 0, 1);
+    await assertColumns(["Visual", name, "Audio"], beats(SHOTS, cells, NARRATION), 0, 2);
+    await assertColumns([name, "Visual", "Audio"], beats(cells, SHOTS, NARRATION), 1, 2);
+  }
+});
+
+test("a dash, N/A and none count as empty cells", async () => {
+  for (const [filler, note] of [[["-", "–"], "♪"], [["—", "--"], "♪"], [["N/A", "none"], "Rain"], [["n/a", "None"], "Rain"]]) {
+    await assertColumns(["Visual", "Dialogue", "Audio"], beats(SHOTS, filler, [note, ""]), 0, 2);
+  }
+  await assertColumns(["Visual", "Dialogue", "Audio"], beats(SHOTS, ["Go.", ""], ["-", "N/A"]), 0, 1);
+});
+
+test("an Audio column keeps its place beside a heading that only mentions the spoken words", async () => {
+  for (const name of ["Narration (French)", "Dialogue (Sarah)", "Script (old)", "Voice actor", "Audio notes", "Line number",
+    "Script notes", "VO notes", "Narrator", "Voice", "Line", "Speech", "Copy"]) {
+    await assertColumns(["Visual", name, "Audio"], beats(SHOTS, INTERVIEW, MUSIC), 0, 2);
+    await assertColumns(["Visual", "Audio", name], beats(SHOTS, MUSIC, INTERVIEW), 0, 1);
+  }
+});
+
+test("between two columns of spoken words the first that holds more than Audio is taken", async () => {
+  await assertColumns(["Visual", "Narration", "Dialogue", "Audio"], beats(SHOTS, NARRATION, INTERVIEW, MUSIC), 0, 1);
+  await assertColumns(["Visual", "Audio", "Dialogue", "Narration"], beats(SHOTS, MUSIC, INTERVIEW, NARRATION), 0, 2);
+  await assertColumns(["Visual", "VO", "Narration", "Audio"], beats(SHOTS, ["Pat", "Pat"], NARRATION, MUSIC), 0, 2);
+  await assertColumns(["Visual", "Voice actor", "Dialogue", "Audio"], beats(SHOTS, ["Sam", "Ann"], NARRATION, MUSIC), 0, 2);
+  await assertColumns(["Visual", "Dialogue", "Audio"], beats(SHOTS, [NARRATION[0], ""], MUSIC), 0, 1);
+});
+
+test("known limit: effects notes longer than very short lines are still taken as the spoken words", async () => {
+  const effects = ["Thunder rolls far off, then rain on tin", "The bell tolls twice over the water"];
+  await assertColumns(["Visual", "Dialogue", "Audio"], beats(SHOTS, ["Go.", "Now!"], effects), 0, 2);
+});
+
+test("a web address under Audio does not count as text", async () => {
+  const link = "https://media.example.com/audio/music/harbour-dawn/slow-strings-version-three.mp3";
+  await assertColumns(["Script", "Audio", "Visual"], [[NARRATION[0], link, SHOTS[0]]], 2, 0);
+});
+
+test("a Video column of web addresses is still filled beside an empty Visual column", async () => {
+  const links = ["https://media.example.com/harbour.mp4", "https://media.example.com/quay.mp4"];
+  await assertColumns(["Visual", "Video", "Audio"], beats(["", ""], links, NARRATION), 1, 2);
+});
+
+test("an Audio column with no text at all leaves each reader's earlier choice in place", async () => {
+  const body = beats(SHOTS, NARRATION, ["", ""]);
+  for (const [name, takenBy] of [["Narration (English)", ["csv", "word"]], ["Narrator", ["word"]]]) {
+    for (const [reader, read] of Object.entries(readers)) {
+      assert.deepEqual(plainRows(await read([["Visual", name, "Audio"], ...body])),
+        body.map(row => ({ v: row[0], a: takenBy.includes(reader) ? row[1] : "" })), reader + ": " + name);
+    }
+  }
+});
+
+test("an empty Visual column does not hide a filled Video or Picture column", async () => {
+  for (const name of ["Video", "Videos", "Picture", "Video:"]) {
+    for (const empty of [["", ""], ["-", "N/A"]]) {
+      await assertColumns(["Visual", name, "Audio"], beats(empty, SHOTS, NARRATION), 1, 2);
+      await assertColumns([name, "Visual", "Audio"], beats(SHOTS, empty, NARRATION), 0, 2);
+    }
+  }
+  await assertColumns(["Video", "Visual", "Audio"], beats(NARRATION, [SHOTS[0], ""], MUSIC), 1, 2);
+  await assertColumns(["Shot", "Visual", "Audio"], beats(["1", "2"], ["", ""], NARRATION), 1, 2);
+});
+
+test("a Word section label merged over an empty Dialogue column does not put it ahead of Audio", async () => {
+  const merged = '<w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr>' + para("Act two: the boats come home") + "</w:tc>";
+  const body = table("TableGrid", [["Visual", "Notes", "Dialogue", "Audio"], ["Wide shot", "", "", "Rain"]])
+    .replace("</w:tbl>", "<w:tr>" + cell("") + cell("") + merged + "</w:tr></w:tbl>");
+  const imported = await docxToRows(asFile(foreignDocx(body)));
+  assert.deepEqual(plainRows(imported.rows), [{ v: "Wide shot", a: "Rain" }, { v: "", a: "Act two: the boats come home" }]);
+});
+
+test("Word takes the exact Visual column, and a narrated Voiceover column over Audio", async () => {
   const headings = ["#", "Visuals", "Visual", "Voiceover", "Audio"];
   const imported = await docxToRows(asFile(foreignDocx(table("TableGrid", [
-    headings, ["1", "Other picture", "Wide shot", "Other audio", "Hello."]
+    headings, ["1", "Stock footage of boats", SHOTS[0], NARRATION[0], "Gulls"]
   ]))));
-  assert.deepEqual(plainRows(imported.rows), [{ v: "Wide shot", a: "Hello." }]);
+  assert.deepEqual(plainRows(imported.rows), [{ v: SHOTS[0], a: NARRATION[0] }]);
 });
 
 for (const [visual, audio] of [

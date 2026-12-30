@@ -175,6 +175,12 @@ test("dialogue quotes on a complete spreadsheet row cannot bring Notes into Audi
     [["Wide", '"Hello'], ["Close", 'Bye."']]);
 });
 
+test("an empty Dialogue column does not split a quoted cell in two beats", () => {
+  assert.deepEqual(pasted('Visual\tAudio\tDialogue\n"A sign reads ""Closed""\nbehind\tthe gate"\nQuay\tGulls'), [
+    ['A sign reads "Closed"\nbehind\tthe gate', ""], ["Quay", "Gulls"]
+  ]);
+});
+
 test("quoted tabs stay in their spreadsheet cell without shifting the next column", () => {
   assert.deepEqual(pasted('Visual\tAudio\tNotes\nWide\t"Hello\nstill\tspeaking"\tprivate'), [["Wide", "Hello\nstill\tspeaking"]]);
   assert.deepEqual(pasted('Visual\tAudio\tNotes\n"Left\tx\nright"\tAudio\tprivate'), [["Left\tx\nright", "Audio"]]);

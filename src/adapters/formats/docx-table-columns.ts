@@ -1,4 +1,4 @@
-import { scriptColumn } from "./script-column.ts";
+import { audioColumn, visualColumn } from "./script-column.ts";
 
 const VISUAL_HEAD = /^(?:video|visual|picture|image|shots?|action|camera|b-?roll|screen|graphics?)\b/;
 const AUDIO_HEAD = /^(?:audio|voice|vo|narration|narrator|dialogue|dialog|script|lines?|copy|speech)\b/;
@@ -107,12 +107,22 @@ function usualRow(rows: readonly (readonly DocxTableCell[])[]): readonly DocxTab
   return rows.find(row => row.length === count) ?? rows[0] ?? [];
 }
 
+function textsBelow(rows: readonly (readonly DocxTableCell[])[], column: number): string[] {
+  const reference = rows[0] ?? [];
+  return rows.slice(1).flatMap(row => {
+    const columns = columnsOfCells(reference, row);
+    // why: a merged cell, such as a section label, does not show what one column holds.
+    return row.filter((_, i) => columns[i]?.length === 1 && columns[i]?.[0] === column).map(cell => cell.text);
+  });
+}
+
 export function mapTableColumns(rows: readonly (readonly DocxTableCell[])[], pictureInFirstRow: boolean): TableMapping | null {
   const firstRow = rows[0] || [];
   const head = firstRow.map(cell => cell.directText.toLowerCase().trim());
   if (isBreakdownHeader(head)) return null;
-  const knownVi = scriptColumn(head, "visual", cell => VISUAL_HEAD.test(cell));
-  const knownAi = scriptColumn(head, "audio", cell => AUDIO_HEAD.test(cell));
+  const cells = (column: number) => textsBelow(rows, column);
+  const knownVi = visualColumn(head, cell => VISUAL_HEAD.test(cell), cells);
+  const knownAi = audioColumn(head, cell => AUDIO_HEAD.test(cell), cells);
   const visual = knownVi === -1 ? expandedHeaderColumn(head, VISUAL_HEAD) : null;
   const audio = knownAi === -1 ? expandedHeaderColumn(head, AUDIO_HEAD, VOICEOVER_HEAD) : null;
   const vi = visual ?? knownVi, ai = audio ?? knownAi;
