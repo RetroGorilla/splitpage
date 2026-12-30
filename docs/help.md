@@ -8,10 +8,14 @@ columns), **Write** (flowing narration), **Production** (on-set breakdown),
 
 ## What's new in 0.9.3
 
+- **Sharing** no longer sends the folder paths of your linked video files, which
+  0.9.2 and earlier did. For a script that is already shared, see
+  **Co-writing** under [Collaboration](#collaboration).
+- **Undo** and **Redo** bring back only your own changes, so in a shared script
+  they keep what a co-writer changed since.
 - **Your words are safer** in a slow **Save As**, when you paste formatted text,
   use **Find and Replace** in **Write**, or delete a B-roll line.
-- **Undo** in a shared script no longer clears the B-roll details or owners that
-  a co-writer added.
+- **Underlines** in **Present** can be switched off.
 - **Links** pasted into **Write** keep their titles.
 - **Desktop:** closing right after typing keeps your last words, and the file
   kept for a shared script is better protected from being overwritten.
@@ -177,9 +181,10 @@ Three ways to tag (cheat sheet: **File ▸ Help ▸ Tagging reference**):
 ### Production and Inspector
 
 **Production** opens on **Overview**, which shows what still needs prep and
-who has what. **Items** lists all production tags. In **Gear**, add off-script
-gear or print a packing list for sign-off. Choose **Group gear or add in bulk**
-to group by beat or scene, or enter several items, one per line.
+who has what. **Items** lists all production tags, with a row for each repeat of
+a VFX or Music/SFX tag. In **Gear**, add off-script gear or print a packing list
+for sign-off. Choose **Group gear or add in bulk** to group by beat or scene, or
+enter several items, one per line.
 **B-roll** lists shots from `B-roll:` lines and **Add a shot**. Group shots by
 beat, location or prop and mark them **Filmed** or **Reshoot**. **Print** on
 this sheet prints the shots its search and beat filter show. The remaining
@@ -353,6 +358,18 @@ Collaboration uses a self-hosted relay — see the
   files stay per device. A script can share up to 200 MB of pictures at a time;
   if it is full, remove some and the waiting ones are shared (older relays
   and older shared scripts still count removed pictures).
+- *Linked videos:* a shared script is not sent the folder paths of your linked
+  video files; a **File path / link** in **Post** is shared as you typed it.
+  Versions up to 0.9.2 did send the folder paths. They are hidden now, but stay
+  in the stored data and its backups. To be rid of one, the owner uses **Stop
+  sharing** and shares the script again, and the relay operator purges the old
+  one.
+- *Older shared copies:* one kept on this device in an older sharing format
+  opens read-only. Use **Export a copy** to keep writing, or **Leave** it. An
+  invitation to it can't be joined; ask its owner to share the script again.
+- *Undo:* <kbd>Ctrl</kbd>+<kbd>Z</kbd> and Redo bring back only your own
+  changes. A detail someone else has changed or cleared since stays as it is,
+  and the rest of your step is still undone.
 - *Typing together:* if a co-writer saves a note while you are typing in it,
   both versions are kept. In a one-line box such as a name or title, yours is
   saved and a notice says what it replaced. If a co-writer deletes the beat you
@@ -400,7 +417,7 @@ Standard file, find, zoom and desktop tab shortcuts apply
 | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>H</kbd> | Hide filmed beats |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> | Tag the selected words, or the word at the cursor |
 | <kbd>Esc</kbd> | Close a suggestion, open tag, menu, dialog or the Find bar; once none is open, close the side panel |
-| <kbd>Space</kbd> / <kbd>↑</kbd><kbd>↓</kbd> / <kbd>←</kbd><kbd>→</kbd> / <kbd>M</kbd> / <kbd>F</kbd> / <kbd>H</kbd> | **Present**: play/pause, speed, beat step, mirror, flip, hide controls |
+| <kbd>Space</kbd> / <kbd>↑</kbd><kbd>↓</kbd> / <kbd>←</kbd><kbd>→</kbd> / <kbd>M</kbd> / <kbd>F</kbd> / <kbd>H</kbd> / <kbd>U</kbd> | **Present**: play/pause, speed, beat step, mirror, flip, hide controls, underlines |
 | <kbd>P</kbd> / <kbd>H</kbd> / <kbd>T</kbd> / <kbd>E</kbd> | **Annotate**: pen, highlighter, text, eraser |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> / <kbd>F1</kbd> | **Present in browser…** / User guide (desktop) |
 | <kbd>F11</kbd> | Enter or leave full screen (desktop) |

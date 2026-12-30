@@ -4,7 +4,7 @@ GitHub issues hold the current backlog. Recheck them before starting work. This 
 
 ## Current release
 
-Splitpage **0.9.3**, dated **2026-12-30** ([v0.9.3](https://github.com/RetroGorilla/splitpage/releases/tag/v0.9.3)): more fixes against lost words, pictures and files, new phone navigation and clearer printed pages. A relay on 0.9.2 keeps working with it; update it to stop pictures being sent again when a shared script is opened or reconnects. Storage stays at version 18. See its [operator notes](../CHANGELOG.md#for-relay-operators).
+Splitpage **0.9.3**, dated **2026-12-30** ([v0.9.3](https://github.com/RetroGorilla/splitpage/releases/tag/v0.9.3)): shared scripts no longer send the folder paths of linked video files, **Undo** brings back only your own changes, more fixes against lost words, pictures and files, new phone navigation and clearer printed pages. A relay on 0.9.2 keeps working with it; update it to stop pictures being sent again when a shared script is opened or reconnects. A script kept in an older sharing format opens read-only. Storage stays at version 18. See its [operator notes](../CHANGELOG.md#for-relay-operators).
 
 The previous release, [0.9.2](https://github.com/RetroGorilla/splitpage/releases/tag/v0.9.2) on 2026-12-24, closed many ways to lose words while saving, merging, sharing, restoring versions and typing on phones, and added **Compact beats**, a thinner rundown and desktop tab shortcuts. A relay on 0.9.1 keeps working with it. See its [operator notes](../CHANGELOG.md#for-relay-operators-1).
 
