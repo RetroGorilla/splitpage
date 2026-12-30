@@ -19,3 +19,9 @@ export async function body(request: IncomingMessage, limit: number): Promise<Buf
   }
   return Buffer.concat(chunks, size);
 }
+
+export async function readJsonBody(request: IncomingMessage): Promise<unknown> {
+  const raw = await body(request, 2048);
+  try { return JSON.parse(raw.toString("utf8")); }
+  catch { throw new RequestError(400); }
+}
