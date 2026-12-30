@@ -53,8 +53,8 @@ each have their own tab, and printed pages are clearer.
 - Desktop: **Save as a new copy…** and exports no longer overwrite the file kept
   for a shared script when they reach it through a folder link, or while its
   drive is slow or offline.
-- Desktop: **Save As** and media files you drop in are checked against the
-  original, so a cut-off or changed copy is not accepted.
+- Desktop: media files you drop in or that **Save As** copies are checked
+  against the original, so a cut-off or changed copy is not accepted.
 - Desktop: if the backup made before restoring a version is damaged, Splitpage
   repairs it or warns you before it goes on.
 - Post now warns before you close or switch scripts while its Add form holds a
@@ -65,7 +65,8 @@ each have their own tab, and printed pages are clearer.
   picture, marking it up, importing or restoring a version no longer refuses or
   drops that work.
 - A version that is too large to store no longer keeps other scripts' versions
-  from being stored, and a version still waiting to be stored keeps its pictures.
+  from being stored, and a version waiting to be stored keeps its pictures when
+  the script gets a new identity, as after duplicating a tab.
 - Importing or exporting app data reports missing pictures correctly.
 
 **Shared scripts**
