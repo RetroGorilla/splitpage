@@ -1,7 +1,7 @@
 import markdownit from "markdown-it";
 import type { RowMedia } from "./markdown-media.ts";
 import { MEDIA_LINES_META_RE, takeRowMedia } from "./markdown-media.ts";
-import { audioColumn, scriptColumn } from "./script-column.ts";
+import { audioColumn, visualColumn } from "./script-column.ts";
 
 export interface MarkdownTableRow {
   readonly media?: readonly RowMedia[];
@@ -31,9 +31,9 @@ export function isStackedSectionHeading(lines: readonly string[], at: number): b
 }
 
 export function columnIndicesFromHeader(header: readonly string[], body: readonly (readonly string[])[] = []): ColumnIndices {
-  let visualIdx = scriptColumn(header, "visual", c => VISUAL_HEADER_RE.test(c.trim()));
-  let audioIdx = audioColumn(header, visualIdx, c => AUDIO_HEADER_RE.test(c.trim()),
-    column => !body.length || body.some(row => !!row[column]?.trim()));
+  const cells = (column: number) => body.map(row => row[column] ?? "");
+  let visualIdx = visualColumn(header, c => VISUAL_HEADER_RE.test(c.trim()), cells);
+  let audioIdx = audioColumn(header, c => AUDIO_HEADER_RE.test(c.trim()), cells);
   if (visualIdx !== -1 && audioIdx === -1) audioIdx = visualIdx === 0 ? 1 : 0;
   else if (audioIdx !== -1 && visualIdx === -1) visualIdx = audioIdx === 0 ? 1 : 0;
   return { visualIdx: visualIdx, audioIdx: audioIdx };

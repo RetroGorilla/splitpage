@@ -1,24 +1,41 @@
-export function scriptColumn(header: readonly string[], label: "visual" | "audio",
-  alias: (cell: string, index: number) => boolean): number {
+type ColumnCells = (column: number) => readonly string[];
+type Alias = (cell: string, index: number) => boolean;
+
+const SPOKEN = /^(?:dialog(?:ue)?|narration|vo|voiceover|script)s?$/;
+// why: a dash or "N/A" fills a cell without putting anything in it.
+const NOTHING = /^(?:[\p{Pd}\u2212]+|n\/a|none)?$/iu;
+
+function textIn(cells: readonly string[]): number {
+  return cells.reduce((total, cell) => {
+    const text = cell.replace(/<br\s*\/?>/gi, " ").trim();
+    return NOTHING.test(text) ? total : total + text.length;
+  }, 0);
+}
+
+function scriptColumn(header: readonly string[], label: "visual" | "audio", alias: Alias): number {
   const exact = header.findIndex(cell => cell.trim().toLowerCase() === label);
   return exact === -1 ? header.findIndex(alias) : exact;
 }
 
-const SPOKEN = /^(?:dialog(?:ue)?|narration|vo|voiceover|script)s?$/;
-const ALWAYS_SPOKEN = /^(?:dialog(?:ue)?|narration)s?$/;
-
-function namesSpokenWords(cell: string, leftOfVisual: boolean): boolean {
-  const plain = cell.toLowerCase().replace(/\([^()]*\)|\./g, "").replace(/voice[\s-]+over/g, "voiceover");
-  // why: left of Visual, "Script" or "VO" may label a row, with a script number or an actor's name.
-  const names = leftOfVisual ? ALWAYS_SPOKEN : SPOKEN;
-  return plain.split(/[/&+]/).every(part => names.test(part.trim().replace(/[\s:*]+$/, "")));
+// why: brackets may name another language, as in "Narration (French)", so their words must name speech too.
+function namesSpokenWords(cell: string): boolean {
+  const parts = cell.toLowerCase().replace(/\./g, "").replace(/voice[\s-]+over/g, "voiceover").split(/[/&+()]/)
+    .map(part => part.trim().replace(/[\s:*]+$/, "")).filter(Boolean);
+  return parts.length > 0 && parts.every(part => SPOKEN.test(part));
 }
 
-export function audioColumn(header: readonly string[], visual: number,
-  alias: (cell: string, index: number) => boolean, eligible: (column: number) => boolean): number {
+export function visualColumn(header: readonly string[], alias: Alias, cells: ColumnCells): number {
+  const named = scriptColumn(header, "visual", alias);
+  if (!/^visual\s*:?$/i.test(header[named]?.trim() ?? "") || textIn(cells(named))) return named;
+  const filled = header.findIndex((cell, i) => /^(?:video|picture)s?\s*:?$/i.test(cell.trim()) && textIn(cells(i)));
+  return filled === -1 ? named : filled;
+}
+
+export function audioColumn(header: readonly string[], alias: Alias, cells: ColumnCells): number {
   const named = scriptColumn(header, "audio", alias);
   if (!/^audio\s*:?$/i.test(header[named]?.trim() ?? "")) return named;
-  // why: beside a column named for the spoken words, "Audio" holds the music and effects.
-  const spoken = header.findIndex((cell, i) => i !== visual && namesSpokenWords(cell, i < visual) && eligible(i));
+  const audio = textIn(cells(named));
+  // why: beside spoken words, "Audio" holds shorter music and effects notes; a stray cell is shorter still.
+  const spoken = header.findIndex((cell, i) => namesSpokenWords(cell) && textIn(cells(i)) > audio);
   return spoken === -1 ? named : spoken;
 }
