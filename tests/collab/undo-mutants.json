@@ -107,6 +107,33 @@
       "tests": [
         "tests/adapters/collab/format4/put-back-records.test.ts"
       ]
+    },
+    {
+      "label": "undoing a new person drops a co-writer's new name for them",
+      "file": "src/adapters/collab/native/shot-undo.ts",
+      "find": "return written || ownsSomething(roots, id, byAnother);",
+      "replace": "return ownsSomething(roots, id, byAnother);",
+      "tests": [
+        "tests/adapters/collab/native/edited-record-undo.test.ts"
+      ]
+    },
+    {
+      "label": "undoing a title or thumbnail breaks a co-writer's pair",
+      "file": "src/adapters/collab/native/shot-undo.ts",
+      "find": "(written || namedByAnother(roots.packaging, kind, name, byAnother))",
+      "replace": "written",
+      "tests": [
+        "tests/adapters/collab/native/edited-record-undo.test.ts"
+      ]
+    },
+    {
+      "label": "a pair marked ready outlives the title in it",
+      "file": "src/adapters/collab/native/shot-undo.ts",
+      "find": "/^(thumb|title):(.*)$/s",
+      "replace": "/^(thumb|title|pair):(.*)$/s",
+      "tests": [
+        "tests/adapters/collab/native/edited-record-undo.test.ts"
+      ]
     }
   ]
 }
