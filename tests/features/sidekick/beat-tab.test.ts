@@ -56,6 +56,15 @@ test("the Beat tab markup escapes document text and carries the jump links", () 
   assert.doesNotMatch(html, /<b>Too<\/b>/);
 });
 
+test("a shot is listed by its name, by the text under its line when it has none, and else as untitled", () => {
+  const doc = sidekickDocument();
+  const shot = (id: string, name: string | undefined, desc: string) => ({ ...SIDEKICK_SHOTS[0], id, name, desc });
+  const shots = [shot("named", "Gulls over the Kettle", "Tripod set low"), shot("unnamed", "  ", "Price tag"), shot("bare", undefined, "")] as unknown as typeof SIDEKICK_SHOTS;
+  const built = beatView({ doc, numbering: deriveDocumentNumbering(doc), rowId: "a", entries: [], shots, plain: plainText });
+  const items = built?.sections.find(section => section.id === "broll")?.items ?? [];
+  assert.deepEqual(items.map(item => item.kind === "shot" ? item.name : null), ["Gulls over the Kettle", "Price tag", "Untitled shot"]);
+});
+
 test("the inspector shows one item with its place in the section and steps within it", () => {
   const broll = view("a").sections.find((section) => section.id === "broll");
   assert.ok(broll);

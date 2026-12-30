@@ -128,7 +128,7 @@ function shotItem(doc: DocumentView, shot: BrollEntry): SidekickShotItem {
     kind: "shot",
     id: shot.id,
     number: shot.shotNumber,
-    name: shot.desc || shot.name || "Untitled shot",
+    name: (shot.name ?? "").trim() || shot.desc.trim() || "Untitled shot",
     done: shot.status === "shot",
     reshoot: shot.reshoot,
     status: shot.reshoot ? "Reshoot" : shot.status === "shot" ? "Filmed" : "To film",
