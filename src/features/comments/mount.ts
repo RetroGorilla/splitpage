@@ -38,7 +38,7 @@ export interface CommentsPorts {
   readonly restoreConflict: (id: string | null) => void;
   readonly dismissUnsaved: (box: string | null, record: string | null) => void;
   readonly menu: (id: string | null) => void;
-  readonly jump: (id: string | null) => void;
+  readonly jump: (id: string | null, fromPlaceLink: boolean) => void;
   readonly openPanel: () => void;
   readonly closePanel: () => void;
   readonly assigneeFilter: (value: string) => void;
@@ -216,7 +216,7 @@ export function mountComments(mount: { window: Window; ports: CommentsPorts }): 
       const target = event.target as HTMLElement;
       const card = target.closest(".comment-card.is-jumpable");
       if (card && !target.closest(".reply-composer, .comment-body-editor") && !target.closest("a") && win.getSelection()?.isCollapsed) {
-        ports.jump(card.getAttribute("data-id"));
+        ports.jump(card.getAttribute("data-id"), !!target.closest(".comment-loc"));
         return true;
       }
       return false;
