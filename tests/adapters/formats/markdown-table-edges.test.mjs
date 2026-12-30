@@ -37,28 +37,18 @@ test("a heading that merely contains a keyword is not that column", () => {
   }
 });
 
-test("a heading known to the other readers counts only beside a heading for the other column", () => {
-  const visuals = ["picture", "action", "camera", "graphic"];
-  const audios = ["voice", "voice over", "narrator", "dialog", "line", "copy", "speech", "words"];
-  for (const head of [...visuals, ...audios]) {
-    assert.deepEqual(columnIndicesFromHeader(["x", head]), { visualIdx: -1, audioIdx: -1 }, head);
-  }
-  for (const visual of [...visuals, "Pictures", " Camera ", "visual", "screen"]) {
-    for (const audio of [...audios, "Lines", " WORDS ", "audio", "script"]) {
-      assert.deepEqual(columnIndicesFromHeader(["x", audio, visual]), { visualIdx: 2, audioIdx: 1 }, visual + " | " + audio);
-    }
-  }
-  assert.deepEqual(columnIndicesFromHeader(["picture", "word"]), { visualIdx: -1, audioIdx: -1 });
-});
-
-test("of several headings for one column, the one with the most text is taken", () => {
+test("Picture and Words are headings only together, and never when something else would go missing", () => {
   const columns = (header, ...body) => { const { visualIdx, audioIdx } = columnIndicesFromHeader(header, body); return [visualIdx, audioIdx]; };
-  assert.deepEqual(columns(["picture", "narrator", "words"], ["Wide", "Sam", "Morning, everyone."]), [0, 2]);
-  assert.deepEqual(columns(["picture", "words", "voice over"], ["Wide", "2", "Morning, everyone."]), [0, 2]);
-  assert.deepEqual(columns(["scene", "picture", "audio"], ["1", "Wide", "Hello."], ["2", "Close", "Bye."]), [1, 2]);
-  assert.deepEqual(columns(["scene", "picture", "audio"], ["Harbour", "Wide", "Hello."], ["2", "Close", "Bye."]), [0, 2]);
-  assert.deepEqual(columns(["scene", "picture", "audio"], ["1", "", "Hello."]), [0, 2]);
-  assert.deepEqual(columns(["scene", "video", "audio"], ["1", "Wide", "Hello."]), [1, 2]);
+  assert.deepEqual(columns(["picture", "words"], ["Wide", "Hello."]), [0, 1]);
+  assert.deepEqual(columns(["notes", " Words ", "Pictures"], ["mic", "Hello.", "Wide"]), [2, 1]);
+  for (const [header, ...body] of [
+    [["picture", "words"]], [["picture", "notes"], ["Wide", "Hello."]], [["x", "words"], ["Wide", "Hello."]],
+    [["picture", "word"], ["Wide", "Hello."]], [["picture", "words"], ["Wide", "Hello.", "And welcome."]],
+    [["picture", "words", ""], ["Wide", "Hello.", "And welcome."]], [["picture", "words", "location"], ["Wide", "Hello.", ""]],
+    [["picture", "picture", "words"], ["Wide", "Close", "Hello."]]
+  ]) assert.deepEqual(columns(header, ...body), [-1, -1], JSON.stringify([header, ...body]));
+  assert.deepEqual(columns(["picture", "words", ""], ["Wide", "Hello.", ""]), [0, 1]);
+  assert.deepEqual(columns(["visual", "notes", "words"], ["Wide", "Hello.", "Bye."]), [0, 1]);
 });
 
 test("one named column places the other beside it", () => {

@@ -3,7 +3,7 @@ import type { ExportDocument } from "../../core/document/export-document.ts";
 import type { ImportedRow, LeftOutColumns } from "../../application/formats/import-formats.ts";
 import type { TableCell } from "./export-projections.ts";
 import { audioDirectionsHtml } from "./audio-import.ts";
-import { audioColumn, leftOutColumns, spokenColumn, visualColumn, wordsColumn } from "./script-column.ts";
+import { audioColumn, leftOutColumns, spokenColumn, visualColumn } from "./script-column.ts";
 import { beatFacts, breakdownRows, breakdownTable, brollTable, commentBodyText } from "./export-projections.ts";
 import { exportBrollBeats, exportComments, exportFacts } from "./export-kit.ts";
 import { makeId } from "../identity/ids.ts";
@@ -242,8 +242,7 @@ export function csvToRows(text: unknown, leftOut?: LeftOutColumns): ImportedRow[
     // why: an audio prefix by itself can label a different column, such as "Voice actor".
     const audio = looksLikeHeader ? audioColumn(head, name => CSV_AUDIO_HEADING.test(name), cells) : -1;
     if (hv !== -1 && !(hv === 0 && numbered)) {
-      const words = wordsColumn(head, cells);
-      vi = hv; ai = words === -1 ? inferCsvColumn(table, head, hv, numbered) : words;
+      vi = hv; ai = inferCsvColumn(table, head, hv, numbered);
     } else if (audio !== -1 && !(audio === 0 && numbered)) {
       vi = inferCsvColumn(table, head, audio, numbered); ai = audio;
     } else if (numbered) {

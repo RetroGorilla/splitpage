@@ -2,7 +2,7 @@ import markdownit from "markdown-it";
 import type { LeftOutColumns } from "../../application/formats/import-formats.ts";
 import type { RowMedia } from "./markdown-media.ts";
 import { MEDIA_LINES_META_RE, takeRowMedia } from "./markdown-media.ts";
-import { audioColumn, leftOutColumns, namedPair, visualColumn } from "./script-column.ts";
+import { audioColumn, leftOutColumns, pictureAndWords, visualColumn } from "./script-column.ts";
 
 export interface MarkdownTableRow {
   readonly media?: readonly RowMedia[];
@@ -35,10 +35,9 @@ export function columnIndicesFromHeader(header: readonly string[], body: readonl
   const cells = (column: number) => body.map(row => row[column] ?? "");
   let visualIdx = visualColumn(header, c => VISUAL_HEADER_RE.test(c.trim()), cells);
   let audioIdx = audioColumn(header, c => AUDIO_HEADER_RE.test(c.trim()), cells);
-  const pair = namedPair(header, visualIdx, audioIdx, cells);
-  if (pair) return { visualIdx: pair[0], audioIdx: pair[1] };
   if (visualIdx !== -1 && audioIdx === -1) audioIdx = visualIdx === 0 ? 1 : 0;
   else if (audioIdx !== -1 && visualIdx === -1) visualIdx = audioIdx === 0 ? 1 : 0;
+  if (visualIdx === -1) [visualIdx, audioIdx] = pictureAndWords(header, cells, [header, ...body]) ?? [-1, -1];
   return { visualIdx: visualIdx, audioIdx: audioIdx };
 }
 
