@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { readSharedScriptCatalogueEntry, readSharedScriptIdentity } from "../../shared/shared-script.ts";
+import { SILENT_DRIVES, cutOffDrive, slowDrive } from "./support.mjs";
 
 const require = createRequire(import.meta.url);
 const { createSharedFileCopies } = require("../shared-file-copy.ts");
@@ -249,25 +250,6 @@ test("two scripts cannot write one new file at once through two folder names", a
   assert.equal(service.reserved(through), false);
 });
 
-function slowDrive(t, folder) {
-  const realpath = fsp.realpath;
-  const drive = { asleep: false, staysAsleep: false, lateAnswers: 0 };
-  const turn = () => new Promise(resolve => setImmediate(resolve));
-  t.mock.timers.enable({ apis: ["setTimeout"] });
-  t.after(() => { fsp.realpath = realpath; });
-  fsp.realpath = async given => {
-    if (!drive.asleep || !pathKey(given).startsWith(pathKey(folder))) return realpath(given);
-    await turn();
-    t.mock.timers.tick(1000);
-    await turn();
-    drive.lateAnswers++;
-    await drive.onLate?.();
-    drive.asleep = drive.staysAsleep;
-    return realpath(given);
-  };
-  return drive;
-}
-
 const unavailable = { kind: "file-copy-problem", problem: "unavailable" };
 
 for (const mode of ["new", "export"]) for (const staysAsleep of [false, true]) {
@@ -454,28 +436,7 @@ for (const mode of ["new", "export"]) {
 
 const maybeOriginal = { kind: "file-copy-problem", problem: "maybe-original" };
 
-function cutOffDrive(t, folder, failure) {
-  const realpath = fsp.realpath;
-  const drive = { reachable: false, asked: 0 };
-  if (failure === "hangs") t.mock.timers.enable({ apis: ["setTimeout"] });
-  t.after(() => { fsp.realpath = realpath; });
-  fsp.realpath = async given => {
-    if (drive.reachable || !pathKey(given).startsWith(pathKey(folder))) return realpath(given);
-    drive.asked++;
-    if (failure !== "hangs") throw Object.assign(new Error(failure), { code: failure });
-    await new Promise(resolve => setImmediate(resolve));
-    t.mock.timers.tick(1000);
-    return new Promise(() => {});
-  };
-  return drive;
-}
-
-for (const mode of ["new", "export"]) for (const [state, cutOff] of [
-  ["always gives its real name late", (t, folder) => Object.assign(slowDrive(t, folder), { asleep: true, staysAsleep: true })],
-  ["never answers", (t, folder) => cutOffDrive(t, folder, "hangs")],
-  ["is offline and says the file is not there", (t, folder) => cutOffDrive(t, folder, "ENOENT")],
-  ["is offline and gives an error", (t, folder) => cutOffDrive(t, folder, "EIO")]
-]) {
+for (const mode of ["new", "export"]) for (const [state, cutOff] of SILENT_DRIVES) {
   const whenCutOff = async t => {
     const h = await setup(t);
     const share = join(h.root, "share"), mapped = join(h.root, "mapped"), healthy = join(h.root, "healthy");

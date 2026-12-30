@@ -2351,7 +2351,7 @@ function focusSharedTab(name: string, except?: DesktopMainTab, leaseOwner?: numb
 const { registerFileIpc } = createFileIpc({
   dialog, documentsPath: () => app.getPath("documents"), fileIds, fileKeys, tabOnFile, recents, tabOf, dialogParentFor,
   consumeTestDialogAnswer, testDialogsSeen: () => testDialogsSeen, bundleJobs, savePicks, testMode: TEST_MODE,
-  ...(fileCopies && { reservedCopyPath: fileCopies.reserved })
+  ...(fileCopies && { reservedCopyPath: fileCopies.reserved, mayBeCopyPath: fileCopies.mayBeOriginal })
 });
 
 const { registerShellIpc, openFound } = createShellIpc({
