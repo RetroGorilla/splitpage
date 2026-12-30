@@ -18,7 +18,6 @@ import { readSharedScriptCatalogueEntry, readSharedScriptIdentity, sharedScriptK
 import { desktopTestCipher } from "./desktop-local-store-fixture.ts";
 import { olderState, seedSession, STORE_OPTIONS } from "./local-store-fixture.ts";
 import { sharedHook } from "./shared-hook.ts";
-import { structureScript } from "./structure-harness.ts";
 
 const { structuredClone } = globalThis;
 const require = createRequire(import.meta.url);
@@ -199,7 +198,7 @@ async function leave() {
   registry.tabs.set(TAB, tab);
   const source = format === 4 ? seedSession({ A: WORDS }) : null;
   const copy = await createDesktopNativeLocalStore(invoke).open(NAME, STORE_OPTIONS);
-  assert.equal(copy.seed(source ? source.encodeState() : olderState(format, structureScript({ A: WORDS }))), true);
+  assert.equal(copy.seed(source ? source.encodeState() : olderState(format, WORDS)), true);
   source?.close();
   await copy.membership.join({ role: "owner", token: crypto.randomBytes(32).toString("base64url") });
   copy.session.close();

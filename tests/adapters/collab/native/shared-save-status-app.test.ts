@@ -13,7 +13,6 @@ import { createMemoryBackend, has, hydrateBlobImages, intern, persist, setBacken
 import { pictureArrivals } from "../../../../src/bootstrap/wiring/ports/pictures.ts";
 import { image } from "../../../../src/test/golden-helpers.mjs";
 import { documentToFormat4 } from "../../../../src/adapters/collab/format4/convert.ts";
-import { convertJoinHead } from "../../../../src/adapters/collab/native/convert-joins.ts";
 import { parseSplitpageFile } from "../../../../src/adapters/formats/splitpage-file.ts";
 import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
 import { anchor, open, seed, written } from "./restore-harness.ts";
@@ -37,6 +36,7 @@ import { writerControls } from "../../../../src/bootstrap/wiring/writer.ts";
 import { createBrowserNativeLocalStore } from "../../../../src/adapters/collab/native/browser-local-store.ts";
 import { capture, REPLICAS, seedSession, STORE_OPTIONS, typeAt } from "./local-store-fixture.ts";
 import { cells, png } from "./helpers.ts";
+import { storedCopy } from "./stored-old-formats.ts";
 import { sharedHook as hook } from "./shared-hook.ts";
 import { eventResult } from "./indexeddb-fixture.ts";
 import { NAME, ORIGIN, serverHarness } from "./server-harness.ts";
@@ -939,7 +939,7 @@ for (const path of ["covered", "unsent", "invitation", "older-seed", "missing-pi
   const expectedPicture = path === "missing-picture" ? { ...picture, sha256: "f".repeat(64) } : picture;
   const source = open(seed({ rows: [{ id: "A", audioText: "ab / cd", imageRef: expectedPicture }] }));
   const seedBeforeUpgrade = source.encodeState();
-  const converted = convertJoinHead(seedBeforeUpgrade);
+  const converted = storedCopy(path === "missing-picture" ? "returning without picture 3" : "returning 3");
   if (localOnly) written(source.commands.typeText(anchor(source, 0), "X", {}));
   const uploads: string[] = [], realFetch = globalThis.fetch;
   t.mock.method(globalThis, "fetch", (input: string | URL | Request, init?: RequestInit) => {
@@ -950,7 +950,7 @@ for (const path of ["covered", "unsent", "invitation", "older-seed", "missing-pi
   source.close();
   {
     using db = openWriter(kit.directory);
-    db.prepare("INSERT INTO documents(name,state) VALUES (?,?)").run(NAME, converted.state);
+    db.prepare("INSERT INTO documents(name,state) VALUES (?,?)").run(NAME, converted);
   }
   const run = kit.launch(), relayUrl = "ws://127.0.0.1:" + await run.port(), token = kit.invitation().token;
   const words = localOnly ? "Xab / cd" : "ab / cd";

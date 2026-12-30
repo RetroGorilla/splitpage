@@ -6,9 +6,9 @@ import * as Y from "yjs";
 import { foldGalleryItems, foldGallerySources } from "../../../../src/core/document/gallery.ts";
 import { projectSharedGalleryFields } from "../../../../src/core/collab/projection/fields.ts";
 import { readNativeGallery } from "../../../../src/adapters/collab/native/gallery.ts";
-import { NATIVE_GALLERY_ITEM_FORMAT, nativeGalleryEncoder, readNativeGalleryItems } from "../../../../src/adapters/collab/native/gallery-items.ts";
-import { nativeBeatEntries } from "../../../../src/adapters/collab/native/convert.ts";
+import { NATIVE_GALLERY_ITEM_FORMAT, readNativeGalleryItems } from "../../../../src/adapters/collab/native/gallery-items.ts";
 import { declareNativeRoots, NATIVE_FORMAT_VERSION } from "../../../../src/adapters/collab/native/roots.ts";
+import { format2GalleryEntries } from "./old-format-writer.ts";
 
 const limit = { timeout: 5000 };
 const image = (c: string) => ({ sha256: c.repeat(64), width: 1, height: 1, mime: "image/png" });
@@ -20,11 +20,7 @@ const annotation = { imageRef: image("d"), marks };
 test("format one stays live, while empty format two galleries need no keys", limit, () => {
   assert.equal(NATIVE_FORMAT_VERSION, 1);
   assert.equal(NATIVE_GALLERY_ITEM_FORMAT, 2);
-  assert.deepEqual(nativeBeatEntries({ imageRef: null }), [["gallery", '{"imageRef":null}']]);
-  const doc = new Y.Doc();
-  assert.deepEqual(nativeGalleryEncoder(doc)({ imageRef: null }), []);
   assert.deepEqual(readNativeGalleryItems("A", [["rank", "A"]]), []);
-  doc.destroy();
 });
 
 for (const [file, compressed] of [["gallery-main-0322ae67", false], ["gallery-limits-b5d4be750", true]] as const) {
@@ -35,7 +31,7 @@ for (const [file, compressed] of [["gallery-main-0322ae67", false], ["gallery-li
     const before = Y.encodeStateAsUpdate(doc);
     const gallery = readNativeGallery(roots.beats.get("A")?.get("gallery"));
     assert.ok(gallery);
-    const slots = readNativeGalleryItems("A", nativeGalleryEncoder(doc)(gallery));
+    const slots = readNativeGalleryItems("A", format2GalleryEntries(doc)(gallery));
     assert.ok(slots);
     const fields = projectSharedGalleryFields({ imageRef: null }, foldGallerySources(slots).map(({ item }) => ({ ...item })));
     assert.deepEqual(fields, gallery);
@@ -50,7 +46,7 @@ test("flat components round trip through a peer and a fresh reader independent o
     imageRef: image("a"), imageName: "Opening", imageLinks: [link, poster, { name: "notes.pdf", size: 42 }],
     moreImages: [{ imageRef: image("b"), annotation, links: [link] }, { links: [{ ...poster, href: "https://example.test/2" }] }]
   };
-  const entries = nativeGalleryEncoder(doc)(row);
+  const entries = format2GalleryEntries(doc)(row);
   assert.deepEqual(entries.map(([key]) => key.slice(0, 3)).sort(), ["g:a", "g:f", "g:l", "g:l", "g:p", "g:p", "g:v", "g:v"]);
   const record = doc.getMap("beat");
   doc.transact(() => { for (const [key, value] of entries) record.set(key, value); });
@@ -70,7 +66,7 @@ test("flat components round trip through a peer and a fresh reader independent o
 });
 
 test("a video and equal plain pictures retain separate sources even with equal names", limit, () => {
-  const doc = new Y.Doc(), encode = nativeGalleryEncoder(doc);
+  const doc = new Y.Doc(), encode = format2GalleryEntries(doc);
   const plain = { imageRef: image("a"), imageName: "Same" };
   const a = readNativeGalleryItems("A", encode({ ...plain, moreImages: [{ imageRef: image("a"), name: "Same", links: [poster] }] }));
   const b = readNativeGalleryItems("B", encode(plain));
@@ -83,7 +79,7 @@ test("a video and equal plain pictures retain separate sources even with equal n
 });
 
 test("three equal posters attribute extra thumbnails separately and union links by contributor", limit, () => {
-  const doc = new Y.Doc(), encode = nativeGalleryEncoder(doc);
+  const doc = new Y.Doc(), encode = format2GalleryEntries(doc);
   const slots = ["a", "b", "c"].flatMap(c => {
     const read = readNativeGalleryItems(c, encode({ imageRef: image(c), imageLinks: [poster, link] }));
     assert.ok(read);
@@ -120,7 +116,7 @@ test("identical annotation objects still belong to the contributor selected by t
 });
 
 test("links-only heads, attachments and over-limit links survive without local paths or source mutation", limit, () => {
-  const doc = new Y.Doc(), encode = nativeGalleryEncoder(doc);
+  const doc = new Y.Doc(), encode = format2GalleryEntries(doc);
   const links = Array.from({ length: 210 }, (_, i) => ({ href: "https://example.test/" + i }));
   const file = { name: "notes.pdf", size: 1 };
   const input = { imageLinks: [...links, { ...file, location: { kind: "bundled", name: "copy.pdf" } }] };
@@ -142,7 +138,7 @@ test("simultaneous first additions keep distinct keys and converge even with tie
   const left = new Y.Doc(), right = new Y.Doc();
   const a = left.getMap("beat"), b = right.getMap("beat");
   for (const [doc, record, c] of [[left, a, "a"], [right, b, "b"]] as const) {
-    for (const [key, value] of nativeGalleryEncoder(doc)({ imageRef: image(c) })) record.set(key, value);
+    for (const [key, value] of format2GalleryEntries(doc)({ imageRef: image(c) })) record.set(key, value);
   }
   const first = Y.encodeStateAsUpdate(left), second = Y.encodeStateAsUpdate(right);
   Y.applyUpdate(left, second);
@@ -177,19 +173,12 @@ test("malformed, ambiguous or mixed-version records fail closed", limit, () => {
   for (const record of invalid) assert.equal(readNativeGalleryItems("A", record), null, JSON.stringify(record));
 });
 
-test("format one writes only leaf names and still reads older galleries", limit, () => {
+test("the format one reader keeps the names an older gallery stored", limit, () => {
   const row = {
     imageRef: image("a"), imageName: "C:\\private\\cover.jpg",
     imageLinks: [{ name: "private/notes.pdf", size: 42 }],
     moreImages: [{ imageRef: image("b"), name: "private%2Fstill.png",
       links: [{ name: "file:///private/movie.mp4?private", poster: true }] }]
   };
-  const stored = nativeBeatEntries(row).find(([key]) => key === "gallery")?.[1];
-  assert.equal(typeof stored, "string");
-  assert.doesNotMatch(String(stored), /private|file:|C:/);
-  assert.deepEqual(readNativeGallery(stored), {
-    imageRef: image("a"), imageName: "cover.jpg", imageLinks: [{ name: "notes.pdf", size: 42 }],
-    moreImages: [{ imageRef: image("b"), name: "still.png", links: [{ name: "movie.mp4", poster: true }] }]
-  });
   assert.deepEqual(readNativeGallery(JSON.stringify(row)), row);
 });

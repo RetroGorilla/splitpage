@@ -16,12 +16,11 @@ import { openFormat4Relay } from "../../../../src/adapters/collab/format4/relay.
 import { openFormat4LiveSession } from "../../../../src/adapters/collab/format4/live-session.ts";
 import { returningNativeCopyToFormat4 } from "../../../../src/adapters/collab/format4/upgrade.ts";
 import { readInvitationSeed } from "../../../../src/adapters/collab/native/invitation-snapshot.ts";
-import { convertJoinHead } from "../../../../src/adapters/collab/native/convert-joins.ts";
-import { convertGalleryHead } from "../../../../src/adapters/collab/native/convert-gallery.ts";
 import type { HistoryWorkerRequest, HistoryWorkerReply } from "../../../../src/adapters/collab/native/history-worker-entry.ts";
 import { cells } from "../native/helpers.ts";
 import { open, seed, anchor, written } from "../native/restore-harness.ts";
 import { NAME, serverHarness, storedState } from "../native/server-harness.ts";
+import { storedCopy } from "../native/stored-old-formats.ts";
 
 after(() => { dom.window.close(); });
 const sessionOptions = { actor: "Ann", sanitize: (v: unknown) => String(v) };
@@ -102,7 +101,7 @@ test("new Format 4 scripts accept their own generation and refuse missing, dupli
 
 test("writer lock upgrades once after journal replay and every old format remains readable in history", { timeout }, async t => {
   const kit = serverHarness(t), { token } = kit.provision(NAME);
-  const first = seed(), second = convertGalleryHead(first, []).state, third = convertJoinHead(second).state;
+  const first = seed(), second = storedCopy("restore 2"), third = storedCopy("restore 3");
   const old = open(third);
   t.after(old.close);
   written(old.commands.typeText(anchor(old, 0), "Journal ", {}));

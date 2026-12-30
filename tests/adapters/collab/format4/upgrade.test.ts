@@ -2,10 +2,9 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import * as Y from "yjs";
 import { dom } from "../../../../src/test/_dom.mjs";
-import { convertGalleryHead } from "../../../../src/adapters/collab/native/convert-gallery.ts";
-import { convertJoinHead } from "../../../../src/adapters/collab/native/convert-joins.ts";
 import * as f from "../../../../src/adapters/collab/format4/index.ts";
 import { open, seed } from "../native/restore-harness.ts";
+import { storedCopy } from "../native/stored-old-formats.ts";
 
 after(() => { dom.window.close(); });
 
@@ -22,8 +21,7 @@ function edit(bytes: Uint8Array, change: (title: Y.Text) => void) {
 for (const format of [1, 2, 3]) {
   test("Format " + format + " upgrades once and retains the conversion cut after new edits", () => {
     const first = seed();
-    const second = convertGalleryHead(first, []).state;
-    const source = format === 1 ? first : format === 2 ? second : convertJoinHead(second).state;
+    const source = format === 1 ? first : storedCopy("restore " + String(format));
     const original = source.slice();
     const head = edit(source, title => title.insert(0, "New "));
     const state = f.upgradeNativeToFormat4(head);

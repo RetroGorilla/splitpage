@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { brotliDecompressSync } from "node:zlib";
 import * as Y from "yjs";
@@ -7,6 +8,14 @@ import { openNativeScript } from "../../../../src/adapters/collab/native/script.
 export const storedFixture = (name: string): unknown => JSON.parse(brotliDecompressSync(readFileSync(
   new URL("../../../../src/test/fixtures/" + name + ".json.br", import.meta.url))).toString("utf8"));
 export const storedBytes = (text: string): Uint8Array => new Uint8Array(Buffer.from(text, "base64"));
+
+const copies = storedFixture("old-format-copies") as Record<string, string>;
+
+export function storedCopy(name: string): Uint8Array {
+  const state = copies[name];
+  assert.ok(state, name);
+  return storedBytes(state);
+}
 
 export function storedStates() {
   return (storedFixture("old-format-states") as { name: string; state: string; reads: unknown }[])
