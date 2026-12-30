@@ -22,7 +22,7 @@ import { createCollaborationState } from "../../../../src/application/collaborat
 import { RelayBridge, RelaySignals, relayFrameType } from "./relay-harness.ts";
 import { NAME, ORIGIN, serverHarness } from "./server-harness.ts";
 import { journalProbe } from "./server-journal-probe.ts";
-import { seedSession, STORE_OPTIONS, typeAt } from "./local-store-fixture.ts";
+import { seedOlderSession, STORE_OPTIONS, typeAt } from "./local-store-fixture.ts";
 import { png } from "./helpers.ts";
 
 function frameType(frame: Buffer) {
@@ -402,7 +402,7 @@ test("a storage refusal keeps the socket open and requires a fresh connection an
 
 for (const mode of ["live", "reopened"] as const) {
   test(`a refused ${mode} write resyncs before a later confirmation can retire pending edits`, { timeout: 15_000 }, async t => {
-    const seed = seedSession({ A: "alpha", B: "beta", C: "gamma" });
+    const seed = seedOlderSession({ A: "alpha", B: "beta", C: "gamma" });
     const state = seed.encodeState();
     seed.close();
     const { kit, token, signals, bridge, copy, url } = await fixture(t, directory => {

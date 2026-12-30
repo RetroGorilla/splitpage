@@ -70,7 +70,7 @@ applies wins:
 | **Could not save on this device** | Writing the local replica failed |
 | **Too large to sync · local work kept** | A merge is over the sync limit |
 | **Access removed · local work kept** | The relay refused this device |
-| **Offline · local work kept** | The connection has a problem to report |
+| **Offline · local work kept** | The connection has a problem to report, or the copy is in Format 1, 2 or 3 and opens read-only without a connection |
 | **Unsaved changes** | Text is still in an open box |
 | **Saving on this device…** | A local write or a picture check is pending |
 | **Offline · saved on this device** | The password recovery check can be retried |

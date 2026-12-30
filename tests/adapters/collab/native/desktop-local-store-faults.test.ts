@@ -10,13 +10,13 @@ import type { NativeReplicaInvoke } from "../../../../shared/native-replica.d.ts
 import { applyNativePeerUpdate } from "../../../../src/adapters/collab/native/peer-update.ts";
 import { desktopFixture } from "./desktop-local-store-fixture.ts";
 import { eventResult } from "./indexeddb-fixture.ts";
-import { STORE_OPTIONS, STORED, seedSession, stored, typeAt } from "./local-store-fixture.ts";
+import { STORE_OPTIONS, STORED, seedOlderSession, stored, typeAt } from "./local-store-fixture.ts";
 
 const runWriter = promisify(execFile);
 const interruptedWriter = fileURLToPath(new URL("./interrupt-desktop-write.ts", import.meta.url));
 
 function commands(t: TestContext) {
-  const session = seedSession({ A: "start" });
+  const session = seedOlderSession({ A: "start" });
   t.after(() => session.close());
   const initial = session.encodeState();
   const frames: Uint8Array[] = [];

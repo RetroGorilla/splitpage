@@ -6,6 +6,7 @@ import * as Y from "yjs";
 import { createBrowserNativeLocalStore } from "../../../../src/adapters/collab/native/browser-local-store.ts";
 import type { NativeLocalStoreOpen } from "../../../../src/adapters/collab/native/local-store.ts";
 import type { RetainedSharedScript } from "../../../../src/bootstrap/wiring/retained-shared-script.ts";
+import { documentToFormat4 } from "../../../../src/adapters/collab/format4/convert.ts";
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
 import { cells } from "./helpers.ts";
 import { idbResult } from "./indexeddb-fixture.ts";
@@ -27,19 +28,29 @@ export function fixture() {
 }
 
 export function seedSession(rows: Record<string, string>) {
+  return openNativeSession({ kind: "state", state: documentToFormat4(structureScript(rows), cells) }, STORE_OPTIONS);
+}
+
+export function seedOlderSession(rows: Record<string, string>) {
   return openNativeSession({
     kind: "document", document: structureScript(rows), conversion: { cells, creation: "seed", at: "2026-01-01", by: "Editor" }
   }, STORE_OPTIONS);
 }
 
 export function seedReplica(session: StoreSession, rows: Record<string, string> = { A: "start" }): void {
-  const source = seedSession(rows);
+  const source = seedOlderSession(rows);
   try { Y.applyUpdate(session.ydoc, source.encodeState(), "initial copy"); }
   finally { source.close(); }
 }
 
 export function invitation() {
   const source = seedSession({ A: "Retained narration" });
+  try { return { token: randomBytes(32).toString("base64url"), state: source.encodeState() }; }
+  finally { source.close(); }
+}
+
+export function olderInvitation() {
+  const source = seedOlderSession({ A: "Retained narration" });
   try { return { token: randomBytes(32).toString("base64url"), state: source.encodeState() }; }
   finally { source.close(); }
 }

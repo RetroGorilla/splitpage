@@ -15,8 +15,9 @@ accounts, invitations, pictures and screen design out of scope; later sections r
   [known differences](#known-differences-from-standalone-editing). For saving and **Saved to server**, read
   [saving.md](../architecture/saving.md#shared-scripts). To run a relay, read [relay-setup.md](relay-setup.md).
 - **Formats 1 to 3:** sections [1](#1-stored-shape) to [12](#12-what-changed-in-round-8) describe the segment, rank
-  and join design. New shares use Format 4. Scripts shared before it keep their older format until an operator
-  upgrades them, so that code still runs, in `src/adapters/collab/native/`. Format 4 is in
+  and join design. All sharing uses Format 4. A device copy left in an older format opens read-only and never
+  connects, and an invitation to such a script is refused. The code that reads these formats is in
+  `src/adapters/collab/native/`, together with their editing code, which only tests reach. Format 4 is in
   `src/adapters/collab/format4/`. Where these sections and the Format 4 section disagree, Format 4 wins for a
   Format 4 script.
 - **Records of their date:** [build status](#build-status), the [server-stop results](#server-stop-results-and-backup-runbook),
@@ -1145,6 +1146,8 @@ version and then a newer one. Never point an older relay at converted data. Once
 rolling back the directory could discard work. Preserve both states for reconciliation instead.
 
 #### Returning writers and old versions
+
+The app no longer connects a format 1, 2 or 3 copy, so the upgrade of a returning writer below is history.
 
 The converter saves the original snapshot in `meta.galleryBaseline` alongside the upgraded head.
 Conversion removes the old gallery keys, so comparing a returning copy only with the new head can

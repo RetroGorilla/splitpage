@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { Server } from "@hocuspocus/server";
-import { openNativeSession } from "../src/adapters/collab/native/session.ts";
+import { documentToFormat4 } from "../src/adapters/collab/format4/convert.ts";
 import { cells } from "../tests/adapters/collab/native/helpers.ts";
 import { structureScript } from "../tests/adapters/collab/native/structure-harness.ts";
 import { openTagTypingSamples, PROBE } from "./perf-record.mjs";
@@ -11,20 +11,14 @@ import { REPO } from "./source-scan.mjs";
 
 const driver = ".claude/skills/run-splitpage-app/driver.mjs";
 const testFile = ".claude/skills/run-splitpage-app/presence.txt";
-const at = "2026-11-24T00:00:00.000Z";
 const long = process.argv.includes("--perf-long");
 const perf = process.argv.includes("--perf");
 const typed = "presenceoverarealrelaypresenceoverarealrelay";
 const rows = long ? Object.fromEntries(Array.from({ length: 300 }, (_, i) => [
   "r" + (i + 1), "Narration for beat " + (i + 1) + ". Leave enough words for this beat to take its place in the rundown."
 ])) : { r1: perf ? "First beat" : "<mark>First beat</mark>", r2: "Second beat", ...perf ? {} : { r3: "Third beat" } };
-const session = openNativeSession({
-  kind: "document",
-  document: structureScript(rows, { r1: "First visual", r2: "Second visual" }),
-  conversion: { cells, creation: "seed", at, by: "Editor" }
-}, { actor: "Editor", sanitize: value => String(value ?? "") });
-const seed = Buffer.from(session.encodeState()).toString("base64");
-session.close();
+const state = documentToFormat4(structureScript(rows, { r1: "First visual", r2: "Second visual" }), cells);
+const seed = Buffer.from(state).toString("base64");
 
 const server = new Server({
   address: "127.0.0.1", port: 0, quiet: true, stopOnSignals: false,

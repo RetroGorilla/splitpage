@@ -16,7 +16,7 @@ The app has two editor engines. `src/bootstrap/wiring/session-owner.ts` holds on
 | A solo script is opened, started, restored or recovered | Native editor, on a new Format 4 document | The document's own history (`Y.UndoManager`), empty at the start |
 | A disk change, merge, reload or recovery reaches the open solo script | The engine it is on. The native editor opens a new Format 4 document from the changed script, and falls back to the old engine if that fails | Native editor: starts empty. Old engine: loses only the entries the change touched |
 | A shared script stored as Format 4, as every new share is | Native editor | The document's own history, which holds your edits and never a co-writer's |
-| A shared script stored as Format 1, 2 or 3 | Native editor, over the older storage code in `src/adapters/collab/native/` | The same |
+| A copy on this device of a shared script in Format 1, 2 or 3 | Native editor, read-only and offline. **Export a copy** or **Leave** makes an ordinary script of it. An invitation to a script in one of these formats is refused | None |
 | Startup, before the first script arrives | Old engine, holding no script | Old undo owner, empty |
 | Format 4 cannot open the script | Old engine. A notice explains the switch and the device keeps a local diagnostic record | Old undo owner |
 | The opt-out is on: `?solo-format4=0` in the address, or `splitpage-solo-format4` set to `0` in local storage | Old engine, for each script opened while it is on | Old undo owner |
