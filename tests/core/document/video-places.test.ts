@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { putVideoPlaces, videoPlacesOf } from "../../../src/core/document/video-places.ts";
+import { holdsVideoPlaces, putVideoPlaces, videoPlacesOf } from "../../../src/core/document/video-places.ts";
 
 const at = (path: string) => ({ kind: "path", path: "D:\\shoot\\" + path });
 const take = { name: "take.mp4", size: 42 };
@@ -31,7 +31,7 @@ test("nothing that left the shared script comes back", () => {
 
 test("another size, another beat and a web link get no place", () => {
   const file = held({ ...take, location: at("take.mp4") });
-  for (const shared of [held({ ...take, size: 43 }), { rows: [{ id: "b", imageLinks: [take] }] }, held({ href: "https://example.com/take.mp4" })]) {
+  for (const shared of [held({ ...take, size: 43 }), held({ name: "take.mp4" }), { rows: [{ id: "b", imageLinks: [take] }] }, held({ href: "https://example.com/take.mp4" })]) {
     assert.deepEqual(filled(file, shared), shared);
   }
 });
@@ -53,4 +53,18 @@ test("a place already there stays, and a file that is no script gives none", () 
   assert.deepEqual(filled(held({ ...take, location: at("take.mp4") }), own), own);
   for (const file of [null, "text", [], {}, { rows: "x" }, { rows: [null, { id: 1 }, { id: "a", imageLinks: {}, moreImages: [null] }] },
     held({ ...take, location: { kind: "path", path: "..\\take.exe" } })]) assert.deepEqual(filled(file, held(take)), held(take));
+});
+
+test("no size and size 0 are not the same file", () => {
+  const none = { name: "take.mp4" }, zero = { name: "take.mp4", size: 0 };
+  for (const [had, now] of [[none, zero], [zero, none]] as const) assert.deepEqual(filled(held({ ...had, location: at("take.mp4") }), held(now)), held(now));
+  for (const link of [none, zero]) assert.deepEqual(filled(held({ ...link, location: at("take.mp4") }), held(link)), held({ ...link, location: at("take.mp4") }));
+});
+
+test("a file holds the places of a script only when each one is there and the same", () => {
+  const here = videoPlacesOf(held({ ...take, location: at("take.mp4") }));
+  assert.equal(holdsVideoPlaces(here, here), true);
+  assert.equal(holdsVideoPlaces(here, videoPlacesOf(held(take))), true);
+  assert.equal(holdsVideoPlaces(videoPlacesOf(null), here), false);
+  assert.equal(holdsVideoPlaces(videoPlacesOf(held({ ...take, location: at("old.mp4") })), here), false);
 });

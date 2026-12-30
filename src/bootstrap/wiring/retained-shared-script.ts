@@ -36,7 +36,8 @@ import { enterSharedSession, leaveRunningSharedSession, SHARED_ALREADY, SHARED_E
 import type { SharedEditorBackend, SharedSwitchOutcome, SharedSwitchPorts } from "./shared-session.ts";
 import type { NativeMembershipRecord } from "../../../shared/native-replica.d.ts";
 import { keepLandedFile, openSharedFileCopy } from "./shared-file-copy.ts";
-import type { DepartedFile } from "./shared-file-copy.ts";
+import type { CreatedShare } from "./shared-file-copy.ts";
+import type { FileCopyWritten } from "../../application/collaboration/file-copy.ts";
 import type { BeatLinkSession, SharingOperation } from "../../features/collaboration/ports.ts";
 import { activateSharedHistory, createSharedHistory, noteSharedVersionStored } from "./shared-history.ts";
 import { relayHttpOrigin } from "./relay-address.ts";
@@ -123,11 +124,7 @@ export interface RetainedSharedScript {
   readonly script: string;
   readonly invitation?: Partial<NativeInvitationSeed> & { readonly token: string; readonly guestLinkToken?: string;
     readonly accountLevel?: "owner" | "editor" | "viewer" };
-  readonly created?: {
-    readonly membership: NativeMembershipRecord;
-    readonly state: Uint8Array;
-    readonly complete: () => Promise<boolean>;
-  };
+  readonly created?: CreatedShare;
   readonly relayUrl?: string;
   readonly pictureOrigin?: string;
   readonly signal?: AbortSignal;
@@ -694,7 +691,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
       if (typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI && desktop?.shareScript) {
         startFileCopy = () => {
           if (!fileCopy && editorSession && sessionCurrent()) {
-            fileCopy = openSharedFileCopy(desktop.nativeReplica, name, editorSession, freshRevision);
+            fileCopy = openSharedFileCopy(desktop.nativeReplica, name, editorSession, freshRevision, entry.created?.outgoing);
           }
         };
       }
@@ -716,7 +713,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
         const release = holdSessionCommands("file-copy");
         const ingress = backend.stopIngress?.();
         try {
-          let written: DepartedFile | null | false;
+          let written: FileCopyWritten | null | false;
           try { written = await checkFileBeforeDeparture("leave"); }
           finally { unhold?.(); release(); }
           if (written === false || !sessionCurrent()) return { ok: false, reason: "file-copy-cancelled" } as const;
@@ -878,7 +875,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
             const unhold = stopSharing ? editorSession?.hold("sharing-controls") : undefined;
             const release = holdSessionCommands("sharing-controls", stopSharing ? "all" : "entries");
             const ingress = stopSharing && startFileCopy ? backend.stopIngress?.() : undefined;
-            let written: DepartedFile | null | false = null;
+            let written: FileCopyWritten | null | false = null;
             let finishStop = false;
             try {
               if (stopSharing) {
@@ -1079,8 +1076,8 @@ export async function leaveRetainedSharedScript(): Promise<SharedSwitchOutcome> 
   return leaveWithFile?.() ?? finishRetainedLeave(copy);
 }
 
-async function finishRetainedLeave(copy: RetainedReplica, written?: DepartedFile | null, stopped = false): Promise<SharedSwitchOutcome> {
-  const only = stopped || inOlderFormat(copy.session), key = sharedMediaIdentity(), outcome = leaveRunningSharedSession(true, written ?? undefined);
+async function finishRetainedLeave(copy: RetainedReplica, written?: FileCopyWritten | null, stopped = false): Promise<SharedSwitchOutcome> {
+  const only = stopped || inOlderFormat(copy.session), key = sharedMediaIdentity(), outcome = leaveRunningSharedSession(true, written?.file.docId);
   if (!outcome.ok) return outcome;
   // why: once sharing has stopped, or for an older format, this copy is the only one the writer has
   if (only && !written) holdMergeBase(null);

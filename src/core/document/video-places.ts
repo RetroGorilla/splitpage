@@ -1,5 +1,5 @@
 import { archivedBeats } from "./archive.ts";
-import { normalizeVideoLink, videoLinkKey } from "./gallery.ts";
+import { normalizeVideoLink } from "./gallery.ts";
 import type { VideoLocation } from "./gallery.ts";
 import { isPlainObject } from "./plain-object.ts";
 
@@ -19,7 +19,7 @@ function fileLinks(doc: Readonly<Record<string, unknown>>) {
       for (const link of Array.isArray(list) ? list as unknown[] : []) {
         const read = isPlainObject(link) ? normalizeVideoLink(link) : null;
         if (read && !read.href) {
-          found.push({ key: JSON.stringify([row.id, videoLinkKey(read)]), link: link as Record<string, unknown>, location: read.location });
+          found.push({ key: JSON.stringify([row.id, read.name, read.size]), link: link as Record<string, unknown>, location: read.location });
         }
       }
     }
@@ -36,6 +36,10 @@ export function videoPlacesOf(doc: unknown): VideoPlaces {
   }
   for (const [key, { location }] of places) if (!location) places.delete(key);
   return places;
+}
+
+export function holdsVideoPlaces(held: VideoPlaces, wanted: VideoPlaces): boolean {
+  return [...wanted].every(([key, { location }]) => JSON.stringify(held.get(key)?.location) === JSON.stringify(location));
 }
 
 export function putVideoPlaces(doc: Readonly<Record<string, unknown>>, places: VideoPlaces): void {

@@ -1,24 +1,24 @@
-import type { NativeReplicaInvoke } from "../../../shared/native-replica.d.ts";
+import type { NativeMembershipRecord, NativeReplicaInvoke } from "../../../shared/native-replica.d.ts";
 import type { FileCopyProblem, SharedFileInfo } from "../../../shared/shared-file-copy.d.ts";
 import { fileKindFromName } from "../../../shared/file-names.ts";
 import { projectRecord } from "../../../shared/video-embed.ts";
 import { cloneState } from "../../core/document/clone.ts";
-import type { ExportDocument } from "../../core/document/export-document.ts";
-import { putVideoPlaces, videoPlacesOf } from "../../core/document/video-places.ts";
+import { holdsVideoPlaces, putVideoPlaces, videoPlacesOf } from "../../core/document/video-places.ts";
 import type { VideoPlaces } from "../../core/document/video-places.ts";
 import { createFileCopy } from "../../application/collaboration/file-copy.ts";
-import type { FileCopyWritten } from "../../application/collaboration/file-copy.ts";
+import type { FileCopyMode, FileCopyWritten } from "../../application/collaboration/file-copy.ts";
 import type { SharedDocumentSession } from "../../application/session/shared-session.ts";
 import { buildMarkdownProject, buildSplitpageFile, fileImagesMissing } from "../../adapters/formats/project-file.ts";
 import { makeDesktopHandle } from "../../adapters/desktop/desktop-handle.ts";
 import { mintDocId } from "../../adapters/identity/ids.ts";
 import { captureExportDocument } from "./export-capture.ts";
-import { documentLocation, setHome } from "./location-owner.ts";
+import { currentHome, documentLocation, setHome } from "./location-owner.ts";
 import { pictures } from "./ports/pictures.ts";
 import { confirmSavedNow } from "./save-owners.ts";
 import { documentReader } from "./ports/document.ts";
 
 let active: ReturnType<typeof createFileCopy> | undefined;
+let activePlaces: (() => VideoPlaces | undefined) | undefined;
 let view: { file: SharedFileInfo | null; problem: FileCopyProblem | null } = { file: null, problem: null };
 const listeners = new Set<() => void>();
 
@@ -38,22 +38,67 @@ export const sharedFileCopy = {
   }
 };
 
-export type DepartedFile = FileCopyWritten & { readonly places?: VideoPlaces };
+interface OutgoingPlaces { readonly places: VideoPlaces; readonly inFile: boolean }
 
-function withPlaces(captured: ExportDocument, places: VideoPlaces): ExportDocument {
-  const document = cloneState(captured.document);
-  putVideoPlaces(document, places);
-  return { ...captured, document };
+export interface CreatedShare {
+  readonly membership: NativeMembershipRecord;
+  readonly state: Uint8Array;
+  readonly complete: () => Promise<boolean>;
+  readonly outgoing?: OutgoingPlaces;
 }
 
-export function openSharedFileCopy(invoke: NativeReplicaInvoke, key: string, session: SharedDocumentSession, freshRevision?: number) {
+export function outgoingPlaces(): OutgoingPlaces {
+  const places = videoPlacesOf(documentReader.current());
+  return { places, inFile: holdsVideoPlaces(videoPlacesOf(currentHome().diskBase), places) };
+}
+
+function filled<T extends Readonly<Record<string, unknown>>>(source: T, places: VideoPlaces | undefined): T {
+  if (!places?.size) return source;
+  const document = cloneState(source) as T;
+  putVideoPlaces(document, places);
+  return document;
+}
+
+export function withFilePlaces<T extends Readonly<Record<string, unknown>>>(landing: T, leaving: boolean): T {
+  return leaving ? filled(landing, activePlaces?.()) : landing;
+}
+
+export function openSharedFileCopy(invoke: NativeReplicaInvoke, key: string, session: SharedDocumentSession, freshRevision?: number, outgoing?: OutgoingPlaces) {
   let closed = false;
   let owner: typeof active;
   let checked = false;
-  let places: VideoPlaces | undefined;
+  // why: the script a person shares can hold places they have not saved yet, so its own places come before the file's
+  let known = outgoing?.places;
+  let places = known;
+  let readFrom: string | null | undefined;
+  const ownPlaces = () => places;
+  function forgetRead() {
+    places = known;
+    readFrom = undefined;
+  }
   async function readPlaces() {
-    const read = await invoke(["file-copy-read", key]).catch(() => null);
-    return read?.kind === "file-copy-read" ? videoPlacesOf(projectRecord(new TextDecoder().decode(read.bytes ?? undefined))) : undefined;
+    const read = await invoke(["file-copy-read", key]);
+    if (read.kind === "file-copy") return;
+    if (read.kind !== "file-copy-read") throw new Error("The original file could not be read.");
+    places = videoPlacesOf(projectRecord(new TextDecoder().decode(read.bytes ?? undefined)));
+    readFrom = read.fingerprint;
+  }
+  async function capture(file: SharedFileInfo, mode: FileCopyMode) {
+    const newFile = mode === "new" || mode === "export";
+    const docId = newFile ? mintDocId() : file.docId;
+    if (!newFile && !places) await readPlaces();
+    const shared = session.readAt(() => captureExportDocument({ docId }));
+    const captured = newFile ? shared : { ...shared, document: filled(shared.document, places) };
+    await pictures.ensureBytes(fileImagesMissing(captured));
+    const missing = fileImagesMissing(captured).length;
+    const body = !newFile && fileKindFromName(file.name) === "md"
+      ? buildMarkdownProject(captured) : buildSplitpageFile(captured);
+    return { bytes: new TextEncoder().encode(body), missing, docId };
+  }
+  function send(bytes: Uint8Array, missing: number, mode: FileCopyMode, docId: string) {
+    return invoke(readFrom === undefined
+      ? ["file-copy-write", key, bytes, missing, mode, docId]
+      : ["file-copy-write", key, bytes, missing, mode, docId, readFrom]);
   }
   const readRevision = () => session.readAt((_document, revision) => revision);
   const ready = invoke(["file-copy-status", key]).then(result => {
@@ -66,22 +111,20 @@ export function openSharedFileCopy(invoke: NativeReplicaInvoke, key: string, ses
         const timer = setTimeout(run, delay);
         return () => clearTimeout(timer);
       },
-      async capture(file, mode) {
-        const newFile = mode === "new" || mode === "export";
-        const docId = newFile ? mintDocId() : file.docId;
-        if (!newFile) places ??= await readPlaces();
-        const shared = session.readAt(() => captureExportDocument({ docId }));
-        const captured = newFile || !places?.size ? shared : withPlaces(shared, places);
-        await pictures.ensureBytes(fileImagesMissing(captured));
-        const missing = fileImagesMissing(captured).length;
-        const body = !newFile && fileKindFromName(file.name) === "md"
-          ? buildMarkdownProject(captured) : buildSplitpageFile(captured);
-        return { bytes: new TextEncoder().encode(body), missing, docId };
-      },
+      capture,
       async write(bytes, missing, mode, docId) {
-        const result = await invoke(["file-copy-write", key, bytes, missing, mode, docId]);
-        // why: after a refused write or a new destination, the next write goes over a file whose places are not known yet
-        if (result.kind !== "file-copy-written" || mode === "new") places = undefined;
+        let result = await send(bytes, missing, mode, docId);
+        for (let tries = 0, file = owner?.info(); result.kind === "file-copy-stale" && file && tries < 2; tries++) {
+          forgetRead();
+          const again = await capture(file, mode);
+          if (closed || again.missing > missing) break;
+          result = await send(again.bytes, again.missing, mode, again.docId);
+        }
+        if (result.kind !== "file-copy-written") forgetRead();
+        else if (mode === "new") {
+          known = undefined;
+          forgetRead();
+        } else if (mode !== "export") readFrom = undefined;
         return result.kind === "file-copy-written" || result.kind === "file-copy-problem" || result.kind === "file-copy"
           ? result : { kind: "file-copy-problem", problem: "unavailable" };
       },
@@ -90,8 +133,9 @@ export function openSharedFileCopy(invoke: NativeReplicaInvoke, key: string, ses
         return result.kind === "file-copy" && !result.file;
       },
       publish
-    }, freshRevision);
+    }, outgoing?.inFile === false ? undefined : freshRevision);
     active = owner;
+    activePlaces = ownPlaces;
     owner.changed(readRevision());
   }).catch(() => {});
   const unsubscribe = session.subscribe(() => { owner?.changed(readRevision()); });
@@ -105,25 +149,23 @@ export function openSharedFileCopy(invoke: NativeReplicaInvoke, key: string, ses
       const result = await owner?.flush(true, mode === "new" ? "export" : "check");
       return typeof result === "string" ? result : owner?.info() && revision !== readRevision() ? "unavailable" : null;
     },
-    async beforeDeparture(reason: "leave" | "stop"): Promise<DepartedFile | null | false> {
+    async beforeDeparture(reason: "leave" | "stop") {
       await ready;
       if (!checked) {
         const chosen = await invoke(["file-copy-choice", key, "unavailable", reason]);
         return chosen.kind === "file-copy-choice" && chosen.choice === "continue" ? null : false;
       }
-      const original = owner?.info()?.docId;
-      const written = await owner?.beforeDeparture(async problem => {
+      return await owner?.beforeDeparture(async problem => {
         const chosen = await invoke(["file-copy-choice", key, problem, reason]);
         return chosen.kind === "file-copy-choice" ? chosen.choice : "cancel";
       }) ?? null;
-      return written && places && written.file.docId === original ? { ...written, places } : written;
     },
     dispose() {
       closed = true;
       unsubscribe();
       owner?.dispose();
       if (active === owner && active) {
-        active = undefined;
+        active = activePlaces = undefined;
         publish(null, null);
       }
     }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -25,10 +25,13 @@ const { openSolo, settle, splitCell, textOf, typeAt } = await import("./_solo-fo
 const { exportDocumentOf } = await import("../bootstrap/wiring/export-capture.ts");
 const { collaborationState } = await import("../bootstrap/wiring/collaboration-owner.ts");
 const { flushDraftNow } = await import("../bootstrap/wiring/recovery-owners.ts");
-const { currentHome } = await import("../bootstrap/wiring/location-owner.ts");
+const { migrateRows } = await import("../bootstrap/document-ports.ts");
+const { leaveRunningSharedSession } = await import("../bootstrap/wiring/shared-session.ts");
+const { currentHome, setHome } = await import("../bootstrap/wiring/location-owner.ts");
 const { appActions } = await import("../bootstrap/wiring/ports/actions.ts");
 const { retainedSharingControls } = await import("../bootstrap/wiring/retained-shared-script.ts");
 const { currentDocument, sharedSession } = await import("../bootstrap/wiring/session-owner.ts");
+const { unsavedChanges } = await import("../bootstrap/wiring/save-owners.ts");
 const { sharedEntry } = await import("../bootstrap/wiring/shared-entry.ts");
 const { sharedFileCopy } = await import("../bootstrap/wiring/shared-file-copy.ts");
 after(() => { delete globalThis.SPLITPAGE_COLLAB_UI; closeApp(); });
@@ -49,7 +52,9 @@ async function open(t, { format = "splitpage", body, read, choose } = {}) {
   openSolo(t, { title: "Pilot", rows: [linked("r1", "Hello"), linked("r2", "There")], archivedBeats: [linked("r3", "Cut")] });
   const directory = await mkdtemp(join(tmpdir(), "splitpage-file-places-"));
   const file = join(directory, "Pilot." + format), replacement = join(directory, "Copy.splitpage");
-  await writeFile(file, body ?? (format === "md" ? buildMarkdownProject : buildSplitpageFile)(exportDocumentOf(currentDocument())));
+  const saved = (format === "md" ? buildMarkdownProject : buildSplitpageFile)(exportDocumentOf(currentDocument()));
+  await writeFile(file, body ? body(saved) : saved);
+  const writes = [];
   const kit = serverHarness(t), run = kit.launch({ SPLITPAGE_DEPLOYMENT_ID: "local" });
   const port = await run.port(), address = "http://127.0.0.1:" + port;
   const state = { version: 2, windows: [], recents: [], sharedFileCopies: [] };
@@ -80,7 +85,10 @@ async function open(t, { format = "splitpage", body, read, choose } = {}) {
         assert.ok(choose, "asked about " + request[2]);
         return { kind: "file-copy-choice", choice: choose(request[2]) };
       }
-      if (operation === "file-copy-write") return copies.write(key, request[2], request[3], request[4], request[5], async () => replacement);
+      if (operation === "file-copy-write") {
+        writes.push(request[4]);
+        return copies.write(key, request[2], request[3], request[4], request[5], async () => replacement, request[6]);
+      }
       const result = await replicas.invoke(request);
       if (operation === "forget" && result.kind === "stored") await copies.releaseOrphan(key);
       return result;
@@ -97,6 +105,14 @@ async function open(t, { format = "splitpage", body, read, choose } = {}) {
     await rm(directory, { recursive: true, force: true, maxRetries: 4 });
   });
   return {
+    file, writes,
+    write: text => writeFile(file, text),
+    home: async () => setHome("file", { handle: null, name: "Pilot." + format, format, diskBase: migrateRows(projectRecord(await readFile(file, "utf8"))), lastModified: null }),
+    async reopen() {
+      await until(() => leaveRunningSharedSession(false).ok, undefined, 5000);
+      await until(async () => (await sharedEntry().enter({ deployment: "local", script: created.scriptId, relayUrl: "ws://127.0.0.1:" + port })).ok, undefined, 5000);
+      await until(() => sharedFileCopy.read().file, undefined, 5000);
+    },
     async share() {
       assert.equal(appActions.invoke("share-script", "menu").kind, "ran");
       const dialog = document.getElementById("share-script-modal"), start = dialog.querySelector("[data-share=start]");
@@ -144,6 +160,7 @@ for (const format of ["splitpage", "md"]) {
       const during = await h.read(), shown = placesOf(currentDocument()), theirs = placesOf((await h.coWriter()).document());
       await h.leave();
       const written = await h.read();
+      assert.equal(unsavedChanges(), false);
       assert.match(written.rows[0].audioText, new RegExp("Hello" + word));
       assert.deepEqual({
         shown, theirs, during: placesOf(during), written: placesOf(written), open: placesOf(currentDocument()), base: placesOf(currentHome().diskBase),
@@ -184,19 +201,68 @@ test("Stop sharing keeps the places in the original and in the open script", { t
   for (const doc of [await h.read(), currentDocument()]) assert.deepEqual(placesOf(doc), [...ALL, ...ALL, ...ALL]);
 });
 
-test("an original changed outside is still refused, and replacing it keeps the places it holds now", { timeout: 40_000 }, async t => {
-  const h = await open(t);
+const elsewhere = (word = "moved-shoot") => ALL.map(([name, place]) => [name, place.replace("private-shoot", word)]);
+const thrice = places => [...places, ...places, ...places];
+
+for (const reopened of [false, true]) {
+  test("an original changed outside is still refused, and replacing it keeps " + (reopened ? "the places it holds now" : "the places of the script that was shared"), { timeout: 40_000 }, async t => {
+    const h = await open(t);
+    await h.share();
+    await h.edit(" again");
+    if (reopened) {
+      await h.reopen();
+      await h.edit(" and");
+    }
+    const outside = await h.moveOutside();
+    await h.edit(" once");
+    assert.equal(sharedFileCopy.read().problem, "changed");
+    assert.equal(await h.text(), outside);
+    await sharedFileCopy.overwrite();
+    assert.equal(sharedFileCopy.read().problem, null);
+    assert.match((await h.read()).rows[0].audioText, /Hello once (and )?again/);
+    assert.deepEqual(placesOf(await h.read()), thrice(reopened ? elsewhere() : ALL));
+  });
+}
+
+for (const [name, body] of [
+  ["linked again", text => text.replaceAll("private-shoot", "old-shoot")],
+  ["linked for the first time", () => buildSplitpageFile(exportDocumentOf(migrateRows({ title: "Pilot", rows: [{ id: "r1", audioText: "Hello", visualText: "" }] })))]
+]) {
+  test("a file " + name + " and not saved before Share keeps its place, also with no edit after it", { timeout: 40_000 }, async t => {
+    const h = await open(t, { body });
+    await h.home();
+    await h.share();
+    await until(() => h.writes.length && sharedFileCopy.read().file, undefined, 8000);
+    await sharedFileCopy.retry();
+    assert.deepEqual(placesOf(await h.read()), thrice(ALL));
+    await h.edit(" again");
+    await h.leave();
+    for (const doc of [await h.read(), currentDocument(), currentHome().diskBase]) assert.deepEqual(placesOf(doc), thrice(ALL));
+    assert.deepEqual(h.leaked(), []);
+  });
+}
+
+test("a share whose places are all in the file writes nothing before an edit, and never reads the file", { timeout: 40_000 }, async t => {
+  const h = await open(t, { read: () => assert.fail("read") });
+  await h.home();
+  await h.share();
+  await new Promise(resolve => setTimeout(resolve, 2500));
+  assert.deepEqual(h.writes, []);
+  await h.edit(" again");
+  assert.deepEqual(placesOf(await h.read()), thrice(ALL));
+});
+
+test("Leave without updating a changed original opens the script with its places", { timeout: 40_000 }, async t => {
+  const h = await open(t, { choose: () => "continue" });
   await h.share();
   await h.edit(" again");
   const outside = await h.moveOutside();
-  await h.edit(" once");
-  assert.equal(sharedFileCopy.read().problem, "changed");
+  typeAt(splitCell("r1"), 5, " once");
+  await settle();
+  await h.leave();
   assert.equal(await h.text(), outside);
-  await sharedFileCopy.overwrite();
-  assert.equal(sharedFileCopy.read().problem, null);
-  const now = ALL.map(([name, place]) => [name, place.replace("private-shoot", "moved-shoot")]);
-  assert.match((await h.read()).rows[0].audioText, /Hello once again/);
-  assert.deepEqual(placesOf(await h.read()), [...now, ...now, ...now]);
+  assert.deepEqual(placesOf(currentDocument()), thrice(ALL));
+  assert.equal(currentHome().kind, "none");
 });
 
 test("a copy saved under a new name on Leave holds no places, and the changed original stays as it is", { timeout: 40_000 }, async t => {
@@ -226,25 +292,119 @@ test("a file saved under a new name while shared holds no places, and neither do
   assert.deepEqual(placesOf(await h.read()), [...ALL, ...ALL, ...ALL]);
 });
 
-test("an original that cannot be read as a script is still written, without places", { timeout: 40_000 }, async t => {
-  const h = await open(t, { body: "not a script" });
+test("a reopened script whose original is no script is still written, without places", { timeout: 40_000 }, async t => {
+  const h = await open(t);
   await h.share();
   await h.edit(" again");
-  await h.leave();
-  assert.deepEqual(placesOf(await h.read()), [...NONE, ...NONE, ...NONE]);
-  assert.equal(textOf(), "Hello again");
+  await h.reopen();
+  await h.write("not a script");
+  await sharedFileCopy.retry();
+  typeAt(splitCell("r1"), 5, " once");
+  await settle();
+  await sharedFileCopy.overwrite();
+  assert.match((await h.read()).rows[0].audioText, /Hello once again/);
+  assert.deepEqual(placesOf(await h.read()), thrice(NONE));
 });
 
-test("a failed read of the original never stops the write, and is tried again before the next one", { timeout: 40_000 }, async t => {
-  const answers = [() => { throw new Error("no answer"); }, () => ({ kind: "file-copy-problem", problem: "unavailable" })];
-  let reads = 0;
-  const h = await open(t, { read: real => { reads++; return (answers.shift() ?? real)(); } });
+for (const [name, answer] of [["throws", () => { throw new Error("no answer"); }], ["is refused", () => ({ kind: "file-copy-problem", problem: "unavailable" })]]) {
+  test("a read that " + name + " after reopening writes nothing, and the next write keeps the places", { timeout: 40_000 }, async t => {
+    let reads = 0;
+    const h = await open(t, { read: real => reads++ ? real() : answer() });
+    await h.share();
+    await h.edit(" again");
+    await h.reopen();
+    const before = await h.text(), writes = h.writes.length;
+    await h.edit(" once");
+    assert.equal(sharedFileCopy.read().problem, "unavailable");
+    assert.equal(h.writes.length, writes);
+    assert.equal(await h.text(), before);
+    assert.match(textOf(), /Hello once again/);
+    await sharedFileCopy.retry();
+    assert.equal(sharedFileCopy.read().problem, null);
+    assert.match((await h.read()).rows[0].audioText, /Hello once again/);
+    await h.leave();
+    for (const doc of [await h.read(), currentDocument()]) assert.deepEqual(placesOf(doc), thrice(ALL));
+  });
+}
+
+for (const [name, away] of [
+  ["is away", async (h, real) => { await rename(h.file, h.file + ".away"); const got = await real(); await rename(h.file + ".away", h.file); return got; }],
+  ["holds another version", async (h, real) => { const mine = await h.text(); await h.moveOutside(); const got = await real(); await h.write(mine); return got; }]
+]) {
+  for (const always of [false, true]) {
+    test("an original that " + name + (always ? " at every read" : " at the first read") + (always ? " is not written, and the tries end" : " after reopening is read again before the write"), { timeout: 40_000 }, async t => {
+      let reads = 0, fails = always;
+      const h = await open(t, { read: async real => !reads++ || fails ? away(h, real) : real() });
+      await h.share();
+      await h.edit(" again");
+      await h.reopen();
+      const before = await h.text();
+      await h.edit(" once");
+      if (always) {
+        assert.equal(sharedFileCopy.read().problem, "unavailable");
+        assert.equal(await h.text(), before);
+        assert.equal(reads, 3);
+        fails = false;
+        await sharedFileCopy.retry();
+      }
+      assert.equal(sharedFileCopy.read().problem, null);
+      assert.match((await h.read()).rows[0].audioText, /Hello once again/);
+      assert.deepEqual(placesOf(await h.read()), thrice(ALL));
+    });
+  }
+}
+
+test("edits by both writers during the read of a reopened original are written", { timeout: 40_000 }, async t => {
+  let during;
+  const h = await open(t, { read: async real => { const got = await real(); await during?.(); return got; } });
   await h.share();
   await h.edit(" again");
-  assert.match((await h.read()).rows[0].audioText, /Hello again/);
-  assert.equal(sharedFileCopy.read().problem, null);
+  await h.reopen();
+  const theirs = await h.coWriter();
+  during = async () => {
+    during = null;
+    typeAt(splitCell("r1"), 5, " mid");
+    assert.equal(theirs.commands.removeRows(["r2"]).kind, "written");
+    await until(() => currentDocument().rows.length === 1, undefined, 5000);
+  };
+  await sharedFileCopy.retry();
   await h.edit(" once");
-  assert.match((await h.read()).rows[0].audioText, /Hello once again/);
   await h.leave();
-  assert.equal(reads, 3);
+  const doc = await h.read();
+  assert.equal(doc.rows[0].audioText, "Hello once mid again");
+  assert.equal(currentDocument().rows[0].audioText, "Hello once mid again");
+  assert.deepEqual(doc.rows.map(row => row.id), ["r1"]);
+  for (const place of [doc, currentDocument(), currentHome().diskBase]) assert.deepEqual(placesOf(place), [...ALL, ...ALL]);
+});
+
+async function waitingRead(t) {
+  let go, reading = false, held = false;
+  const gate = new Promise(resolve => { go = resolve; });
+  const h = await open(t, { read: async real => { const got = await real(); if (held) { reading = true; await gate; } return got; } });
+  await h.share();
+  await h.edit(" again");
+  await h.reopen();
+  held = true;
+  const edit = h.edit(" once");
+  await until(() => reading, undefined, 5000);
+  return { ...h, edit, go };
+}
+
+test("another script opens while the original is read: nothing is written", { timeout: 40_000 }, async t => {
+  const h = await waitingRead(t);
+  const before = await h.text(), writes = h.writes.length;
+  await until(() => leaveRunningSharedSession(false).ok, undefined, 5000);
+  h.go();
+  await h.edit;
+  assert.equal(h.writes.length, writes);
+  assert.equal(await h.text(), before);
+});
+
+test("Save as and Leave during the read of the original keep its places and give the new file none", { timeout: 40_000 }, async t => {
+  const h = await waitingRead(t);
+  const saveAs = sharedFileCopy.saveAs(), leave = h.leave();
+  h.go();
+  await Promise.all([h.edit, saveAs, leave]);
+  assert.deepEqual(placesOf(await h.read()), thrice(ALL));
+  for (const doc of [await h.read(h.replacement), currentHome().diskBase, currentDocument()]) assert.deepEqual(placesOf(doc), thrice(NONE));
 });

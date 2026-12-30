@@ -97,8 +97,8 @@
     {
       "label": "leaving lands a copy taken before the bindings restarted",
       "file": "src/bootstrap/wiring/shared-session.ts",
-      "find": "    const current = now.backend.landing();\n    const copy = ",
-      "replace": "    const current = null;\n    const copy = ",
+      "find": "    const current = now.backend.landing();\n    landed = ports.migrate",
+      "replace": "    const current = null;\n    landed = ports.migrate",
       "tests": [
         "tests/bootstrap/shared-switch.test.ts"
       ]

@@ -57,7 +57,7 @@ The Stage 4 and 5 plan of 2026-11-23 (sharing, joining, version history and pres
 | This plan | What the first version does instead |
 | --- | --- |
 | Individually named invitations, one per person (sections 1, 2 and 9) | One guest link per script and a separate owner credential. **Reset link** replaces per-person revocation |
-| "A shared instance must not remain attached to an automatic file writer" (section 3) | The desktop that shared a saved file keeps it current with a [one-way copy](collaboration/native-adapter-design.md#the-desktop-file-copy-stage-4-part-8). Only the local places of linked files are read back from it |
+| "A shared instance must not remain attached to an automatic file writer" (section 3) | The desktop that shared a saved file keeps it current with a [one-way copy](collaboration/native-adapter-design.md#the-desktop-file-copy-stage-4-part-8). Only the local places of linked files are read back from it, when a shared script is opened again |
 | History snapshots stay as checkpoints only (section 3) | The relay keeps [version history](collaboration/native-adapter-design.md#relay-version-history-stage-4-part-11a) |
 | Presence is names and connection state; carets optional (section 1) | Names, positions on the Rundown strip, a jump to a person's beat, a Writer sign, and remote carets and selections in Split and Writer are in |
 | Automatic reclamation is outside the first version (section 6) | Relay storage v9 keeps every successful changed store. Published v8 versions stay readable |

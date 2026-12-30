@@ -76,12 +76,28 @@ test("writes are checked, reserve the source path, and remember a fingerprint ac
 test("a read gives the original's bytes, and a missing or unreadable original is no error", async t => {
   const h = await setup(t);
   const service = h.reopen();
-  assert.deepEqual(await service.read(key), { kind: "file-copy-read", bytes: await readFile(h.absPath) });
+  assert.deepEqual(await service.read(key), { kind: "file-copy-read", bytes: await readFile(h.absPath), fingerprint: fileFingerprint(await readFile(h.absPath)) });
   assert.deepEqual(await service.read("different/script"), { kind: "file-copy", file: null });
   await rm(h.absPath);
-  assert.deepEqual(await service.read(key), { kind: "file-copy-read", bytes: null });
+  assert.deepEqual(await service.read(key), { kind: "file-copy-read", bytes: null, fingerprint: null });
   await mkdir(h.absPath);
   assert.deepEqual(await service.read(key), { kind: "file-copy-problem", problem: "unavailable" });
+});
+
+test("a write replaces only the bytes its places were read from", async t => {
+  const h = await setup(t);
+  const service = h.reopen(), original = await readFile(h.absPath), now = fileFingerprint(original);
+  for (const readFrom of [null, fileFingerprint(h.body("Another version"))]) {
+    assert.deepEqual(await service.write(key, h.body("Edited"), 0, "check", docId, h.neverPick, readFrom), { kind: "file-copy-stale" });
+    assert.deepEqual(await readFile(h.absPath), original);
+  }
+  assert.equal((await service.write(key, h.body("Edited"), 0, "check", docId, h.neverPick, now)).kind, "file-copy-written");
+  const outside = h.body("Outside");
+  await writeFile(h.absPath, outside);
+  assert.deepEqual(await service.write(key, h.body("Again"), 0, "check", docId, h.neverPick, fileFingerprint(outside)), { kind: "file-copy-problem", problem: "changed" });
+  assert.deepEqual(await service.write(key, h.body("Again"), 0, "overwrite", docId, h.neverPick, now), { kind: "file-copy-stale" });
+  assert.deepEqual(await readFile(h.absPath), outside);
+  assert.equal((await service.write(key, h.body("Again"), 0, "overwrite", docId, h.neverPick, fileFingerprint(outside))).kind, "file-copy-written");
 });
 
 test("retry after a state write failure recognizes the file copy's own write", async t => {

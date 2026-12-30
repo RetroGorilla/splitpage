@@ -74,6 +74,7 @@ async function harness(directory: string, failure: "changed" | "unavailable" | "
   const invoke: NativeReplicaInvoke = async request => {
     if (request[0] === "note-shared") return noteFails ? { kind: "failed", reason: "io" } : { kind: "stored" };
     if (request[0] === "file-copy-status") return copies.status(name);
+    if (request[0] === "file-copy-read") return copies.read(name);
     if (request[0] === "file-copy-choice") {
       assert.equal(request[2], failure);
       assert.equal(request[3], departure);
@@ -92,7 +93,7 @@ async function harness(directory: string, failure: "changed" | "unavailable" | "
     if (request[0] === "file-copy-write") {
       modes.push(request[4]);
       if (fault) return { kind: "file-copy-problem", problem: "unavailable" };
-      return copies.write(name, request[2], request[3], request[4], request[5], async () => replacement);
+      return copies.write(name, request[2], request[3], request[4], request[5], async () => replacement, request[6]);
     }
     const result = await made.invoke(request);
     if (request[0] === "forget" && result.kind === "stored") {
