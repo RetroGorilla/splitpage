@@ -1,8 +1,7 @@
-import * as Y from "yjs";
+import type * as Y from "yjs";
 import type { UndoHold } from "../../../application/editing/undo-control.ts";
-import { nativeBrollUndoFilter } from "./broll-claims.ts";
 import { keepRemovedLineWords } from "./removed-lines.ts";
-import { nativeTagEntryUndoFilter } from "./tag-entry-undo.ts";
+import { trackNativeChanges } from "./shot-undo.ts";
 import { observeNativePress, withNativeCommand } from "./script.ts";
 import type { NativeScript, NativeEditingScript } from "./script.ts";
 import { nativeAvailability, resolveNativeUndoSelection, snapshotNativeUndoAnchor } from "./text-commands.ts";
@@ -60,12 +59,8 @@ export function takeStep<Item>(
 
 export function openNativeUndo(script: NativeScript) {
   const { meta, order, segments, beats, visuals, headings, names, comments, replies, people, tags, shots, packaging } = script.roots;
-  const allowsBrollUndo = nativeBrollUndoFilter(script.doc), allowsTagUndo = nativeTagEntryUndoFilter(script.doc);
-  const manager = new Y.UndoManager([meta, order, segments, beats, visuals, headings, names, comments, replies, people, tags, shots, packaging], {
-    trackedOrigins: new Set([script.origin]),
-    captureTimeout: Infinity,
-    deleteFilter: item => allowsBrollUndo(item) && allowsTagUndo(item)
-  });
+  const manager = trackNativeChanges(script.doc, shots,
+    [meta, order, segments, beats, visuals, headings, names, comments, replies, people, tags, shots, packaging], script.origin);
   return openEditingUndo(script, manager, (direction, stop) => {
     if (!stop) return manager[direction]();
     const steps = direction === "undo" ? manager.undoStack : manager.redoStack;

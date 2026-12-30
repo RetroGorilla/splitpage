@@ -1,11 +1,12 @@
+import type { UndoManager } from "yjs";
 import { takeStep } from "../native/undo-commands.ts";
 import type { NativeUndoStop } from "../native/undo-commands.ts";
 import { copyBounds, localCopyOffset } from "./runtime.ts";
-import type { Format4Text, Format4Doc, trackFormat4Changes } from "./runtime.ts";
+import type { Format4Text, Format4Doc } from "./runtime.ts";
 import type { NativeDeltaItem } from "../native/inline.ts";
 interface HistoryOwner {
   doc: Format4Doc;
-  undoManager: ReturnType<typeof trackFormat4Changes>;
+  undoManager: UndoManager;
 }
 export const LOCAL = "local",
   ALLOC = "alloc";

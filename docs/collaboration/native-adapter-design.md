@@ -1443,7 +1443,10 @@ the tracked origin (section 2).
   unjoin takes effect (E14).
 - After two writes at once to one field, the winner's undo leaves it empty: rank, status, join (E15) and beat extra fields.
 - Undoing a creation removes everything written into it, seen or unseen (E11, E14); see section 10 for a row cut
-  and restored meanwhile.
+  and restored meanwhile. B-roll shots are the exception (Owner, 2026-12-29): when the undoer has received a detail
+  someone else put on the shot, the shot stays with all its details, and Redo links the line to it again. A detail
+  still on its way is lost with the shot. The undo manager's `deleteFilter` decides this while Undo runs and stores
+  nothing (`shot-undo.ts`).
 
 ## 5. Accepted losses
 
@@ -1893,9 +1896,16 @@ document updates and relative positions. Rule ids such as U14 are from
 
 **Accepted Split Visual B-roll outcomes.** After two concurrent closes and one creator's undo, a literal `B-roll:` can
 reappear beside the surviving label. Both creators undoing can restore two copies of the literal marker, as in the
-double-delete result above. If two people close offline, a third person sees only the first shot and adds a note, and
-the first creator then undoes after sync, the surviving shot does not carry that note. The same record-creation undo
-behavior is listed above. The visual embed and shot record use the existing shared format.
+double-delete result above. The visual embed and shot record use the existing shared format.
+
+**Undoing a line whose shot someone else wrote on** (Owner, 2026-12-29; until then the shot and the other person's
+details went). The shot stays when any client id other than the undoer's has a live value on it that differs from what
+the undoer wrote there. Undo history lasts as long as the open document, which keeps its client id through a reconnect;
+after reopening there is nothing left to undo. The same person writing from another device or an earlier session counts
+as someone else, so the details stay. If two people close offline, a third sees only the first shot and adds a note,
+and the first creator undoes after sync, that shot now stays and folds with the surviving one, note included. Once the
+line's text is undone too, the shot is left over in the B-roll list with the line's last name and description.
+[Shot undo tests](../../tests/adapters/collab/native/shot-undo.test.ts).
 
 **Redo after another person closed the line.** Both formats keep the `brollMarker` mark on the `:` through Undo, so a
 second close of the same text claims the same line. The two labels and records fold into one. Where the first record

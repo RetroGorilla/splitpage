@@ -708,6 +708,31 @@ test("shared: Redo leaves one label and the co-writer's shot on a line they turn
   assert.deepEqual([script(), currentDocument().brollShots], written);
 });
 
+test("shared: undoing a B-roll line keeps the Filmed mark and note a co-writer put on its shot", async t => {
+  await open(t, true);
+  type(cellOf("visualText"), 0, "B-roll: drone");
+  await click(cellOf("audioText", "r2"));
+  const [[id]] = shots();
+  assert.equal(hook.nativePeer.registry({ kind: "set", collection: "shots", ids: [id], fields: { status: "shot", notes: "Dawn" } }).kind, "written");
+  await settled();
+  const listed = () => currentBrollRecords().brollEntries().map(({ name, status, notes, orphaned }) => [name, status, notes, orphaned]);
+  const same = () => {
+    const { app, peer } = hook.read();
+    assert.deepEqual(app, peer);
+  };
+  await undo();
+  assert.deepEqual([script()[0][0], listed()], ["B-roll: drone", [["drone", "shot", "Dawn", false]]]);
+  await click(cellOf("visualText"));
+  await click(cellOf("audioText", "r2"));
+  assert.deepEqual([script()[0][0], listed()], ["B-roll: drone", [["drone", "shot", "Dawn", false]]]);
+  same();
+  const presses = await pressUntil(undo, () => script()[0][0] === "");
+  assert.deepEqual(listed(), [["drone", "shot", "Dawn", true]]);
+  for (let i = 0; i <= presses; i++) await redo();
+  assert.deepEqual([script()[0][0], listed(), shots()], ["B-roll: drone", [["drone", "shot", "Dawn", false]], [[id, "drone"]]]);
+  same();
+});
+
 test("shared: one narration edit gives two waiting beats their shots", async t => {
   await open(t, true, "", "");
   for (const [beat, name] of [["r1", "drone"], ["r2", "pier"]]) {
