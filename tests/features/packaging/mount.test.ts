@@ -751,6 +751,25 @@ test("a shared version restore while a thumbnail is being marked up closes the e
   assert.deepEqual(s.f.notices.shown.map((n) => n.message), ["The shared script was restored to an earlier version while you were marking it up, so your marks weren’t saved."]);
 });
 
+test("an earlier restore leaves an open markup alone when it is dismissed, and a later one still closes it", async (t) => {
+  const s = setup(t);
+  s.f.collaboration.enter();
+  s.f.collaboration.noteRestore(7);
+  s.tile("K1").querySelector<HTMLButtonElement>('[data-act="markup"]')?.click();
+  await settle();
+  s.f.collaboration.setLocalPending(true);
+  s.f.collaboration.dismissRestore();
+  assert.equal(s.q(".pk-markup").hidden, false);
+  assert.deepEqual(s.f.notices.shown, []);
+  s.f.collaboration.noteRestore(9);
+  assert.equal(s.q(".pk-markup").hidden, true);
+  assert.equal(s.f.notices.shown.length, 1);
+  s.tile("K1").querySelector<HTMLButtonElement>('[data-act="markup"]')?.click();
+  s.f.collaboration.leave();
+  assert.equal(s.q(".pk-markup").hidden, false);
+  assert.equal(s.f.notices.shown.length, 1);
+});
+
 test("markup Done writes nothing once the document it was opened on is no longer the one held", async (t) => {
   const s = setup(t);
   s.tile("K1").querySelector<HTMLButtonElement>('[data-act="markup"]')?.click();

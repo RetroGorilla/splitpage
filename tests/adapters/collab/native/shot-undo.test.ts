@@ -239,6 +239,57 @@ for (const [storage, state] of Object.entries(STORAGE)) {
     }
   });
 
+  const loseNames = (ann: Session, ben: Session) => {
+    const { id } = only(ben);
+    for (const [session, name] of [[ann, "pier"], [ben, "quay"]] as const) {
+      written(session.commands.changeRegistry({ kind: "renameScriptShot", id, rowId: "A", previous: "drone", name }));
+      session.stopCapturing();
+    }
+    meet(ann, ben);
+    for (const session of [ann, ben]) { written(session.commands.undo()); meet(ann, ben); }
+    assert.equal(ben.brollClaimState(id), "unnamed");
+    return id;
+  };
+
+  test(`${storage}: undoing a line whose shot lost its stored name writes the line's words only on a shot that stays`, t => {
+    for (const [annId, benId] of IDS) for (const noted of [true, false]) {
+      const { ann, ben } = people(t, state(), annId, benId);
+      addLine(ben);
+      ben.stopCapturing();
+      meet(ann, ben);
+      const id = loseNames(ann, ben), name = words(ben).slice("[B-roll:] ".length);
+      if (noted) set(ann, { notes: "Dawn" });
+      meet(ann, ben);
+      written(ben.commands.undo());
+      meet(ann, ben);
+      assert.equal(ben.brollClaimState(id), noted ? "named" : undefined);
+      assert.deepEqual(shots(ben).map(shot => [shot.id, shot.name, shot.notes]), noted ? [[id, name, "Dawn"]] : []);
+    }
+  });
+
+  test(`${storage}: when both closes of a line lost their stored names, undoing one leaves the other's shot to carry on`, t => {
+    for (const [annId, benId] of IDS) for (const undoer of ["ann", "ben"] as const) {
+      const both = people(t, state(), annId, benId), { ann, ben } = both, session = both[undoer];
+      type(ben);
+      meet(ann, ben);
+      const mine: Record<string, string> = {};
+      for (const who of ["ann", "ben"] as const) {
+        written(both[who].commands.closeBroll("A"));
+        both[who].stopCapturing();
+        mine[who] = only(both[who]).id;
+      }
+      meet(ann, ben);
+      loseNames(ann, ben);
+      set(both[undoer === "ann" ? "ben" : "ann"], { notes: "Dawn" });
+      meet(ann, ben);
+      written(session.commands.undo());
+      meet(ann, ben);
+      const other = mine[undoer === "ann" ? "ben" : "ann"];
+      assert.deepEqual([...session.ydoc.getMap("shots").keys()], [other]);
+      assert.deepEqual([label(ben), only(ben).id, only(ben).notes], [other, other, "Dawn"]);
+    }
+  });
+
   test(`${storage}: undoing another record's creation is unchanged`, t => {
     const { ann, ben } = people(t, state());
     written(ben.commands.changeRegistry({ kind: "create", collection: "people", fields: { name: "Cy" } }));

@@ -542,7 +542,7 @@ function requestDraftFlush(tab: DesktopMainTab | null | undefined, budgetMs: num
     const contents = tab.view.webContents;
     const reqId = ++draftFlushReqId;
     const timer = setTimeout(() => {
-      if (pendingDraftFlushes.delete(reqId)) resolve({ ok: false, code: "EBUSY" });
+      if (pendingDraftFlushes.delete(reqId)) resolve({ ok: false, code: "NO_ANSWER" });
     }, budgetMs);
     pendingDraftFlushes.set(reqId, (result) => {
       clearTimeout(timer);
@@ -1735,21 +1735,27 @@ function noticeFileBeingSaved(w: DesktopMainWindow, name: string, here: boolean)
   }).catch(() => {});
 }
 
-function routeOpenPath(absPath: unknown, opts?: OpenPathOptions): OpenPathResult | Promise<OpenPathResult> {
-  const o = opts || {};
+function routeToHolder(absPath: unknown, opts?: OpenPathOptions):
+  { free: string } | { free: null; answer: OpenPathResult | Promise<OpenPathResult> } {
   const copy = typeof absPath === "string" ? fileCopies?.recorded(absPath) : undefined;
-  if (copy) return routeFileCopy(copy, opts);
+  if (copy) return { free: null, answer: routeFileCopy(copy, opts) };
   const resolved = fileKeys.resolveFile(absPath);
-  if (!resolved) return null;
+  if (!resolved) return { free: null, answer: null };
   const linkedCopy = fileCopies?.forPath(resolved);
-  if (linkedCopy) return routeFileCopy(linkedCopy, opts, resolved);
-  if (fileCopies?.reserved(resolved)) return null;
+  if (linkedCopy) return { free: null, answer: routeFileCopy(linkedCopy, opts, resolved) };
+  if (fileCopies?.reserved(resolved)) return { free: null, answer: null };
 
   const existing = unreachableTabs.open(tabOnFile(resolved));
-  if (existing) {
-    tabCommands.cancelClose(existing);
-    return { where: existing.id === o.fromTabId ? "this-tab" : "other-tab", tabId: existing.id };
-  }
+  if (!existing) return { free: resolved };
+  tabCommands.cancelClose(existing);
+  return { free: null, answer: { where: existing.id === opts?.fromTabId ? "this-tab" : "other-tab", tabId: existing.id } };
+}
+
+function routeOpenPath(absPath: unknown, opts?: OpenPathOptions): OpenPathResult | Promise<OpenPathResult> {
+  const o = opts || {};
+  const held = routeToHolder(absPath, opts);
+  if (held.free === null) return held.answer;
+  const resolved = held.free;
 
   const w = windowForOpening(o.fromWindowId);
   if (!w) return null;
@@ -1895,19 +1901,8 @@ function flushPendingPayload(tab: DesktopMainTab, opts?: { force: boolean }) {
 }
 
 function routeLaunchFile(absPath: string, w = firstWindowRecord()) {
-  const copy = fileCopies?.recorded(absPath);
-  if (copy) { void routeFileCopy(copy); return; }
-  const resolved = fileKeys.resolveFile(absPath);
-  if (!resolved) return;
-  const linkedCopy = fileCopies?.forPath(resolved);
-  if (linkedCopy) { void routeFileCopy(linkedCopy, undefined, resolved); return; }
-  if (fileCopies?.reserved(resolved)) return;
-
-  const existing = unreachableTabs.open(tabOnFile(resolved));
-  if (existing) {
-    tabCommands.cancelClose(existing);
-    return;
-  }
+  const { free: resolved } = routeToHolder(absPath);
+  if (resolved === null) return;
 
   const target = w ? tabs.get(w.activeTabId) : null;
   if (target && !target.closeKeepingDraft && target.source.kind === "blank" && target.pristine && !target.pendingPayload && !draftsHasDraft(target.id)) {

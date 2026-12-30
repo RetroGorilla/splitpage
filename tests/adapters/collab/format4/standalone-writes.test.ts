@@ -15,6 +15,7 @@ import { scriptCellOf } from "../../../../src/bootstrap/richtext.ts";
 import { fileTitleChange } from "../../../../src/core/document/file-title.ts";
 import type { DocumentShape } from "../../../../src/core/document/validated.ts";
 import { registryKey } from "../../../../src/core/document/tags.ts";
+import { renameRegistryTag } from "../../../../src/core/production/records.ts";
 import { written } from "../native/restore-harness.ts";
 
 after(() => { dom.window.close(); });
@@ -56,6 +57,23 @@ function type(session: ReturnType<typeof solo>["session"], offset: number, text:
 const plainTags = (session: Pick<ReturnType<typeof solo>["session"], "document">) =>
   session.document().productionTags.map(tag => Object.fromEntries(Object.entries(tag ?? {}).sort()));
 const sorted = (tags: readonly Record<string, unknown>[]) => tags.map(tag => Object.fromEntries(Object.entries(tag).sort()));
+
+test("renaming one prop of a shot stores no id for another that stands only in the text", t => {
+  const { session, writes } = solo(t, {
+    rows: [{ id: "A", audioText: '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="Rope">Rope</span>', visualText: "" }],
+    productionTags: [{ ...CAMERA }, { id: "t_rope", cat: "prop", name: "Rope", owner: "", notes: "", status: "needed" }],
+    brollShots: [{ id: "bs1", name: "Wide", origin: "list", props: [{ id: "t_rope", name: "Rope" }, { id: "t_one", name: "Camera" }] }]
+  });
+  written(session.commands.changeRegistry({ kind: "remove", collection: "tags", ids: ["t_rope"] }));
+  const before = session.document(), rope = before.productionTags.find(tag => tag?.name === "Rope")?.id;
+  assert.ok(rope && !session.ydoc.getMap("tags").has(rope), "Rope is shown with an id that has no record");
+  written(writes.renameTag({ changes: changeSet({ docFields: ["productionTags", "brollShots"] }), apply: doc => {
+    renameRegistryTag(doc, "prop", "Camera", "Lens");
+  } }, scriptCellOf));
+  const props = session.ydoc.getMap<Y.Map<Y.Map<unknown>>>("shots").get("bs1")?.get("props");
+  assert.deepEqual([...props?.keys() ?? []].sort(), ["n:" + JSON.stringify("rope"), "t_one"]);
+  assert.deepEqual(session.document().brollShots[0]?.props, [{ id: rope, name: "Rope" }, { id: "t_one", name: "Lens" }]);
+});
 
 test("registry healing writes a new title, category and details of an existing tag and leaves its neighbour alone", t => {
   const { session, writes } = solo(t);

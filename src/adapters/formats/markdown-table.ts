@@ -1,7 +1,8 @@
 import markdownit from "markdown-it";
+import type { LeftOutColumns } from "../../application/formats/import-formats.ts";
 import type { RowMedia } from "./markdown-media.ts";
 import { MEDIA_LINES_META_RE, takeRowMedia } from "./markdown-media.ts";
-import { audioColumn, visualColumn } from "./script-column.ts";
+import { audioColumn, leftOutColumns, visualColumn } from "./script-column.ts";
 
 export interface MarkdownTableRow {
   readonly media?: readonly RowMedia[];
@@ -37,6 +38,11 @@ export function columnIndicesFromHeader(header: readonly string[], body: readonl
   if (visualIdx !== -1 && audioIdx === -1) audioIdx = visualIdx === 0 ? 1 : 0;
   else if (audioIdx !== -1 && visualIdx === -1) visualIdx = audioIdx === 0 ? 1 : 0;
   return { visualIdx: visualIdx, audioIdx: audioIdx };
+}
+
+export function tableColumns(header: readonly string[], body: readonly (readonly string[])[]): ColumnIndices & { readonly startIdx: 0 | 1 } {
+  const named = columnIndicesFromHeader(header, body);
+  return named.visualIdx === -1 ? { visualIdx: 0, audioIdx: 1, startIdx: 0 } : { ...named, startIdx: 1 };
 }
 
 function splitTableRowCells(line: string): string[] {
@@ -75,7 +81,7 @@ export function markdownExportScript(text: unknown): string {
   return text as string;
 }
 
-export function parseMarkdownTable(text: unknown, opts?: { readonly keepEmpty?: boolean } | null): MarkdownTableRow[] {
+export function parseMarkdownTable(text: unknown, opts?: { readonly keepEmpty?: boolean; readonly leftOut?: LeftOutColumns | undefined } | null): MarkdownTableRow[] {
   const keepEmpty = !!(opts && opts.keepEmpty);
   const script = markdownExportScript(text).replace(/\r\n/g, "\n");
   const withoutTitle = script.replace(/^# [^\n]*\n[ \t]*\n/, "");
@@ -93,23 +99,23 @@ export function parseMarkdownTable(text: unknown, opts?: { readonly keepEmpty?: 
   });
   const first = rows[0];
   if (!first) return [];
-  let visualIdx = 0, audioIdx = 1, startIdx = 0, statusIdx = -1;
   const rawHeader = first.map(function (c) { return c.toLowerCase(); });
   const parser = hasDivider ? markdownit({ html: true }) : null;
-  const header = parser ? first.map(c => (parser.parseInline(c, {})[0]?.children ?? [])
+  const titles = parser ? first.map(c => (parser.parseInline(c, {})[0]?.children ?? [])
     .filter(token => token.type === "text" || token.type === "code_inline")
-    .map(token => token.content).join("").trimEnd().replace(/:$/, "").toLowerCase()) : rawHeader;
-  const idxs = columnIndicesFromHeader(header, rows.slice(1));
-  if (idxs.visualIdx !== -1 || idxs.audioIdx !== -1) {
-    startIdx = 1;
-    if (idxs.visualIdx !== -1) visualIdx = idxs.visualIdx;
-    if (idxs.audioIdx !== -1) audioIdx = idxs.audioIdx;
-    statusIdx = header.findIndex(function (c) { return c.trim() === "status"; });
-  }
+    .map(token => token.content).join("").trimEnd()) : first;
+  const header = parser ? titles.map(c => c.replace(/:$/, "").toLowerCase()) : rawHeader;
+  const { visualIdx, audioIdx, startIdx } = tableColumns(header, rows.slice(1));
+  const statusIdx = startIdx ? header.findIndex(function (c) { return c.trim() === "status"; }) : -1;
   const out: MarkdownTableRow[] = [];
   const layout = rawHeader.join("|");
   const exported = layout === MD_EXPORT_TABLE_HEADER;
   const listsMedia = exported && lines.slice(0, lines.findIndex(l => l.includes("|"))).some(l => MEDIA_LINES_META_RE.test(l));
+  if (opts?.leftOut && (startIdx || hasDivider)) {
+    const body = rows.slice(1).filter(row => row.join("|").toLowerCase() !== layout);
+    const names = leftOutColumns(titles, c => c === visualIdx || c === audioIdx, c => body.map(row => row[c] ?? ""), MD_OWN_TABLE_HEADERS.includes(layout));
+    if (names.length) opts.leftOut(names);
+  }
   for (let i = startIdx; i < rows.length; i++) {
     const row = rows[i] ?? [];
     if (MD_OWN_TABLE_HEADERS.includes(layout) && row.map(c => c.toLowerCase()).join("|") === layout) continue;

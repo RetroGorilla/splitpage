@@ -3,6 +3,8 @@ import type { GalleryOverflow } from "../../core/document/gallery.ts";
 import { fileKindFromName } from "../../../shared/file-names.ts";
 import { exportedTitle } from "../../core/text/markdown-name.ts";
 import { galleryOverflowNotice } from "../effects/gallery-overflow.ts";
+import { leftOutNotice } from "../effects/left-out-columns.ts";
+import { plural } from "../../../shared/text.ts";
 import type { createProjectRead } from "./opening-waits.ts";
 import { NO_DESTINATION } from "./ports.ts";
 import type { LocalFileOpening, LocalFilesOwnerPorts } from "./local-files-ports.ts";
@@ -39,6 +41,8 @@ async function loadFileIntoEditor(file: LocalFileData | null | undefined, handle
   let newRows: ImportedRow[] | undefined, newTitle: string | null = null;
   const finishRead = reading("Reading " + (file as LocalFileData).name + "…");
   let release = finishRead, refused = false;
+  const leftOut: string[] = [];
+  const noteLeftOut = (names: readonly string[]) => { leftOut.push(...names); };
   function takeTurn(): boolean {
     const admitted = admit(permitted, finishRead);
     if (admitted) release = admitted.release;
@@ -47,19 +51,19 @@ async function loadFileIntoEditor(file: LocalFileData | null | undefined, handle
   }
   try {
     if (kind === "docx") {
-      const parsed = await docxToRows(file as LocalFileData, takeTurn);
+      const parsed = await docxToRows(file as LocalFileData, takeTurn, noteLeftOut);
       if (refused || !current()) return false;
       newTitle = parsed.title;
       newRows = parsed.rows;
     } else if (kind === "csv") {
       const csvText = await ports.files.text(file as LocalFileData);
       if (!active()) return false;
-      newRows = csvToRows(csvText);
+      newRows = csvToRows(csvText, noteLeftOut);
     } else {
       const text = await ports.files.text(file as LocalFileData);
       if (!active()) return false;
       const mode = detectTwoColumnFormat(text) ? "twocolumn" : "paragraph";
-      newRows = normalizeImportedRows(parseImportRows(text, mode), sanitizeHtml);
+      newRows = normalizeImportedRows(parseImportRows(text, mode, noteLeftOut), sanitizeHtml);
       const firstHeading = /^#\s+(.+)$/m.exec(text);
       // why: an anchor or a line break in someone else's Markdown heading is markup, not part of the title.
       if (firstHeading) newTitle = exportedTitle(text, firstHeading[1] as string) ?? (firstHeading[1] as string).replace(/<\/?(?:a|b|br|code|em|i|img|kbd|s|span|strong|sub|sup|u)(?:\s[^>]*)?\/?>/gi, "").trim();
@@ -125,11 +129,11 @@ async function loadFileIntoEditor(file: LocalFileData | null | undefined, handle
   ports.panels.close("newtab-page");
   if (typeof ports.syncIdentity === "function") ports.syncIdentity();
   const overflow = galleryOverflowNotice(currentDocument(), galleryOverflow);
-  if (overflow) showToast(overflow, "warn");
-  else showToast(opts.reload
-    ? "Reloaded " + (file as LocalFileData).name + " — " + newRows.length + " beat" + (newRows.length === 1 ? "" : "s")
-    : "Opened " + (file as LocalFileData).name + " — " + newRows.length + " beat" + (newRows.length === 1 ? "" : "s") +
-      " — as a new document", "ok");
+  const columns = leftOutNotice(leftOut);
+  const opened = (opts.reload ? "Reloaded " : "Opened ") + (file as LocalFileData).name + " — " +
+    plural(newRows.length, "beat", "beats") + (opts.reload ? "" : " — as a new document");
+  if (overflow) showToast(columns ? overflow + " " + columns : overflow, "warn");
+  else showToast(columns ? opened + ". " + columns : opened, "ok");
   return true;
 }
   return loadFileIntoEditor;

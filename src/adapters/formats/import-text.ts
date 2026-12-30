@@ -1,5 +1,7 @@
 type ParsedImportTextRow = ReturnType<typeof parseAlternatingLines>[number];
-import { MD_DATA_NOTE, MD_EXPORT_TAIL_RE, columnIndicesFromHeader, isMarkdownTableDivider, isStackedSectionHeading, markdownExportScript, parseMarkdownTable } from "./markdown-table.ts";
+import type { LeftOutColumns } from "../../application/formats/import-formats.ts";
+import { MD_DATA_NOTE, MD_EXPORT_TAIL_RE, columnIndicesFromHeader, isMarkdownTableDivider, isStackedSectionHeading, markdownExportScript, parseMarkdownTable, tableColumns } from "./markdown-table.ts";
+import { leftOutColumns } from "./script-column.ts";
 import { unescapeMarkdownBlocks } from "./markdown-blocks.ts";
 import { MD_BEAT_MEDIA_RE, MD_VISUAL_LEAD_RE, signedAsStackedCommonMark, signedAsTableCommonMark } from "./stacked-markdown.ts";
 
@@ -215,19 +217,18 @@ function tabRows(text: string): string[][] {
   return rows;
 }
 
-function parseTabDelimited(text: string) {
+function parseTabDelimited(text: string, leftOut?: LeftOutColumns) {
   const rows = tabRows(text);
   if (!rows.length) return [];
-  let visualIdx = 0, audioIdx = 1, startIdx = 0;
   const header = (rows[0] as string[]).map(function (c) { return c.toLowerCase(); });
-  const idxs = columnIndicesFromHeader(header, rows.slice(1));
-  if (idxs.visualIdx !== -1 || idxs.audioIdx !== -1) {
-    startIdx = 1;
-    if (idxs.visualIdx !== -1) visualIdx = idxs.visualIdx;
-    if (idxs.audioIdx !== -1) audioIdx = idxs.audioIdx;
-  }
+  const { visualIdx, audioIdx, startIdx } = tableColumns(header, rows.slice(1));
   const lastField = Math.max(visualIdx, audioIdx);
   const restColumn = startIdx === 0 || !header.slice(lastField + 1).some(cell => cell.trim()) ? lastField : -1;
+  if (startIdx && leftOut) {
+    const own = ["start", "status", "read"].every(name => header.includes(name));
+    const names = leftOutColumns(rows[0] as string[], c => c === visualIdx || c === audioIdx, c => rows.slice(1).map(row => row[c] ?? ""), own);
+    if (names.length) leftOut(names);
+  }
   const out = [];
   for (let i = startIdx; i < rows.length; i++) {
     const row = rows[i] as string[];
@@ -275,7 +276,7 @@ function parseAlternatingLines(text: string) {
   return out;
 }
 
-function parseTwoColumnText(text: string) {
+function parseTwoColumnText(text: string, leftOut?: LeftOutColumns) {
   // why: the checksum covers the whole file, so it is checked before a tail or table is cut away.
   const signed = signedAsStackedCommonMark(String(text || "")) ? parseStackedMarkdownExport(text, true) : null;
   if (signed) return signed;
@@ -284,11 +285,12 @@ function parseTwoColumnText(text: string) {
   const detected = detectTwoColumnFormat(text);
   if (detected === "stacked") return parseStackedMarkdownExport(text, false);
   if (detected === "table") {
-    if (signedTable) return parseMarkdownTable(text).map(row => ({ ...row, commonMark: true, brTags: true }));
-    if (!text.includes("<!-- CommonMark table sha256:")) return parseMarkdownTable(text);
-    return parseMarkdownTable(text).map(row => ({ ...row, visualText: unescapeMarkdownBlocks(row.visualText), audioText: unescapeMarkdownBlocks(row.audioText) }));
+    const table = parseMarkdownTable(text, { leftOut });
+    if (signedTable) return table.map(row => ({ ...row, commonMark: true, brTags: true }));
+    if (!text.includes("<!-- CommonMark table sha256:")) return table;
+    return table.map(row => ({ ...row, visualText: unescapeMarkdownBlocks(row.visualText), audioText: unescapeMarkdownBlocks(row.audioText) }));
   }
-  if (detected === "tab") return parseTabDelimited(text);
+  if (detected === "tab") return parseTabDelimited(text, leftOut);
   if (detected === "labels") return parseLabeledLines(text);
   return parseAlternatingLines(text);
 }
@@ -298,9 +300,9 @@ function withoutDataBlock(text: string): string {
   return at === -1 ? text : text.slice(0, at);
 }
 
-export function parseImportRows(text: string, mode: string) {
+export function parseImportRows(text: string, mode: string, leftOut?: LeftOutColumns) {
   text = withoutDataBlock(text.replace(/\r\n?/g, "\n"));
-  if (mode === "twocolumn") return parseTwoColumnText(text);
+  if (mode === "twocolumn") return parseTwoColumnText(text, leftOut);
   return splitImportText(text, mode).map(function (c) { return { visualText: "", audioText: c }; });
 }
 

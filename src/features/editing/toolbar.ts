@@ -1,4 +1,5 @@
-import { targetOf } from "../common/dom.ts";
+import { closestTarget } from "../common/dom.ts";
+import { popoverClick, popoverKeydown } from "../common/popover-routes.ts";
 
 export type FormatCommand = "bold" | "italic" | "underline";
 
@@ -23,8 +24,6 @@ export interface EditorToolbarRoutes {
 
 type Realm = Window & typeof globalThis;
 
-const WRAP = ".field-wrap";
-
 const FORMAT_KEYS: Readonly<Record<string, FormatCommand>> = { b: "bold", i: "italic", u: "underline" };
 
 function formatCommandOf(key: string): FormatCommand | null {
@@ -34,35 +33,19 @@ function formatCommandOf(key: string): FormatCommand | null {
 
 export function mountEditorToolbar(mount: EditorToolbarMount): EditorToolbarRoutes {
   const ports = mount.ports;
+  const link = { confirm: ports.confirmLink, cancel: ports.cancelLink };
   const realm = mount.window as Realm;
   let open = true;
 
   return {
     click(e: MouseEvent): boolean {
       if (!open) return false;
-      const target = targetOf(realm, e);
-      if (!target) return false;
-      const button = target.closest(".mini-toolbar button[data-cmd]");
+      const button = closestTarget(realm, e, ".mini-toolbar button[data-cmd]");
       if (button) { ports.command(button); return true; }
-      const confirm = target.closest('[data-action="link-confirm"]');
-      if (confirm) { ports.confirmLink(confirm.closest(WRAP)); return true; }
-      const cancel = target.closest('[data-action="link-cancel"]');
-      if (cancel) { ports.cancelLink(cancel.closest(WRAP)); return true; }
-      return false;
+      return popoverClick(realm, e, "link", link);
     },
     keydown(e: KeyboardEvent): boolean {
-      if (!open) return false;
-      const target = targetOf(realm, e);
-      if (!target || !target.matches(".link-popover input")) return false;
-      if (e.key === "Enter") {
-        e.preventDefault();
-        ports.confirmLink(target.closest(WRAP));
-      } else if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopPropagation();
-        ports.cancelLink(target.closest(WRAP));
-      }
-      return true;
+      return open && popoverKeydown(realm, e, "link", link);
     },
     formatKey(e: KeyboardEvent, cell: Element): boolean {
       if (!open) return false;

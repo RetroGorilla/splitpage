@@ -1,5 +1,5 @@
 import type { HistoryBackendOptions, HistoryTestingStorage, HistorySnapshotMeta, HistorySnapshotRead, HistoryDesktopPort } from "../../application/recovery/history-ports.ts";
-import type { HistoryBackendAdapter, HistoryBackendDoc, HistoryBackendList, HistoryOlderImportResult } from "./history-backend-types.ts";
+import type { HistoryBackendAdapter, HistoryBackendList, HistoryOlderImportResult } from "./history-backend-types.ts";
 
 type HistoryStore = ReturnType<typeof createHistoryStore<HistoryBrowserBackend>>;
 type HistoryBrowserBackend = Pick<ReturnType<typeof createIdbHistoryBackend>, "name" | "persistent" | "exclusive">;
@@ -11,11 +11,10 @@ type HistoryReplyKeys<T> = T extends object ? keyof T : never;
 type HistoryReplyAlternatives<T, All = T> = T extends object ? T & {
   [K in Exclude<HistoryReplyKeys<All>, keyof T>]?: never;
 } : T;
-type HistoryDesktopDoc = Awaited<ReturnType<HistoryDesktopPort["historyListDocs"]>>[number];
 import { historyStripMeta } from "../../application/recovery/history.ts";
 import { normalizeDocId } from "../../../shared/doc-id-policy.ts";
-import { HISTORY_OLDER_KEY, historyOlderExpired, sanitizeHistoryMeta } from "../../../shared/history-policy.ts";
-import { createHistoryStore, createMemoryHistoryBackend, projectHistoryBucket, type SharedHistoryIndex } from "../../../shared/history-store.ts";
+import { HISTORY_OLDER_KEY, sanitizeHistoryMeta } from "../../../shared/history-policy.ts";
+import { createHistoryStore, createMemoryHistoryBackend } from "../../../shared/history-store.ts";
 import { createIdbHistoryBackend, hashText as historyHashText } from "./03c-history-idb.ts";
 import { historyDesktopExportSource, historyStoreExportSource } from "./history-export-source.ts";
 
@@ -99,29 +98,6 @@ function historyMakeStore(backend: HistoryBrowserBackend, capBytes: (lastTotal?:
   });
 }
 
-function historyRecordOf(index: SharedHistoryIndex, bucket: string) {
-  const rec = index && index[bucket];
-  if (!rec) return null;
-  const readable = projectHistoryBucket(rec);
-  const out: HistoryBackendDoc = {
-    docId: bucket,
-    title: rec.title || "",
-    lastOpenedAt: Number(rec.lastOpenedAt) || 0,
-    count: readable.entries.length,
-    bytes: readable.entries.reduce(function (n, s) { return n + s.meta.sizeBytes; }, 0),
-    ...(readable.damaged ? { damaged: readable.damaged } : {})
-  };
-  if (rec.migratedAt != null) out.migratedAt = rec.migratedAt;
-  if (rec.expiresAt != null) out.expiresAt = rec.expiresAt;
-  return out;
-}
-
-function historyMetasOf(index: SharedHistoryIndex, bucket: string) {
-  const rec = index && index[bucket];
-  if (bucket === HISTORY_OLDER_KEY && historyOlderExpired(rec, historyNow())) return [];
-  return projectHistoryBucket(rec).entries.map(function (s) { return { ...s.meta, docId: bucket }; });
-}
-
 function historyStoreAdapter(store: HistoryStore): HistoryBackendAdapter & { store: HistoryStore } {
   return {
     name: store.name,
@@ -147,13 +123,7 @@ function historyStoreAdapter(store: HistoryStore): HistoryBackendAdapter & { sto
       });
     },
     evict: function (cap) { return store.evict(cap); },
-    exportSource: function () { return historyStoreExportSource(store, historyNow); },
-    rawDoc: function (bucket) {
-      return store.rawIndex().then(function (index) { return historyRecordOf(index, bucket); });
-    },
-    rawList: function (bucket) {
-      return store.rawIndex().then(function (index) { return historyMetasOf(index, bucket); });
-    }
+    exportSource: function () { return historyStoreExportSource(store, historyNow); }
   };
 }
 
@@ -357,29 +327,6 @@ const desktopHistoryBackend: HistoryBackendAdapter = {
   exportSource: function () {
     return historyDesktopExportSource(desktopHistoryBackend, function () {
       return historyDesktopCall(function () { return desktopPort().historyListDocs(); }, null, null, true);
-    });
-  },
-
-  rawDoc: function (bucket) {
-    return Promise.all([
-      historyDesktopCall(function () { return desktopPort().historyListDocs(); }, null, null, true),
-      desktopHistoryBackend.list(bucket === HISTORY_OLDER_KEY ? null : bucket)
-    ]).then(function ([r, list]) {
-      if (!Array.isArray(r)) throw new Error("Could not read version history.");
-      const damaged = bucket === HISTORY_OLDER_KEY ? list.olderDamaged : list.damaged;
-      if (bucket === HISTORY_OLDER_KEY) return { title: "", lastOpenedAt: 0, ...(damaged ? { damaged } : {}) };
-      let hit: HistoryDesktopDoc | null = null;
-      r.forEach(function (d) {
-        if (d && normalizeDocId(d.docId) === bucket) hit = d;
-      });
-      return hit ? { title: (hit as HistoryDesktopDoc).title || "", lastOpenedAt: Number((hit as HistoryDesktopDoc).lastOpenedAt) || 0, ...(damaged ? { damaged } : {}) } : null;
-    });
-  },
-
-  rawList: function (bucket) {
-    const docId = bucket === HISTORY_OLDER_KEY ? null : bucket;
-    return desktopHistoryBackend.list(docId).then(function (r) {
-      return bucket === HISTORY_OLDER_KEY ? r.older : r.entries;
     });
   }
 };

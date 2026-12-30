@@ -67,7 +67,7 @@ function fromOfficeEditor(body: Element): boolean {
   return body.querySelector('[id^="docs-internal-guid"], ' + WORD_MARKS) !== null;
 }
 
-function isWordComment(element: Element): boolean {
+export function isWordComment(element: Element): boolean {
   if (WORD_COMMENT_TARGET.test(element.getAttribute("href") ?? "")) return true;
   return (element.getAttribute("style") ?? "").split(";").some(part => WORD_COMMENT_DECLARATION.test(part.replace(/\s+/g, "").toLowerCase()));
 }
@@ -140,7 +140,9 @@ function counterText(n: number, style: string): string {
   return upper ? text.toUpperCase() : text;
 }
 
-function markListItems(body: Element): void {
+// why: an item that already shows its own label, or a list drawn without any, gets an empty one
+export function drawnListLabels(body: Element): Map<Element, string> {
+  const labels = new Map<Element, string>();
   body.querySelectorAll("ul, ol").forEach(list => {
     const ordered = list.tagName === "OL";
     const items = Array.from(list.children).filter(item => item.tagName === "LI");
@@ -153,15 +155,18 @@ function markListItems(body: Element): void {
       if (Number.isFinite(value)) next = value;
       const style = declaredListStyle(item) || typeAttribute(item) || listStyle;
       const counted = /^(decimal|(lower|upper)-(alpha|latin|roman))$/.test(style) || ordered && !/^(disc|circle|square)$/.test(style);
-      const holder = numberHolder(item);
-      const text = holder.textContent ?? "";
+      const holder = numberHolder(item), text = holder.textContent ?? "";
       const label = counted ? counterText(next, style) : "";
-      if (style !== "none" && !startsWithWordListLabel(holder) && (counted ? /^\s*([0-9A-Za-z]+)[.)]\s/.exec(text)?.[1] !== label : !OWN_BULLET.test(text))) {
-        holder.prepend(counted ? label + ". " : BULLET);
-      }
+      const drawn = style !== "none" && !startsWithWordListLabel(holder) && (counted ? /^\s*([0-9A-Za-z]+)[.)]\s/.exec(text)?.[1] !== label : !OWN_BULLET.test(text));
+      labels.set(item, drawn ? counted ? label + ". " : BULLET : "");
       next += step;
     });
   });
+  return labels;
+}
+
+function markListItems(body: Element): void {
+  drawnListLabels(body).forEach((label, item) => { if (label) numberHolder(item).prepend(label); });
 }
 
 function fontFamilyOf(element: Element): string {

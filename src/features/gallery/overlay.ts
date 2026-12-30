@@ -35,6 +35,17 @@ interface GalleryPlay {
   embed?: NonNullable<ReturnType<typeof embeddableVideo>>;
   file?: boolean;
 }
+interface SelectedView {
+  slots: Slot[];
+  shown: number[];
+  sel: number;
+  slot: Slot;
+  poster: VideoLink | null;
+  still: boolean;
+  length: string;
+  play: GalleryPlay | null;
+  playing: string | null;
+}
 
 let ports: GalleryOverlayPorts | null = null;
 let view: GalleryView | null = null;
@@ -138,67 +149,76 @@ function shownAtOrBefore(shown: readonly number[], sel: number): number {
   return at;
 }
 
-function paint(followSelection = false) {
-  const active = view as GalleryView;
-  const got = rowOf(active.rowId);
-  const slots = rowSlots((got as { row: unknown; index: number; }).row);
+function settleSelection(active: GalleryView, slots: Slot[], followSelection: boolean): number[] {
   active.slotKeys = slots.map(itemKey);
   let shown = shownSlots(slots);
-  if (!shown.length) { (view as GalleryView).videos = false; shown = shownSlots(slots); }
+  if (!shown.length) { active.videos = false; shown = shownSlots(slots); }
   if (followSelection) {
     const selected = shown.find(i => active.slotKeys[i] === active.selectedKey);
     if (selected !== undefined) active.sel = selected;
   }
-  if (shown.indexOf((view as GalleryView).sel) === -1) (view as GalleryView).sel = shownAtOrBefore(shown, (view as GalleryView).sel);
-  if ((view as GalleryView).sel >= slots.length) (view as GalleryView).sel = slots.length - 1;
-  const n = slots.length;
+  if (!shown.includes(active.sel)) active.sel = shownAtOrBefore(shown, active.sel);
+  active.selectedKey = active.slotKeys[active.sel];
+  if (slots.length === 1 && !hasMedia(slots[0] as Slot)) active.videos = false;
+  return shown;
+}
+
+function selectedView(active: GalleryView, slots: Slot[], shown: number[]): SelectedView {
+  const slot = slots[active.sel] as Slot;
+  const poster = slotPoster(slot);
+  const play = playState(poster, slot);
+  const playKey = play && play.can ? playingKey(poster, slot) : null;
+  if (active.playing && active.playing !== playKey) active.playing = null;
+  return {
+    slots, shown, slot, poster, play,
+    sel: active.sel,
+    playing: active.playing,
+    still: !!(slot.ref || slot.dataUrl),
+    length: poster ? formatVideoLength(poster.duration) : ""
+  };
+}
+
+function summaryHtml(slots: Slot[], videosOnly: boolean, limitNotice: string): string {
   const pictures = slots.filter(function (s) { return (s.ref || s.dataUrl) && !slotPoster(s); }).length;
   let videos = 0, files = 0;
   for (const slot of slots) for (const link of slot.links) {
     if (isOtherFileLink(link)) files++;
     else videos++;
   }
-  const sel = active.sel;
-  const slot = slots[sel] as Slot;
-  const linksOnly = !hasMedia(slot);
-  if (n === 1 && linksOnly) active.videos = false;
-
-  const beat = (ports as GalleryOverlayPorts).document.numbering().beats[(view as GalleryView).rowId]?.full ?? "";
-  const limitNotice = galleryLimitNotice(beat, slots);
-  (document.getElementById("gallery-title") as HTMLElement).textContent = "Beat " + beat + " · Visual";
   const summary = [];
   if (pictures) summary.push(plural(pictures, "picture"));
   if (videos) summary.push(plural(videos, "video"));
   if (files) summary.push(plural(files, "file"));
-  const summaryHtml = escapeHtml(summary.join(" · ")) +
-    (active.videos ? ' — ' + (files ? 'links' : 'videos') + ' only <button type="button" class="scene-gallery-show-all" data-gact="all">Show all</button>' : '') +
+  return escapeHtml(summary.join(" · ")) +
+    (videosOnly ? ' — ' + (files ? 'links' : 'videos') + ' only <button type="button" class="scene-gallery-show-all" data-gact="all">Show all</button>' : '') +
     (limitNotice ? '<span class="scene-gallery-limit">' + escapeHtml(limitNotice) + '</span>' : '');
-  if (summaryHtml !== paintedSummary) (document.getElementById("gallery-summary") as HTMLElement).innerHTML = paintedSummary = summaryHtml;
+}
 
-  active.selectedKey = active.slotKeys[sel];
-  const poster = slotPoster(slot as Slot);
-  const still = !!(slot.ref || slot.dataUrl);
-  const pos = shown.indexOf(sel);
-  const length = poster ? formatVideoLength(poster.duration) : "";
-  const openLink = poster || slot.links[0] || null;
-  const play = playState(poster, slot);
-  const playKey = play && play.can ? playingKey(poster, slot) : null;
-  if ((view as GalleryView).playing && (view as GalleryView).playing !== playKey) (view as GalleryView).playing = null;
-  const playing = !!(playKey && (view as GalleryView).playing === playKey);
-  const stillKind = poster && poster.href ? "thumbnail" : "first frame";
-  const about = (poster ? "Video " : "Picture ") + (sel + 1) + " of " + n +
+function stillKindOf(poster: VideoLink | null): string {
+  return poster && poster.href ? "thumbnail" : "first frame";
+}
+
+function aboutSelected({ slots, sel, slot, poster, still, length, play }: SelectedView): string {
+  const stillKind = stillKindOf(poster);
+  return (poster ? "Video " : "Picture ") + (sel + 1) + " of " + slots.length +
     (poster ? ": " + videoLinkLabel(poster) + (length ? ", " + length : "") +
       (still ? ". " + stillKind.charAt(0).toUpperCase() + stillKind.slice(1) + " shown; " : ". No picture of it; ") +
       (play && play.can ? "Play plays it here; " : "") +
       (poster.href ? "Open link opens it in your browser" : sharedFile(poster) ? "Local video file" : "Open file plays it in your video player")
       : slot.name ? ": " + slot.name : "");
+}
+
+function previewHtml(item: SelectedView, about: string): string {
+  const { shown, slot, poster, still, length, play, playing } = item;
+  if (!hasMedia(slot)) return "";
+  const stillKind = stillKindOf(poster);
   let inner;
   if (playing) {
     inner = playerHtml(poster as VideoLink, play as GalleryPlay, slot);
   } else {
     inner = (ports as GalleryOverlayPorts).render.slotPictureHtml(slot) +
       (poster && !still && !(play && (play.note || play.can)) ? '<svg class="scene-gallery-preview-none" aria-hidden="true"><use href="#i-camera"/></svg>' : '') +
-      '<span class="scene-gallery-position">' + (pos + 1) + ' / ' + shown.length + '</span>' +
+      '<span class="scene-gallery-position">' + (shown.indexOf(item.sel) + 1) + ' / ' + shown.length + '</span>' +
       (poster ? '<span class="scene-gallery-kind"><svg aria-hidden="true"><use href="#i-play"/></svg>' +
         (still ? 'Video · ' + stillKind : 'Video') + '</span>' : '') +
       (length ? '<span class="scene-gallery-length">' + length + '</span>' : '') +
@@ -210,23 +230,24 @@ function paint(followSelection = false) {
   const picHtml =
       '<div class="scene-gallery-preview-pic' + (poster ? ' is-video' : '') + (playing ? ' is-playing' : '') +
         (play && play.note ? ' has-note' : '') + (zoomable ? ' is-zoomable' : '') + '"' +
-        (playing ? ' data-play="' + escapeHtml(playKey) + '"' : '') +
+        (playing ? ' data-play="' + escapeHtml(playing) + '"' : '') +
         (zoomable
           ? ' data-gact="zoom" role="button" tabindex="0" title="Show at full size" aria-label="' +
             escapeHtml(about + ". Shows it at full size") + '">'
           : ' role="' + (group ? 'group' : 'img') + '" aria-label="' + escapeHtml(about) + '">') +
         inner +
       '</div>';
-  const preview = linksOnly ? "" :
-    '<div class="scene-gallery-preview">' +
+  return '<div class="scene-gallery-preview">' +
       '<button type="button" class="scene-gallery-step" data-gact="prev" aria-label="Previous"' + (shown.length < 2 ? ' disabled' : '') + '>' +
         '<svg class="is-flipped" aria-hidden="true"><use href="#i-chevron"/></svg></button>' +
       picHtml +
       '<button type="button" class="scene-gallery-step" data-gact="next" aria-label="Next"' + (shown.length < 2 ? ' disabled' : '') + '>' +
         '<svg aria-hidden="true"><use href="#i-chevron"/></svg></button>' +
     '</div>';
+}
 
-  const caption = slot.links.length
+function captionHtml({ sel, slot, poster }: SelectedView): string {
+  return slot.links.length
     ? slot.links.map(function (l) {
         if (sharedFile(l)) return sharedFileHtml(l);
         return '<div class="scene-gallery-line"><span class="scene-gallery-host">' + escapeHtml((ports as GalleryOverlayPorts).video.hostLabel(l)) + '</span>' +
@@ -234,16 +255,20 @@ function paint(followSelection = false) {
           escapeHtml(videoLinkKey(l)) + '" title="' + escapeHtml(l.href || l.name) + '">' + escapeHtml(videoLinkLabel(l)) + '</button></div>';
       }).join("")
     : '<div class="scene-gallery-line is-name">' + escapeHtml(slot.name || (poster ? "" : "Picture " + (sel + 1))) + '</div>';
+}
+
+function actionsHtml({ slots, shown, sel, slot, poster, still }: SelectedView, fetching: string | null | undefined): string {
+  const openLink = poster || slot.links[0] || null;
   const retry = poster && !still && !galleryAtAddLimit(slots) && (ports as GalleryOverlayPorts).video.canFetchThumbnail(poster.href) && (ports as GalleryOverlayPorts).video.thumbnailsAllowed()
     ? '<button type="button" class="btn-outline" data-gact="retry-thumb" data-key="' + escapeHtml(videoLinkKey(poster)) + '"' +
-      ((view as GalleryView).fetching === videoLinkKey(poster) ? ' disabled aria-busy="true"' : '') + '>Retry thumbnail</button>'
+      (fetching === videoLinkKey(poster) ? ' disabled aria-busy="true"' : '') + '>Retry thumbnail</button>'
     : '';
   const annotate = poster || !slot.ref ? '' :
     '<button type="button" class="btn-outline" data-gact="annotate">' + PEN_ICON +
       (slot.annotation ? 'Edit annotations' : 'Annotate') + '</button>' +
     (slot.annotation ? '<button type="button" class="btn-outline" data-gact="unannotate" title="Go back to the picture as it was">Remove annotations</button>' : '');
   const fixed = fixedGalleryCover(slots[0]);
-  const mediaButtons = linksOnly ? "" :
+  const mediaButtons = !hasMedia(slot) ? "" :
     '<button type="button" class="btn-outline" data-gact="cover"' + (sel === 0 || fixed ? ' disabled' : '') + '>' + COVER_ICON + 'Make cover</button>' +
     '<button type="button" class="scene-gallery-remove" data-gact="remove">Remove</button>';
   const buttons =
@@ -252,14 +277,18 @@ function paint(followSelection = false) {
       ? '<button type="button" class="btn-outline" data-gact="media-folder">Choose media folder…</button>' : '') + retry + annotate + mediaButtons;
   const hint = shown.filter(i => i || !fixed).length < 2 ? '' :
     '<p class="scene-gallery-hint"><svg aria-hidden="true"><use href="#i-grip"/></svg>Drag to reorder</p>';
-  const actions = hint || buttons
+  return hint || buttons
     ? '<div class="scene-gallery-actions">' + hint + '<div class="scene-gallery-buttons">' + buttons + '</div></div>'
     : '';
+}
 
+function gridHtml({ slots, shown, sel }: SelectedView, videosOnly: boolean, limitNotice: string): string {
+  const n = slots.length;
+  const fixed = fixedGalleryCover(slots[0]);
   let grid = '<ol class="scene-gallery-grid" aria-label="All pictures and videos">';
   shown.forEach(function (i, k) {
     const s = slots[i] as Slot;
-    if (n === 1 && linksOnly) return;
+    if (n === 1 && !hasMedia(s)) return;
     const p = slotPoster(s);
     const kind = p ? "Video " : s.ref || s.dataUrl ? "Picture " : "Links ";
     grid += '<li><button type="button" class="scene-gallery-grid-tile' + (i === sel ? ' is-selected' : '') + (p ? ' is-video' : '') +
@@ -267,25 +296,43 @@ function paint(followSelection = false) {
       ' aria-label="' + escapeHtml(kind + (i + 1) + (p ? ": " + videoLinkLabel(p) : s.name ? ": " + s.name : "")) + '"' +
       (i === sel ? ' aria-current="true"' : '') + '>' +
       (ports as GalleryOverlayPorts).render.slotPictureHtml(s) + (p ? (ports as GalleryOverlayPorts).render.badgeHtml(false) : '') + '<span class="scene-gallery-num">' + (i + 1) + '</span></button></li>';
-    if (!(view as GalleryView).videos && n > 4 && k === 2) {
+    if (!videosOnly && n > 4 && k === 2) {
       grid += '<li class="scene-gallery-divider" aria-hidden="true"><span>behind</span> ' +
         '<span class="scene-gallery-divider-count">+' + (n - 3) + '</span></li>';
     }
   });
-  if (!(view as GalleryView).videos) {
+  if (!videosOnly) {
     grid += '<li><button type="button" class="scene-gallery-grid-tile is-add" data-gact="add" aria-label="Add a picture"' +
       (limitNotice ? ' disabled' : '') + '>' +
       '<svg aria-hidden="true"><use href="#i-plus"/></svg></button></li>';
   }
-  grid += '</ol>';
-  const rest = '<div class="scene-gallery-preview-caption">' + caption + '</div>' + actions + grid;
+  return grid + '</ol>';
+}
+
+function paint(followSelection = false) {
+  const active = view as GalleryView;
+  const slots = rowSlots((rowOf(active.rowId) as { row: unknown; index: number; }).row);
+  const shown = settleSelection(active, slots, followSelection);
+
+  const beat = (ports as GalleryOverlayPorts).document.numbering().beats[active.rowId]?.full ?? "";
+  const limitNotice = galleryLimitNotice(beat, slots);
+  (document.getElementById("gallery-title") as HTMLElement).textContent = "Beat " + beat + " · Visual";
+  const summary = summaryHtml(slots, active.videos, limitNotice);
+  if (summary !== paintedSummary) (document.getElementById("gallery-summary") as HTMLElement).innerHTML = paintedSummary = summary;
+
+  const item = selectedView(active, slots, shown);
+  const { slot, playing } = item;
+  const about = aboutSelected(item);
+  const preview = previewHtml(item, about);
+  const rest = '<div class="scene-gallery-preview-caption">' + captionHtml(item) + '</div>' +
+    actionsHtml(item, active.fetching) + gridHtml(item, active.videos, limitNotice);
   if (preview + rest === painted) { checkSharedFiles(slot.links); return; }
   painted = preview + rest;
   const before = modal().querySelector<HTMLElement>(".scene-gallery-grid");
   const scrolled = before ? before.scrollTop : 0;
   const body = document.getElementById("gallery-body");
   const livePic = playing ? (body as HTMLElement).querySelector<HTMLElement>(".scene-gallery-preview-pic.is-playing") : null;
-  const livePreview = livePic && livePic.getAttribute("data-play") === playKey ? livePic.parentNode as HTMLElement | null : null;
+  const livePreview = livePic && livePic.getAttribute("data-play") === playing ? livePic.parentNode as HTMLElement | null : null;
   if (livePreview && livePreview.parentNode === body) {
     while (livePreview.previousSibling) (body as HTMLElement).removeChild(livePreview.previousSibling);
     while (livePreview.nextSibling) (body as HTMLElement).removeChild(livePreview.nextSibling);
@@ -541,20 +588,23 @@ function moveTo(from: number, to: number) {
   }
 }
 
+// why: the script can change before the window redraws, so an edit finds the selected item by its key, not its place
+function selectedItem({ rowId, selectedKey }: GalleryView) {
+  const slots = rowSlots(rowOf(rowId)?.row);
+  const at = slots.findIndex(slot => itemKey(slot) === selectedKey);
+  return { rowId, slots, at, slot: slots[at] };
+}
+
 function makeCover() {
-  const { rowId, selectedKey } = view as GalleryView;
-  const from = rowSlots(rowOf(rowId)?.row).findIndex(slot => itemKey(slot) === selectedKey);
-  if (from <= 0) return;
-  if ((ports as GalleryOverlayPorts).cells.editGallery(rowId, "Made the cover", function (row) { return moveGallerySlot(row, from, 0); }).changed) {
+  const { rowId, at } = selectedItem(view as GalleryView);
+  if (at <= 0) return;
+  if ((ports as GalleryOverlayPorts).cells.editGallery(rowId, "Made the cover", function (row) { return moveGallerySlot(row, at, 0); }).changed) {
     refreshGalleryOverlay();
   }
 }
 
 function removeSelected() {
-  const { rowId, selectedKey } = view as GalleryView;
-  const slots = rowSlots(rowOf(rowId)?.row);
-  const at = slots.findIndex(slot => itemKey(slot) === selectedKey);
-  const slot = slots[at];
+  const { rowId, at, slot } = selectedItem(view as GalleryView);
   if (!slot || !hasMedia(slot)) { refreshGalleryOverlay(); return; }
   const what = slotPoster(slot) ? "Video" : "Picture";
   if ((ports as GalleryOverlayPorts).cells.editGallery(rowId, what + " removed", function (row) { return removeGallerySlot(row, at); }).held) return;
@@ -568,10 +618,7 @@ function removeSelected() {
 }
 
 function removeAnnotations() {
-  const { rowId, selectedKey } = view as GalleryView;
-  const slots = rowSlots(rowOf(rowId)?.row);
-  const at = slots.findIndex(slot => itemKey(slot) === selectedKey);
-  const slot = slots[at];
+  const { rowId, at, slot } = selectedItem(view as GalleryView);
   if (!slot || !slot.annotation) { refreshGalleryOverlay(); return; }
   const original = slot.annotation.imageRef;
   const run = (ports as GalleryOverlayPorts).cells.editGallery(rowId, "Annotations removed", function (row) { return annotateGallerySlot(row, at, null, original, []); });
@@ -629,9 +676,7 @@ function onKeydown(e: KeyboardEvent) {
     e.preventDefault();
     const by = e.key === "ArrowRight" ? 1 : -1;
     if (e.shiftKey) {
-      const { rowId, selectedKey } = view;
-      const slots = rowSlots(rowOf(rowId)?.row);
-      const at = slots.findIndex(slot => itemKey(slot) === selectedKey);
+      const { slots, at } = selectedItem(view);
       if (at === -1) { refreshGalleryOverlay(); return; }
       const shown = shownSlots(slots);
       const k = shown.indexOf(at);

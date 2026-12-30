@@ -30,17 +30,6 @@ export interface HistoryOlderImportResult {
   code?: string;
 }
 
-export interface HistoryBackendDoc {
-  damaged?: number;
-  title: unknown;
-  lastOpenedAt: number;
-  docId?: string;
-  count?: number;
-  bytes?: number;
-  migratedAt?: unknown;
-  expiresAt?: unknown;
-}
-
 export interface HistoryBackendAdapter {
   name: string;
   persistent: boolean;
@@ -51,7 +40,4 @@ export interface HistoryBackendAdapter {
   readonly touch: (docId: string, title: string) => Promise<unknown>;
   readonly importOlder: (entries: HistorySnapshotRead[]) => Promise<HistoryOlderImportResult>;
   readonly evict: (cap?: number) => Promise<unknown>;
-  readonly exportSource: () => Promise<HistoryExportSource | null>;
-  readonly rawDoc: (bucket: string) => Promise<HistoryBackendDoc | null>;
-  readonly rawList: (bucket: string) => Promise<HistorySnapshotMeta[]>;
-}
+  readonly exportSource: () => Promise<HistoryExportSource | null>;}

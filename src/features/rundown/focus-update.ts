@@ -1,21 +1,10 @@
 import { ROW_STATUSES, rowStatus } from "../../core/production/looks.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
+import { patchRundownBlock } from "./blocks.ts";
+import type { RundownBlockEntry } from "./blocks.ts";
 import { tenth } from "./ticks.ts";
 
 type SegmentStatus = NonNullable<ReturnType<typeof rowStatus>>;
-
-export interface RundownBlockEntry {
-  readonly id: string;
-  readonly status: string;
-  readonly statusLabel: string;
-  readonly number: string;
-  readonly short: string;
-  readonly length: string;
-  readonly snippet: string;
-  readonly brolls: number;
-  readonly current: boolean;
-  readonly tabStop: boolean;
-}
 
 export interface RundownSegmentSpec {
   readonly left: number;
@@ -102,83 +91,24 @@ export function placeRundownPlayhead(strip: HTMLElement, state: Pick<RundownFocu
   if (block) playhead.style.left = tenth(block.left - 1) + "px";
 }
 
-function sameContent(a: RundownBlockEntry, b: RundownBlockEntry): boolean {
-  return a.status === b.status && a.statusLabel === b.statusLabel && a.snippet === b.snippet && a.brolls === b.brolls;
-}
-
-export function sameView(a: RundownBlockEntry, b: RundownBlockEntry): boolean {
-  return sameContent(a, b) && a.id === b.id && a.number === b.number && a.short === b.short && a.length === b.length &&
-    a.current === b.current && a.tabStop === b.tabStop;
-}
-
-export function keptBlocks(was: readonly RundownBlockEntry[], views: readonly RundownBlockEntry[]): number[] | null {
-  const at = new Map(was.map((v, i) => [v.id, i]));
-  let last = -1, survivors = 0, reused = 0;
-  const kept: number[] = [];
-  for (const v of views) {
-    const i = at.get(v.id) ?? -1;
-    if (i !== -1) {
-      if (i <= last) return null;
-      last = i;
-      survivors++;
-    }
-    const keep = i !== -1 && sameContent(was[i] as RundownBlockEntry, v);
-    if (keep) reused++;
-    kept.push(keep ? i : -1);
+export function rundownTabStop(blocksEl: HTMLElement, rowIndex: ReadonlyMap<string, number>, at: number): number {
+  if (blocksEl.contains(document.activeElement)) {
+    const keyed = blocksEl.querySelector('.rd-block[tabindex="0"]');
+    const keyedAt = rowIndex.get(keyed?.getAttribute("data-row") ?? "") ?? -1;
+    if (keyedAt !== -1) return keyedAt;
   }
-  return reused * 2 < views.length || survivors * 2 < was.length ? null : kept;
+  return at !== -1 ? at : 0;
 }
 
-export function brollTicksHtml(n: number): string {
-  let out = "";
-  for (let i = 0; i < n; i++) {
-    out += '<span class="rd-broll" style="left:calc(' + tenth((i + 1) / (n + 1) * 100) + '% - 1px)"></span>';
-  }
-  return out;
-}
-
-export function patchRundownVisual(el: HTMLElement, was: RundownBlockEntry, snippet: string, brolls: number): RundownBlockEntry {
-  if (snippet === was.snippet && brolls === was.brolls) return was;
-  if (snippet !== was.snippet) {
-    const label = el.querySelector(".rd-snip");
-    if (!snippet) label?.remove();
-    else if (label) label.textContent = snippet;
-    else el.querySelector(".rd-in")?.insertAdjacentHTML("beforeend", '<span class="rd-snip">' + escapeHtml(snippet) + '</span>');
-  }
-  if (brolls !== was.brolls) {
-    el.querySelectorAll(".rd-broll").forEach(tick => tick.remove());
-    el.insertAdjacentHTML("beforeend", brollTicksHtml(brolls));
-  }
-  return { ...was, snippet, brolls };
-}
-
-export function blockLabel(v: RundownBlockEntry): string {
-  return "Beat " + v.number + ", " + v.length + ", " + v.statusLabel.toLowerCase() + (v.current ? " — current beat" : "");
-}
-
-export function blockTitle(v: RundownBlockEntry): string {
-  return "Beat " + v.number + " · " + v.length + " · " + v.statusLabel;
-}
-
-export function patchRundownBlock(el: HTMLElement, was: RundownBlockEntry, v: RundownBlockEntry): void {
-  if (was.short !== v.short) (el.querySelector(".rd-num") as Element).textContent = v.short;
-  if (was.length !== v.length) (el.querySelector(".rd-len") as Element).textContent = v.length;
-  if (was.current !== v.current) {
-    el.classList.toggle("is-current", v.current);
-    if (v.current) el.setAttribute("aria-current", "true");
-    else el.removeAttribute("aria-current");
-  }
-  if (was.number !== v.number || was.length !== v.length) el.title = blockTitle(v);
-  if (was.number !== v.number || was.length !== v.length || was.current !== v.current) el.setAttribute("aria-label", blockLabel(v));
-}
-
-export function stepRundownKeyFocus(fromEl: HTMLElement, toEl: HTMLElement, state: Pick<RundownFocusTarget, "blockViews" | "base">): void {
-  fromEl.tabIndex = -1;
-  toEl.tabIndex = 0;
-  const from = Number(fromEl.getAttribute("data-i"));
+export function stepRundownKeyFocus(toEl: HTMLElement, state: Pick<RundownFocusTarget, "blockViews" | "base">): void {
   const to = Number(toEl.getAttribute("data-i"));
-  if (state.blockViews[from]) state.blockViews[from] = { ...state.blockViews[from] as RundownBlockEntry, tabStop: false };
-  if (state.blockViews[to]) state.blockViews[to] = { ...state.blockViews[to] as RundownBlockEntry, tabStop: true };
+  for (const idx of [state.base.tabStop, to]) {
+    const el = state.base.els[idx], was = state.blockViews[idx];
+    if (!el || !was) continue;
+    const nextView: RundownBlockEntry = { ...was, tabStop: idx === to };
+    patchRundownBlock(el, was, nextView);
+    state.blockViews[idx] = nextView;
+  }
   state.base.tabStop = to;
   toEl.focus();
 }
@@ -217,32 +147,13 @@ export function updateRundownFocusInPlace(
   if (prev >= 0 && els[prev]?.parentNode !== blocksEl) return false;
   if (at >= 0 && els[at]?.parentNode !== blocksEl) return false;
 
-  const prevTab = state.base.tabStop;
-  const inStrip = blocksEl.contains(document.activeElement);
-  let tabAt: number;
-  if (inStrip) {
-    if (prevTab >= 0 && prevTab < els.length && els[prevTab]?.getAttribute("tabindex") === "0") tabAt = prevTab;
-    else {
-      const keyed = blocksEl.querySelector('.rd-block[tabindex="0"]')?.getAttribute("data-row");
-      const keyedAt = keyed ? (state.rowIndex.get(keyed) ?? -1) : -1;
-      tabAt = keyedAt !== -1 ? keyedAt : (at !== -1 ? at : 0);
-    }
-  } else {
-    tabAt = at !== -1 ? at : 0;
-  }
-  const touched = new Set<number>();
-  if (prev >= 0) touched.add(prev);
-  if (at >= 0) touched.add(at);
-  if (prevTab >= 0 && prevTab < els.length) touched.add(prevTab);
-  if (tabAt >= 0 && tabAt < els.length) touched.add(tabAt);
-  for (const idx of touched) {
+  const tabAt = rundownTabStop(blocksEl, state.rowIndex, at);
+  for (const idx of new Set([prev, at, state.base.tabStop, tabAt])) {
     const el = els[idx];
     const was = state.blockViews[idx];
     if (!el || !was) continue;
     const nextView: RundownBlockEntry = { ...was, current: idx === at, tabStop: idx === tabAt };
     patchRundownBlock(el, was, nextView);
-    const stop = nextView.tabStop ? "0" : "-1";
-    if (el.getAttribute("tabindex") !== stop) el.setAttribute("tabindex", stop);
     state.blockViews[idx] = nextView;
   }
   state.base.current = at;

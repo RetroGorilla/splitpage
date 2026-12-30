@@ -380,8 +380,14 @@ test("INV-56: renaming a prop is planned per shot, by id and by name for a prop 
   ], "with no ids at all a prop is renamed by name and stays untracked");
   assert.deepEqual(brollPropsRenamed({
     brollShots: [shot("s5", "five", { props: [{ id: "t_other", name: "Kettle" }] })],
-    productionTags: []
-  }, "t_k", "kettle", "t_k", "Copper kettle"), [], "a prop with an id of its own is not taken for the old name's");
+    productionTags: [{ id: "t_other", cat: "prop", name: "Kettle" }]
+  }, "t_k", "kettle", "t_k", "Copper kettle"), [], "a prop with an item of its own is not taken for the old name's");
+  assert.deepEqual(brollPropsRenamed({
+    brollShots: [shot("s6", "six", { props: [{ id: "t_gone", name: "Kettle" }, { id: "t_lost", name: "Lamp" }] })],
+    productionTags: [{ id: "t_k", cat: "prop", name: "Copper kettle" }]
+  }, "t_k", "kettle", "t_k", "Copper kettle"), [
+    { at: 0, props: [{ id: "t_k", name: "Copper kettle" }, { id: "t_lost", name: "Lamp" }] }
+  ], "a prop whose item was deleted goes with the item standing under its name");
   assert.deepEqual(brollPropsRenamed(null, "t_k", "kettle", "t_k", "x"), []);
   assert.deepEqual(brollPropsRenamed({ productionTags: [] }, "t_k", "kettle", "t_k", "x"), []);
 });

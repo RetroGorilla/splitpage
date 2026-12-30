@@ -51,7 +51,7 @@ function tabHandle(disk: Disk, name: string, answerPrompt?: Promise<void>): File
 
 function save(disk: Disk, name: string, body: string, answerPrompt?: Promise<void>): ReturnType<typeof writeToHandle> {
   const handle = tabHandle(disk, name, answerPrompt);
-  return writeToHandle(handle, body, undefined, undefined, undefined, async () => (await checkFileConflict(handle, 1)).ok);
+  return writeToHandle(handle, body, { unchanged: async () => (await checkFileConflict(handle, 1)).ok });
 }
 
 test("of two tabs saving one file at the same instant, the second sees the first and writes nothing", async () => {

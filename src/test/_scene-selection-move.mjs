@@ -68,7 +68,7 @@ export function sceneMoveDriver({ currentDocument, cellEditing, breakUndoGroup }
   return driver;
 }
 
-export function sceneSelectionMoveTests(engine, { open, removeBeat, currentDocument, cellEditing, breakUndoGroup }) {
+export function sceneSelectionMoveTests(engine, { open, reopen, removeBeat, deleteSelectedBeats, removeHeader, archiveBeat, restoredRows, currentDocument, cellEditing, breakUndoGroup }) {
   const d = sceneMoveDriver({ currentDocument, cellEditing, breakUndoGroup });
 
   test(engine + ": Alt+Up on the selected only beat of a scene waits for a second press, then removes the header; one Undo restores it", async () => {
@@ -167,9 +167,61 @@ export function sceneSelectionMoveTests(engine, { open, removeBeat, currentDocum
     d.moveRow("r1", "r2", true);
     assert.deepEqual(d.view(), { rows: ["r2", "r1"], scenes: ["Alpha:r2"] });
   });
+
+  for (const [between, change, rows] of [
+    ["nothing", () => {}, ["r1", "r2", "r4"]],
+    ["a reopen", () => reopen(), ["r1", "r2", "r4"]],
+    ["a beat move", () => d.moveRow("r1", "r4", false), ["r2", "r1", "r4"]]
+  ]) test(engine + ": removing a header puts its beats in the visible scene above, not in one emptied by deleting its beat, with " + between + " between", async () => {
+    await open(fixture(4, THREE));
+    const before = d.state();
+    removeBeat("r3");
+    await change();
+    const emptied = d.state();
+    removeHeader("SC");
+    assert.deepEqual(d.view(), { rows, scenes: ["Alpha:" + rows[0]] });
+    d.undo();
+    assert.equal(d.state(), emptied);
+    if (between !== "nothing") return;
+    d.undo();
+    assert.equal(d.state(), before);
+  });
+
+  test(engine + ": removing a header after a whole selected scene was deleted in one step puts its beats in the scene above", async () => {
+    await open(fixture(5, WIDE));
+    const before = d.state();
+    d.select("r3", "r4");
+    deleteSelectedBeats();
+    removeHeader("SC");
+    assert.deepEqual(d.view(), { rows: ["r1", "r2", "r5"], scenes: ["Alpha:r1"] });
+    d.undo();
+    d.undo();
+    assert.equal(d.state(), before);
+  });
+
+  test(engine + ": removing a header puts its beats in the visible scene above, not in one whose only beat is archived", async () => {
+    await open(fixture(4, THREE));
+    archiveBeat("r3");
+    const archived = d.state();
+    removeHeader("SC");
+    assert.deepEqual(d.view(), { rows: ["r1", "r2", "r4"], scenes: ["Alpha:r1"] });
+    d.undo();
+    assert.equal(d.state(), archived);
+  });
+
+  for (const reopened of [false, true]) test(engine + ": a scene's only beat restored from the archive after the header below was removed is back in its scene" + (reopened ? ", also after a reopen" : ""), async () => {
+    await open(fixture(4, THREE));
+    archiveBeat("r3");
+    removeHeader("SC");
+    const joined = d.view();
+    if (reopened) await reopen();
+    assert.deepEqual(d.view(), joined);
+    archiveBeat("r3", true);
+    assert.deepEqual(d.view(), { rows: restoredRows, scenes: ["Alpha:r1", "Bravo:r3"] });
+  });
 }
 
-export async function appSceneSelectionMoveTests(engine, filePrefix) {
+export async function appSceneSelectionMoveTests(engine, filePrefix, restoredRows) {
   const { migrateRows } = await import("../bootstrap/document-ports.ts");
   const { exportDocumentOf } = await import("../bootstrap/wiring/export-capture.ts");
   const { buildSplitpageFile } = await import("../adapters/formats/project-file.ts");
@@ -177,7 +229,9 @@ export async function appSceneSelectionMoveTests(engine, filePrefix) {
   const { breakUndoGroup, undoOwner } = await import("../bootstrap/wiring/undo.ts");
   const { currentDocument, liveSession } = await import("../bootstrap/wiring/session-owner.ts");
   const { cellEditing } = await import("../bootstrap/wiring/editor-owners.ts");
-  const { deleteBeatCommand } = await import("../application/commands/rows.ts");
+  const { archiveBeatCommand, deleteBeatCommand } = await import("../application/commands/rows.ts");
+  const { removeSceneCommand } = await import("../application/commands/scenes.ts");
+  const { deleteSelectedBeats } = await import("../features/clipboard/beat-select.ts");
 
   let opened = 0;
   async function open(doc) {
@@ -191,5 +245,17 @@ export async function appSceneSelectionMoveTests(engine, filePrefix) {
     assert.equal(liveSession().run(deleteBeatCommand(id)).kind, "applied");
   }
 
-  sceneSelectionMoveTests(engine, { open, removeBeat, currentDocument, cellEditing, breakUndoGroup });
+  function removeHeader(id) {
+    breakUndoGroup();
+    assert.equal(liveSession().run(removeSceneCommand(id)).kind, "applied");
+  }
+
+  function archiveBeat(id, restore = false) {
+    assert.equal(liveSession().run(archiveBeatCommand(id, restore)).kind, "applied");
+  }
+
+  sceneSelectionMoveTests(engine, {
+    open, reopen: () => open(JSON.parse(JSON.stringify(currentDocument()))), removeBeat, deleteSelectedBeats, removeHeader, archiveBeat, restoredRows,
+    currentDocument, cellEditing, breakUndoGroup
+  });
 }

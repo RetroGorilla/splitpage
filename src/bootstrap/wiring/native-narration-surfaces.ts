@@ -69,6 +69,11 @@ export const writerNarration: NativeTextSurface = Object.freeze({
   }
 });
 
+export function shownWriterBeat(cell: Element, beat: string): boolean {
+  const row = documentReader.read(doc => doc?.rows.find(item => item.id === beat));
+  return !!row && writerNarration.painted(cell, row);
+}
+
 export function narrationAt(target: Element, editable: Element): Element | null {
   if (editable.matches(WRITER)) return writerNarration.cellAt(target);
   return editable.matches(SPLIT) ? editable : null;

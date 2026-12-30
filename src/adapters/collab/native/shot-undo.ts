@@ -67,7 +67,7 @@ function writtenByAnother(map: Y.Map<unknown>, byAnother: Authorship): boolean {
 // why: when two people turned one line into a shot, the other's record carries on for the line
 function hasOtherShot(shots: Shots, id: string | null): boolean {
   const claims = nativeBrollClaims(shots), source = claims.get(id ?? "")?.source;
-  return !!source && [...claims].some(([other, claim]) => other !== id && claim.source === source && claim.state === "named");
+  return !!source && [...claims].some(([other, claim]) => other !== id && claim.source === source && claim.state !== "removed");
 }
 
 export function trackNativeChanges(doc: Y.Doc, shots: Shots, scope: ConstructorParameters<typeof Y.UndoManager>[0], origin: unknown): Y.UndoManager {

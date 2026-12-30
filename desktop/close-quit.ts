@@ -13,10 +13,13 @@ import type { DesktopWireInstall } from "../shared/desktop-contract.d.ts";
 import type { FileCopyProblem } from "../shared/shared-file-copy.d.ts";
 
 const fsp: DesktopNativeFsPromises = require("node:fs/promises");
-const { checkFileGone, copyKept, holdKeep, runCloseCheck, FILE_CHECK_TIMEOUT_MS }: {
+const { checkFileGone, copyKept, hearFromPages, holdKeep, mayHoldUnreadTyping, noteFailedFlush, runCloseCheck, FILE_CHECK_TIMEOUT_MS }: {
   checkFileGone: typeof CloseKeep.checkFileGone;
   copyKept: typeof CloseKeep.copyKept;
+  hearFromPages: typeof CloseKeep.hearFromPages;
   holdKeep: typeof CloseKeep.holdKeep;
+  mayHoldUnreadTyping: typeof CloseKeep.mayHoldUnreadTyping;
+  noteFailedFlush: typeof CloseKeep.noteFailedFlush;
   runCloseCheck: typeof CloseKeep.runCloseCheck;
   FILE_CHECK_TIMEOUT_MS: typeof CloseKeep.FILE_CHECK_TIMEOUT_MS;
 } = require("./close-keep.ts");
@@ -95,9 +98,9 @@ function createCloseQuit({
       .then((gone) => fileTabs.filter((tab, i) => gone[i] && tabs.get(tab.id) === tab));
   }
 
-  function askAboutUnsaved(list: DesktopMainTab[], verb: string, parentWin: BrowserWindow | undefined, gone: DesktopMainTab[] = []) {
+  function askAboutUnsaved(list: DesktopMainTab[], verb: string, parentWin: BrowserWindow | undefined, gone: DesktopMainTab[] = [], unanswered?: ReadonlyMap<DesktopMainTab, boolean>) {
     if (!list.length) return "discard";
-    const decision = buildUnsavedDialog(list, verb, parentWin);
+    const decision = buildUnsavedDialog(list, verb, parentWin, list.filter(tab => unanswered?.get(tab) && !gone.includes(tab) && !tabIsUnsaved(tab)).length);
     if (decision === "review") reviewFirstUnsaved(list, gone);
     return decision;
   }
@@ -107,17 +110,16 @@ function createCloseQuit({
   }
 
   function askBeforeClosing(tabIdsNow: Parameters<typeof runCloseCheck>[1], verb: string, parentOf: Parameters<typeof runCloseCheck>[3], stillWanted: () => boolean) {
-    const failedSharedFlushes = new Set<DesktopMainTab>();
+    const unanswered = new Map<DesktopMainTab, boolean>();
     const { wanted, cancel } = untilUnwanted(stillWanted);
     const io: CloseKeep.CloseCheckIo = {
-      tabs, askAboutUnsaved, keepDraftsOfGoneFiles, report: reportCloseCheckFailure,
-      unsavedTabsOf: (ids, gone) => unsavedTabsOf(ids, gone, failedSharedFlushes),
+      tabs, keepDraftsOfGoneFiles, report: reportCloseCheckFailure, unsavedTabsOf: (ids, gone) => unsavedTabsOf(ids, gone, unanswered),
+      askAboutUnsaved: (list, verb, parent, gone) => askAboutUnsaved(list, verb, parent, gone, unanswered),
       async goneFileTabsOf(ids: Parameters<typeof goneFileTabsOf>[0]) {
         const shared = ids.map(id => tabs.get(id)).filter((tab): tab is DesktopMainTab => tab?.source?.kind === "shared" && !!tab.sharedAttached);
         const copies = new Set(shared.filter(tab => hasSharedFileCopy?.(tab)));
         await Promise.all(shared.filter(tab => !copies.has(tab)).map(async tab => {
-          const result = await requestDraftFlush(tab, DRAFT_FLUSH_BUDGET_MS) as { ok?: boolean };
-          if (!result.ok) failedSharedFlushes.add(tab);
+          noteFailedFlush(unanswered, tab, await requestDraftFlush(tab, DRAFT_FLUSH_BUDGET_MS));
         }));
         for (const tab of copies) {
           let mode: "check" | "new" = "check";
@@ -125,7 +127,7 @@ function createCloseQuit({
             const result = await requestDraftFlush(tab, 30_000, false, mode) as {
                 ok?: boolean; fileCopyProblem?: FileCopyProblem;
               };
-            if (!result.ok) { failedSharedFlushes.add(tab); break; }
+            if (!result.ok) { noteFailedFlush(unanswered, tab, result); break; }
             if (!result.fileCopyProblem || !chooseSharedFileCopy || !wanted()) break;
             const choice = await chooseSharedFileCopy(tab, result.fileCopyProblem, verb);
             if (choice === "continue") break;
@@ -133,17 +135,18 @@ function createCloseQuit({
             mode = choice === "new" ? "new" : "check";
           }
         }
-        return goneFileTabsOf(ids);
+        const heard = hearFromPages(ids.map(id => tabs.get(id)), tab => requestDraftFlush(tab, DRAFT_FLUSH_BUDGET_MS), unanswered);
+        return (await Promise.all([goneFileTabsOf(ids), heard]))[0];
       }
     };
     return runCloseCheck(io, tabIdsNow, verb, parentOf, wanted);
   }
 
-  function unsavedTabsOf(tabIds: (string | undefined)[], gone: DesktopMainTab[], failedSharedFlushes?: ReadonlySet<DesktopMainTab>) {
+  function unsavedTabsOf(tabIds: (string | undefined)[], gone: DesktopMainTab[], unanswered?: ReadonlyMap<DesktopMainTab, boolean>) {
     const out: DesktopMainTab[] = [];
     for (const id of tabIds) {
       const tab = tabs.get(id);
-      if (tabIsUnsaved(tab) || (tab && (gone.includes(tab) || failedSharedFlushes?.has(tab)))) out.push(tab as DesktopMainTab);
+      if (tabIsUnsaved(tab) || (tab && (gone.includes(tab) || unanswered?.has(tab)))) out.push(tab as DesktopMainTab);
     }
     return out;
   }
@@ -154,7 +157,7 @@ function createCloseQuit({
     return out;
   }
 
-  function buildUnsavedDialog(list: DesktopMainTab[], verb: string, parentWin: BrowserWindow | undefined) {
+  function buildUnsavedDialog(list: DesktopMainTab[], verb: string, parentWin: BrowserWindow | undefined, silent: number) {
     if (TEST_MODE) process.stderr.write(`[splitpage] test question (${verb}): ${JSON.stringify(list.map((tab) => tab.id))}\n`);
     const answer = consumeTestDialogAnswer();
     if (answer === "confirm") return "discard";
@@ -162,7 +165,7 @@ function createCloseQuit({
     if (answer === "review") return "review";
     if (answer === "throw") throw new Error("test: the unsaved-changes question failed");
 
-    const spec = unsavedDialogFor(list.length, verb, list.length === 1 ? [] : unsavedTitles(list, draftsList));
+    const spec = unsavedDialogFor(list.length, verb, list.length === 1 ? [] : unsavedTitles(list, draftsList), silent);
     return decisionFor(spec, dialog.showMessageBoxSync(parentWin, spec.options));
   }
 
@@ -405,7 +408,7 @@ function createCloseQuit({
 
   function needsCloseCheck(id: string | undefined) {
     const tab = tabs.get(id);
-    return tab?.source?.kind === "shared" || tabHasFile(tab);
+    return tab?.source?.kind === "shared" || tabHasFile(tab) || mayHoldUnreadTyping(tab);
   }
 
   return {

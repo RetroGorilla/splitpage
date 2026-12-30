@@ -56,6 +56,7 @@ export interface CollaborationSnapshot {
 export interface CollaborationReads {
   readonly snapshot: () => CollaborationSnapshot;
   readonly onChange: (listener: (snapshot: CollaborationSnapshot) => void) => () => void;
+  readonly restoredThrough: () => number;
 }
 
 export interface CollaborationState extends CollaborationReads {
@@ -72,7 +73,6 @@ export interface CollaborationState extends CollaborationReads {
   readonly setMergeTooLarge: (message: string) => void;
   readonly setConnectionProblem: (message: string) => void;
   readonly noteRestore: (beforeSequence: number, removed?: readonly OfflineClash[]) => void;
-  readonly restoredThrough: () => number;
   readonly dismissRestore: () => void;
   readonly setOfflineClashes: (clashes: readonly OfflineClash[]) => void;
   readonly dismissOfflineClashes: (answered?: boolean) => void;

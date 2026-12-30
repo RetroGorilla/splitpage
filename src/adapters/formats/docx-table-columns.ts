@@ -1,4 +1,5 @@
-import { audioColumn, spokenColumn, visualColumn } from "./script-column.ts";
+import type { LeftOutColumns } from "../../application/formats/import-formats.ts";
+import { audioColumn, leftOutColumns, spokenColumn, visualColumn } from "./script-column.ts";
 
 const VISUAL_HEAD = /^(?:video|visual|picture|image|shots?|action|camera|b-?roll|screen|graphics?)\b/;
 const AUDIO_HEAD = /^(?:audio|voice|vo|narration|narrator|dialogue|dialog|script|lines?|copy|speech)\b/;
@@ -116,7 +117,31 @@ function textsBelow(rows: readonly (readonly DocxTableCell[])[], column: number)
   });
 }
 
-export function mapTableColumns(rows: readonly (readonly DocxTableCell[])[], pictureInFirstRow: boolean): TableMapping | null {
+// why: pictures and links come in from any cell, so only a column's words can be left behind.
+function unreadColumns(mapping: TableMapping, rows: readonly (readonly DocxTableCell[])[], own: boolean): string[] {
+  if (!mapping.hasHeader) return [];
+  const words: string[][] = [];
+  for (const cells of rows.slice(1)) {
+    const { visual, audio } = scriptCells(mapping, cells), columns = columnsOfCells(mapping.reference, cells);
+    cells.forEach(function (cell, i) {
+      const column = columns[i]?.[0];
+      if (column !== undefined && !visual.includes(cell) && !audio.includes(cell)) (words[column] ??= []).push(cell.text);
+    });
+  }
+  const head = rows[0] ?? [], columns = columnsOfCells(mapping.reference, head);
+  const names = mapping.reference.map((_, column) => head.find((__, i) => columns[i]?.[0] === column)?.directText ?? "");
+  return leftOutColumns(names, column => !words[column], column => words[column] ?? [], own);
+}
+
+export function mapTableColumns(rows: readonly (readonly DocxTableCell[])[], pictureInFirstRow: boolean,
+  leftOut?: LeftOutColumns, own = false): TableMapping | null {
+  const mapping = scriptColumnsOf(rows, pictureInFirstRow);
+  const names = mapping && leftOut ? unreadColumns(mapping, rows, own) : [];
+  if (names.length) leftOut?.(names);
+  return mapping;
+}
+
+function scriptColumnsOf(rows: readonly (readonly DocxTableCell[])[], pictureInFirstRow: boolean): TableMapping | null {
   const firstRow = rows[0] || [];
   const head = firstRow.map(cell => cell.directText.toLowerCase().trim());
   if (isBreakdownHeader(head)) return null;

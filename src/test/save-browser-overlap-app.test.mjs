@@ -97,8 +97,8 @@ testOnBothEditors("Save As asks again when another tab saves to the chosen proje
   await destination.arrivedAt("write");
   try {
     const other = destination.twin();
-    assert.ok(await writeToHandle(other, bytes(script("Second tab.", doc.docId)), undefined, undefined, undefined,
-      async () => (await checkFileConflict(other, 1000)).ok));
+    assert.ok(await writeToHandle(other, bytes(script("Second tab.", doc.docId)),
+      { unchanged: async () => (await checkFileConflict(other, 1000)).ok }));
   } finally {
     destination.releaseOp("write");
     await copying;
