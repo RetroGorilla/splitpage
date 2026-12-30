@@ -145,6 +145,11 @@ If you have shared a script with linked videos, read **Security** below.
   when a version already in the history lacks one.
 
 **Shared scripts**
+- A shared script stays connected when you choose **File ▸ Open…** or **Open
+  recent** and then cancel, when the file cannot be opened, or when it opens in
+  another tab.
+- A file that finishes loading late no longer ends a shared script you joined
+  after choosing it.
 - When a version is restored while pictures or picture marks are still being
   added, they stay out of the restored version and Splitpage says so.
 - A co-writer's new thumbnail appears as soon as it has downloaded, and marking
