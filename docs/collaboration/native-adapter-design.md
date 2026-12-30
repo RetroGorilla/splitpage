@@ -133,7 +133,9 @@ when equal links in one beat had different places, or when the beat now has more
 equal links than before. A copy saved under a new name holds none.
 
 - **A new share** takes the places from the script being shared, which can be
-  newer than its file. The file is not read.
+  newer than its file. The file is not read. When it lacks one of these places,
+  or holds fewer equal links, the first write starts at once instead of after an
+  edit and the idle delay.
 - **A shared script that is opened again** has them only in its file. The owner
   reads it before the first write, and again after a refused one, and takes
   nothing else from it. A failed read writes nothing and counts as

@@ -48,8 +48,8 @@ const placesOf = doc => [...doc.rows, ...(doc.archivedBeats ?? [])].flatMap(link
 const ALL = [cover, second, beside].map(({ name, location }) => [name, location.path ?? location.name]);
 const NONE = ALL.map(([name]) => [name, null]);
 
-async function open(t, { format = "splitpage", body, read, choose } = {}) {
-  openSolo(t, { title: "Pilot", rows: [linked("r1", "Hello"), linked("r2", "There")], archivedBeats: [linked("r3", "Cut")] });
+async function open(t, { format = "splitpage", body, read, choose, rows = [linked("r1", "Hello"), linked("r2", "There")] } = {}) {
+  openSolo(t, { title: "Pilot", rows, archivedBeats: [linked("r3", "Cut")] });
   const directory = await mkdtemp(join(tmpdir(), "splitpage-file-places-"));
   const file = join(directory, "Pilot." + format), replacement = join(directory, "Copy.splitpage");
   const saved = (format === "md" ? buildMarkdownProject : buildSplitpageFile)(exportDocumentOf(currentDocument()));
@@ -252,9 +252,9 @@ for (const [name, body] of [
     const h = await open(t, { body });
     await h.home();
     await h.share();
-    await until(() => h.writes.length && sharedFileCopy.read().file, undefined, 8000);
-    await sharedFileCopy.retry();
+    for (let tries = 0; tries < 50 && !(await h.text()).includes("private-shoot"); tries++) await new Promise(resolve => setTimeout(resolve, 20));
     assert.deepEqual(placesOf(await h.read()), thrice(ALL));
+    assert.equal(h.writes.length, 1);
     await h.edit(" again");
     await h.leave();
     for (const doc of [await h.read(), currentDocument(), currentHome().diskBase]) assert.deepEqual(placesOf(doc), thrice(ALL));
@@ -427,4 +427,40 @@ test("Save as and Leave during the read of the original keep its places and give
   await Promise.all([h.edit, saveAs, leave]);
   assert.deepEqual(placesOf(await h.read()), thrice(ALL));
   for (const doc of [await h.read(h.replacement), currentHome().diskBase, currentDocument()]) assert.deepEqual(placesOf(doc), thrice(NONE));
+});
+
+test("another script opened right after Share leaves the unsaved places in the file, and a reopened script reads them", { timeout: 40_000 }, async t => {
+  const h = await open(t, { body: text => text.replaceAll("private-shoot", "old-shoot") });
+  await h.home();
+  await h.share();
+  await h.reopen();
+  await h.edit(" again");
+  assert.deepEqual(placesOf(await h.read()), thrice(ALL));
+});
+
+test("an equal link added and not saved before Share keeps both places after the script is opened again", { timeout: 40_000 }, async t => {
+  const extra = links => ({ ...linked("r1", "Hello"), imageLinks: [structuredClone(second)], moreImages: [{ imageRef: picture("b"), ...(links && { links }) }] });
+  const h = await open(t, { rows: [extra([structuredClone(second)])],
+    body: () => buildSplitpageFile(exportDocumentOf(migrateRows({ title: "Pilot", rows: [extra()], archivedBeats: [linked("r3", "Cut")] }))) });
+  await h.home();
+  await h.share();
+  await h.reopen();
+  await h.edit(" again");
+  assert.deepEqual(placesOf(await h.read()), [ALL[1], ALL[1], ...ALL]);
+});
+
+test("a read answer without a fingerprint writes nothing", { timeout: 40_000 }, async t => {
+  let drop = true;
+  const h = await open(t, { read: async real => { const got = await real(); if (drop) delete got.fingerprint; return got; } });
+  await h.share();
+  await h.edit(" again");
+  await h.reopen();
+  const before = await h.text(), writes = h.writes.length;
+  await h.edit(" once");
+  assert.equal(sharedFileCopy.read().problem, "unavailable");
+  assert.equal(h.writes.length, writes);
+  assert.equal(await h.text(), before);
+  drop = false;
+  await sharedFileCopy.retry();
+  assert.deepEqual(placesOf(await h.read()), thrice(ALL));
 });

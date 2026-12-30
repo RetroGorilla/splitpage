@@ -79,7 +79,7 @@ export function openSharedFileCopy(invoke: NativeReplicaInvoke, key: string, ses
   async function readPlaces() {
     const read = await invoke(["file-copy-read", key]);
     if (read.kind === "file-copy") return;
-    if (read.kind !== "file-copy-read") throw new Error("The original file could not be read.");
+    if (read.kind !== "file-copy-read" || read.fingerprint === undefined) throw new Error("The original file could not be read.");
     places = videoPlacesOf(projectRecord(new TextDecoder().decode(read.bytes ?? undefined)));
     readFrom = read.fingerprint;
   }
@@ -137,6 +137,8 @@ export function openSharedFileCopy(invoke: NativeReplicaInvoke, key: string, ses
     active = owner;
     activePlaces = ownPlaces;
     owner.changed(readRevision());
+    // why: until the file holds these places, opening another script would leave the old ones to be read back
+    if (outgoing?.inFile === false) void owner.flush(false);
   }).catch(() => {});
   const unsubscribe = session.subscribe(() => { owner?.changed(readRevision()); });
   return {

@@ -22,7 +22,7 @@ export type SharedFileRequest =
 
 export type SharedFileResult =
   | { readonly kind: "file-copy"; readonly file: SharedFileInfo | null }
-  | { readonly kind: "file-copy-read"; readonly bytes: Uint8Array | null; readonly fingerprint: string | null }
+  | { readonly kind: "file-copy-read"; readonly bytes: Uint8Array | null; readonly fingerprint: string | null | undefined }
   | { readonly kind: "file-copy-stale" }
   | { readonly kind: "file-copy-problem"; readonly problem: Exclude<FileCopyProblem, "missing"> }
   | { readonly kind: "file-copy-choice"; readonly choice: "retry" | "new" | "continue" | "cancel" }

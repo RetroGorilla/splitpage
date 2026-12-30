@@ -84,6 +84,15 @@ test("a read gives the original's bytes, and a missing or unreadable original is
   assert.deepEqual(await service.read(key), { kind: "file-copy-problem", problem: "unavailable" });
 });
 
+test("a read waits for a write of the same script that is still running", async t => {
+  const h = await setup(t);
+  const service = h.reopen(), body = h.body("Edited");
+  const writing = service.write(key, body, 0, "check", docId, h.neverPick);
+  assert.deepEqual(await service.read(key), { kind: "file-copy-read", bytes: Buffer.from(body), fingerprint: fileFingerprint(body) });
+  assert.equal((await service.write(key, h.body("Again"), 0, "check", docId, h.neverPick, fileFingerprint(body))).kind, "file-copy-written");
+  assert.equal((await writing).kind, "file-copy-written");
+});
+
 test("a write replaces only the bytes its places were read from", async t => {
   const h = await setup(t);
   const service = h.reopen(), original = await readFile(h.absPath), now = fileFingerprint(original);
