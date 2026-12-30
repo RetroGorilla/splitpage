@@ -215,6 +215,17 @@ test("finding 2: extension values keep every key on every copy, adapter fields c
   });
 });
 
+test("conversion omits undefined gallery members and a gallery with no members", () => {
+  const source = base({}, [{ id: "R1", audioText: "" }, { id: "R2", audioText: "" }]);
+  Object.assign(source.rows[0] ?? {}, { imageName: undefined });
+  Reflect.deleteProperty(source.rows[1] ?? {}, "imageRef");
+  Object.assign(source.rows[1] ?? {}, { imageName: undefined });
+  const script = convertedScript(source);
+  assert.equal(script.roots.beats.get("R1")?.get("gallery"), '{"imageRef":null}');
+  assert.equal(script.roots.beats.get("R2")?.has("gallery"), false);
+  script.doc.destroy();
+});
+
 test("beat extras serialize in raw name order, omitting an own undefined field", () => {
   const source = base({}, [{ id: "R1", audioText: "a", visualText: "", ["\u0000"]: "null byte", ['"']: "quote" }]);
   const row = source.rows[0];
