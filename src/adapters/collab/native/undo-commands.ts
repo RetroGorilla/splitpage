@@ -63,6 +63,7 @@ export function openNativeUndo(script: NativeScript) {
     [meta, order, segments, beats, visuals, headings, names, comments, replies, people, tags, shots, packaging], script.origin);
   return openEditingUndo(script, manager, (direction, stop) => {
     const steps = direction === "undo" ? manager.undoStack : manager.redoStack;
+    if (!steps.length && !stop) return manager[direction]();
     while (steps.length && !stop?.(steps.at(-1) as NativeUndoItem)) {
       const step = steps.pop() as NativeUndoItem;
       const item = takeStep(script.doc, manager, direction, step) as NativeUndoItem | null;

@@ -1902,8 +1902,12 @@ reappear beside the surviving label. Both creators undoing can restore two copie
 double-delete result above. The visual embed and shot record use the existing shared format.
 
 **Undoing a line whose shot someone else wrote on** (Owner, 2026-12-29; until then the shot and the other person's
-details went). The shot stays when any client id other than the undoer's has a live value on it that differs from what
-the undoer wrote there. Undo history lasts as long as the open document, which keeps its client id through a reconnect;
+details went). The shot stays when any client id other than the undoer's wrote a live value on it that differs from the
+undoer's own value it replaced. A value the undoer changed and brought back with Undo is still its first writer's: Yjs
+stores it under the undoer's id, and the old item's `redone` link names the writer. A prop someone else added counts
+until it is removed. If the kept shot was all the step held, the press ends with "That step could not be undone because
+someone else changed it" and leaves older edits alone. After several crossed changes and undos, a field the other
+person's Undo left empty can keep a shot that holds no detail of theirs; nothing is lost. Undo history lasts as long as the open document, which keeps its client id through a reconnect;
 after reopening there is nothing left to undo. The same person writing from another device or an earlier session counts
 as someone else, so the details stay. Once the line's text is undone too, the shot is left over in the B-roll list with
 the line's last name and description. A later close of the same text gives the line a record that sorts before the kept
