@@ -16,7 +16,7 @@ import { encodeNativeEditStamp, nativeFlowPieces, writeNativeEditStamp } from ".
 import type { NativeEditStamp } from "../native/text-commands.ts";
 import { nativeGalleryOf, nativeWellFormed } from "../native/values.ts";
 import type { NativeWriterEdit } from "../native/writer-edit.ts";
-import { allocate, beforeBlock } from "./commands.ts";
+import { aboveHiddenScenes, allocate, beforeBlock, lowerHiddenScenes } from "./commands.ts";
 import { replaceGallery } from "./live-fields.ts";
 import { beatKey, headingKey, orderEntry } from "./order.ts";
 import { visible } from "./reader.ts";
@@ -28,6 +28,11 @@ import { ALLOC, structure } from "./undo-guard.ts";
 type Write = () => void;
 type Addition = NativeWriterEdit["create"][number];
 const blockKey = ({ kind, id }: NativeWriterEdit["order"][number]) => kind === "beat" ? beatKey(id) : headingKey(id);
+
+// why: a heading the edit keeps over a beat, new or taken from a removed heading, is shown whatever it held before
+function filledHeadings(order: readonly string[]) {
+  return new Set(order.filter((key, i) => key.startsWith("h:") && order[i + 1]?.startsWith("b:")));
+}
 
 function plan(s: Format4Session, script: StrandEditingScript, edit: NativeWriterEdit, stamp: NativeEditStamp | undefined, body?: NativeCommentBodyPorts,
   before: readonly Write[] = []) {
@@ -143,12 +148,17 @@ function plan(s: Format4Session, script: StrandEditingScript, edit: NativeWriter
     if (!script.reader.showsHeading(id)) return null;
     writes.push(() => roots.fields.set(headingKey(id) + "/removed", true));
   }
+  const leaving = new Set([...edit.removeBeats.map(beatKey), ...edit.removeHeadings.map(headingKey)]);
+  if (edit.removeHeadings.length) {
+    writes.push(lowerHiddenScenes(s, new Set(edit.removeHeadings.map(headingKey)), leaving, filledHeadings(order)));
+  }
   for (const id of edit.removeComments) writes.push(() => roots.comments.get(id)?.set("removed", true));
+  const listed = new Set(order);
   for (const [i, key] of order.entries()) {
     const row = additions.get(key);
     if (!row) continue;
     const { id, name, fields } = row;
-    const before = order.slice(i + 1).find(id => visible(s, id)) ?? null;
+    const before = aboveHiddenScenes(s, order.slice(i + 1).find(id => visible(s, id)) ?? null, listed, leaving);
     const parent = row.parent ? s.order.winner.get(beatKey(row.parent)) : undefined;
     if (row.parent && (!parent || !boundaries.has(key))) return null;
     if (name !== undefined) {
