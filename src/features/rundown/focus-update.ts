@@ -91,22 +91,24 @@ export function placeRundownPlayhead(strip: HTMLElement, state: Pick<RundownFocu
   if (block) playhead.style.left = tenth(block.left - 1) + "px";
 }
 
-export function rundownTabStop(blocksEl: HTMLElement, rowIndex: ReadonlyMap<string, number>, at: number, last?: HTMLElement): number {
+export function rundownTabStop(blocksEl: HTMLElement, rowIndex: ReadonlyMap<string, number>, at: number): number {
   if (blocksEl.contains(document.activeElement)) {
-    const keyed = last?.getAttribute("tabindex") === "0" ? last : blocksEl.querySelector('.rd-block[tabindex="0"]');
+    const keyed = blocksEl.querySelector('.rd-block[tabindex="0"]');
     const keyedAt = rowIndex.get(keyed?.getAttribute("data-row") ?? "") ?? -1;
     if (keyedAt !== -1) return keyedAt;
   }
   return at !== -1 ? at : 0;
 }
 
-export function stepRundownKeyFocus(fromEl: HTMLElement, toEl: HTMLElement, state: Pick<RundownFocusTarget, "blockViews" | "base">): void {
-  fromEl.tabIndex = -1;
-  toEl.tabIndex = 0;
-  const from = Number(fromEl.getAttribute("data-i"));
+export function stepRundownKeyFocus(toEl: HTMLElement, state: Pick<RundownFocusTarget, "blockViews" | "base">): void {
   const to = Number(toEl.getAttribute("data-i"));
-  if (state.blockViews[from]) state.blockViews[from] = { ...state.blockViews[from] as RundownBlockEntry, tabStop: false };
-  if (state.blockViews[to]) state.blockViews[to] = { ...state.blockViews[to] as RundownBlockEntry, tabStop: true };
+  for (const idx of [state.base.tabStop, to]) {
+    const el = state.base.els[idx], was = state.blockViews[idx];
+    if (!el || !was) continue;
+    const nextView: RundownBlockEntry = { ...was, tabStop: idx === to };
+    patchRundownBlock(el, was, nextView);
+    state.blockViews[idx] = nextView;
+  }
   state.base.tabStop = to;
   toEl.focus();
 }
@@ -145,7 +147,7 @@ export function updateRundownFocusInPlace(
   if (prev >= 0 && els[prev]?.parentNode !== blocksEl) return false;
   if (at >= 0 && els[at]?.parentNode !== blocksEl) return false;
 
-  const tabAt = rundownTabStop(blocksEl, state.rowIndex, at, els[state.base.tabStop]);
+  const tabAt = rundownTabStop(blocksEl, state.rowIndex, at);
   for (const idx of new Set([prev, at, state.base.tabStop, tabAt])) {
     const el = els[idx];
     const was = state.blockViews[idx];

@@ -295,6 +295,8 @@ click #rundown .rd-block[data-row="r2"]
 wait __ws() && __step() === 'production' && __scope() === 'Beat A.2'
 expect __keys() === 'gear tripod|prop kettle' && __marked() === 'r2'
 expect document.querySelector('#rundown .rd-block[data-row="r2"]').getAttribute('aria-pressed') === 'true' && document.querySelector('#rundown .rd-block[data-row="r1"]').getAttribute('aria-pressed') === 'false'
+key ArrowRight
+expect document.activeElement.dataset.row === 'r3' && Array.from(document.querySelectorAll('#rundown .rd-block[tabindex="0"]'), function (b) { return b.dataset.row; }).join() === 'r3'
 click #workspace .sheet-tab[data-view-id="broll"]
 wait __tab() === 'broll' && __shots() === 'bs3' && __scope() === 'Beat A.2'
 click #btn-post

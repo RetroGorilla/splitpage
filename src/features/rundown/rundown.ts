@@ -1280,7 +1280,7 @@ export function startRundown(given: RundownPorts): RundownOwner {
     else if (e.key === "End") { const all = (b.parentNode as ParentNode).querySelectorAll<HTMLElement>(".rd-block"); next = all[all.length - 1]; }
     else return;
     e.preventDefault();
-    if (next && next.classList.contains("rd-block")) stepRundownKeyFocus(b, next, state);
+    if (next && next.classList.contains("rd-block")) stepRundownKeyFocus(next, state);
   });
 
   const track = strip.querySelector(".rundown-track");
