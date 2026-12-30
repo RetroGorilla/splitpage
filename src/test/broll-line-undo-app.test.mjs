@@ -10,6 +10,8 @@ import { activeBackend, nativeEditorRecords } from "../bootstrap/wiring/shared-s
 import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { cellEditing } from "../bootstrap/wiring/editor-owners.ts";
 import { currentBrollRecords } from "../bootstrap/wiring/broll.ts";
+import { exportDocumentOf } from "../bootstrap/wiring/export-capture.ts";
+import { buildSplitpageFile } from "../adapters/formats/project-file.ts";
 import { beatPos, caretAt } from "../core/flow/flow.ts";
 import { posToDom } from "../features/common/cell-dom.ts";
 
@@ -26,11 +28,11 @@ const cellOf = (field, rowId = "r1") => {
 
 const KEYED = '<span class="broll-key" data-broll-id="bs1" contenteditable="false">B-roll:</span> drone';
 
-async function open(t, shared, visualText = "", otherVisual = "Wide") {
+async function open(t, shared, visualText = "", otherVisual = "Wide", origin = "script") {
   writerControls().closeWriter();
   adoptReplacement(migrateRows({ schema: 2, title: "B-roll line", paragraphsDecided: true, rows: [
     { id: "r1", audioText: "Pour the coffee", visualText }, { id: "r2", audioText: "Other", visualText: otherVisual }
-  ], brollShots: visualText === KEYED ? [{ id: "bs1", name: "drone", status: "shot", notes: "Dawn", origin: "script" }] : [] }));
+  ], brollShots: visualText.startsWith(KEYED) ? [{ id: "bs1", name: "drone", status: "shot", notes: "Dawn", origin }] : [] }));
   if (!shared) return;
   assert.deepEqual(await hook.enter(), { ok: true });
   t.after(() => { if (sharedSession()) assert.deepEqual(hook.leave(), { ok: true }); });
@@ -83,9 +85,11 @@ function typeOn(characters) {
   settleBeforeCapture();
 }
 
-function deleteName(cell) {
+const deleteName = cell => deleteBetween(cell, 1, cell.textContent.length - "B-roll:".length + 1);
+
+function deleteBetween(cell, start, end) {
   cell.focus();
-  const from = posToDom(cell, 1), to = posToDom(cell, cell.textContent.length - "B-roll:".length + 1);
+  const from = posToDom(cell, start), to = posToDom(cell, end);
   document.getSelection().setBaseAndExtent(from.node, from.offset, to.node, to.offset);
   const event = new window.InputEvent("beforeinput", { inputType: "deleteContentBackward", bubbles: true, cancelable: true });
   Object.defineProperty(event, "getTargetRanges", { value: () => [document.getSelection().getRangeAt(0).cloneRange()] });
@@ -571,6 +575,60 @@ for (const shared of [false, true]) {
     await redo();
     assert.equal(script()[0][0], "B-roll: drone over town");
     if (!shared) assert.deepEqual(shots().map(([, name]) => name), ["drone over town"]);
+  });
+
+  for (const leaves of [false, true]) {
+    test(`${mode}: a line edited and deleted ${leaves ? "after leaving" : "without leaving"} the cell leaves its last words in the list and the file`, async t => {
+      await open(t, shared, KEYED + "<br>slow");
+      const words = "\nslow pan".length + 1 + " drone".length;
+      type(cellOf("visualText"), words - " pan".length, " pan");
+      if (leaves) {
+        await click(cellOf("audioText", "r2"));
+        await click(cellOf("visualText"));
+      }
+      deleteBetween(cellOf("visualText"), 0, words);
+      await settled();
+      const left = () => currentDocument().brollShots.map(({ id, name, desc, status, notes }) => [id, name, desc, status, notes]);
+      const kept = [["bs1", "drone", "slow pan", "shot", "Dawn"]];
+      assert.deepEqual([script()[0][0], left()], ["", kept]);
+      assert.deepEqual(currentBrollRecords().brollEntries().map(({ name, desc, orphaned }) => [name, desc, orphaned]), [["drone", "slow pan", true]]);
+      const saved = JSON.parse(buildSplitpageFile(exportDocumentOf(currentDocument())));
+      assert.deepEqual(saved.brollShots.map(({ name, desc }) => [name, desc]), [["drone", "slow pan"]]);
+      await undo();
+      assert.equal(script()[0][0], "B-roll: droneslow pan");
+      await redo();
+      assert.deepEqual([script()[0][0], left()], ["", kept]);
+    });
+  }
+
+  test(`${mode}: a shot made in the list keeps its name and description when its line loses the name first`, async t => {
+    await open(t, shared, KEYED + "<br>slow pan", "Wide", "list");
+    const before = currentDocument().brollShots.map(({ id, name, desc }) => [id, name, desc]);
+    assert.deepEqual(before, [["bs1", "drone", "slow pan"]]);
+    deleteBetween(cellOf("visualText"), 1, 1 + " drone".length);
+    await click(cellOf("audioText", "r2"));
+    await click(cellOf("visualText"));
+    deleteBetween(cellOf("visualText"), 0, 1 + "\nslow pan".length);
+    await settled();
+    assert.equal(script()[0][0], "");
+    assert.deepEqual(currentDocument().brollShots.map(({ id, name, desc }) => [id, name, desc]), before);
+  });
+
+  test(`${mode}: a line typed, described and deleted in one session leaves its description`, async t => {
+    await open(t, shared);
+    type(cellOf("visualText"), 0, "B-roll: drone");
+    await click(cellOf("audioText", "r2"));
+    const cell = cellOf("visualText"), end = 1 + " drone".length;
+    cell.focus();
+    const point = posToDom(cell, end);
+    document.getSelection().collapse(point.node, point.offset);
+    await press("Enter", { ctrlKey: false, shiftKey: true });
+    typeOn("slow pan");
+    assert.equal(currentBrollRecords().brollEntries()[0].desc, "slow pan");
+    deleteBetween(cellOf("visualText"), 0, end + "\nslow pan".length);
+    await settled();
+    assert.equal(script()[0][0], "");
+    assert.deepEqual(currentDocument().brollShots.map(({ name, desc }) => [name, desc]), [["drone", "slow pan"]]);
   });
 
   test(`${mode}: a B-roll line left plain by redo gets its shot with the next edit, and undo and redo keep both`, async t => {

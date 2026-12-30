@@ -1,6 +1,7 @@
 import * as Y from "yjs";
 import type { UndoHold } from "../../../application/editing/undo-control.ts";
 import { nativeBrollUndoFilter } from "./broll-claims.ts";
+import { keepRemovedLineWords } from "./removed-lines.ts";
 import { nativeTagEntryUndoFilter } from "./tag-entry-undo.ts";
 import { observeNativePress, withNativeCommand } from "./script.ts";
 import type { NativeScript, NativeEditingScript } from "./script.ts";
@@ -80,6 +81,7 @@ export function openEditingUndo(
   script: NativeEditingScript, manager: Y.UndoManager,
   take: (direction: "undo" | "redo", stop?: NativeUndoStop) => NativeUndoItem | null | Extract<NativeUndoOutcome, { kind: "skipped" }>
 ) {
+  keepRemovedLineWords(script);
   const entries = new WeakMap<NativeUndoItem, number>();
   const selectionKey = Symbol();
   let disposed = false;
