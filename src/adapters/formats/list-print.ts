@@ -1,4 +1,5 @@
 import type { ExportServices } from "../../application/export/services.ts";
+import type { ShotListSelection } from "../../application/preferences/broll-view.ts";
 import type { ExportDocument } from "../../core/document/export-document.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
 import { TAG_STATUSES, tagCategory } from "../../core/production/looks.ts";
@@ -84,10 +85,13 @@ export function buildBreakdownPrintPage(input: ListPrintInput, categories?: read
   return buildPrintPage(input.doc.title || "Untitled Script", [section], " — " + section.title);
 }
 
-export function shotListPrintSection(input: ListPrintInput, options?: unknown, appendix = false): PrintSection {
-  const data = brollShotListForPrint(input.doc, options, input.services);
+export function shotListPrintSection(input: ListPrintInput, options?: unknown, appendix = false,
+  only?: ShotListSelection): PrintSection {
+  const doc = only ? { ...input.doc, broll: input.doc.broll.filter((shot) => only.shots.includes(shot.id)) } : input.doc;
+  const data = brollShotListForPrint(doc, options, input.services);
   const heading = appendix ? "<h2>B-roll shot list</h2>" : `<p class="print-meta">B-roll shot list</p><h1>${escapeHtml(data.title)}</h1>`;
   const html = `${heading}<p class="print-meta">${escapeHtml(data.summary + " · " + data.scope)}${appendix ? "" : " · " + escapeHtml(exportDateText(exportDay(input.doc)))}</p>` +
+    (only ? `<p class="print-meta">${escapeHtml(only.note)}</p>` : "") +
     (data.groups.length ? `<table class="shot-table"><colgroup>${[4, 6, 27, 11, 14, 10, 12, 16].map((width) => `<col style="width:${width}%">`).join("")}</colgroup>
 <thead><tr>${["Done", "Beat", "B-roll shot", "Location", "Props", "Assigned", "Flagged", "Notes"].map((label) => `<th>${label}</th>`).join("")}</tr></thead>${data.groups.map((group) =>
       `<tbody><tr class="list-group"><th colspan="8">${escapeHtml(group.label)} <span class="print-meta">${group.done}/${group.total} filmed</span></th></tr>${group.items.map((item) =>
@@ -95,12 +99,12 @@ export function shotListPrintSection(input: ListPrintInput, options?: unknown, a
 <td><strong>${escapeHtml(item.name)}</strong>${item.desc ? `<div class="print-text list-detail">${escapeHtml(item.desc)}</div>` : ""}${item.cuts ? `<div class="list-detail"><em>“${escapeHtml(item.cuts)}”</em></div>` : ""}</td>
 <td>${escapeHtml(group.kind === "location" ? "" : item.location)}</td><td>${item.propsWithStatus.map((prop) => `<div>${escapeHtml(prop)}</div>`).join("")}</td>
 <td>${escapeHtml(group.kind === "person" ? "" : item.owner)}</td><td>${item.flagged ? `<strong class="shot-flag">Flagged</strong>${item.note ? `<div class="print-text">${escapeHtml(item.note)}</div>` : ""}` : ""}</td>
-<td>${!item.flagged ? `<div class="print-text">${escapeHtml(item.note)}</div>` : ""}<div class="writing-lines" aria-label="Notes space"><span></span><span></span></div></td></tr>`).join("")}</tbody>`).join("")}</table>` : "<p>No shots to list.</p>");
+<td>${!item.flagged ? `<div class="print-text">${escapeHtml(item.note)}</div>` : ""}<div class="writing-lines" aria-label="Notes space"><span></span><span></span></div></td></tr>`).join("")}</tbody>`).join("")}</table>` : `<p>${escapeHtml(only?.empty ?? "No shots to list.")}</p>`);
   return { id: "broll-shot-list", title: "B-roll shot list", html: `<div class="shot-list">${html}</div>` };
 }
 
-export function buildShotListPrintPage(input: ListPrintInput, options?: unknown): string {
-  return buildPrintPage(input.doc.title || "Untitled Script", [shotListPrintSection(input, options)], " — B-roll shot list");
+export function buildShotListPrintPage(input: ListPrintInput, options?: unknown, only?: ShotListSelection): string {
+  return buildPrintPage(input.doc.title || "Untitled Script", [shotListPrintSection(input, options, false, only)], " — B-roll shot list");
 }
 
 export function listPrintSections(input: ListPrintInput): PrintSection[] {

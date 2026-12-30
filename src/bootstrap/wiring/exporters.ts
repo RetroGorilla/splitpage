@@ -7,6 +7,7 @@ import { zipWrite } from "../../adapters/formats/zip.ts";
 import { tagCategory } from "../../core/production/looks.ts";
 import { preferences } from "./preferences-owner.ts";
 import { exportServices } from "../../application/export/services.ts";
+import type { ShotListSelection } from "../../application/preferences/broll-view.ts";
 import { exportBrollBeats, exportComments, exportDay, exportFacts } from "../../adapters/formats/export-kit.ts";
 import {
   exportMetaLine,
@@ -242,7 +243,8 @@ const EXPORTERS: readonly BuiltInExporter[] = [
     reason: brollReason, refusal: "There is no b-roll to export yet — start a Visual line with B-roll:",
     defaults: { brollView: { filter: "all", group: "scene" } },
     fileName: suffixed(" - b-roll shot list.pdf"),
-    printPage: (ctx) => buildShotListPrintPage({ doc: ctx.doc, services: exportServices() }, ctx.options.brollView) },
+    printPage: (ctx) => buildShotListPrintPage({ doc: ctx.doc, services: exportServices() }, ctx.options.brollView,
+      ctx.options.brollShown as ShotListSelection | undefined) },
   { id: "b-roll xlsx", action: "export-broll-xlsx", card: "broll", choice: { value: "xlsx", label: "Excel (.xlsx)" },
     name: "B-roll shot list (Excel)", menuLabel: "B-roll shot list (.xlsx)",
     words: "b-roll broll shot list shots excel xlsx spreadsheet workbook sheets",
