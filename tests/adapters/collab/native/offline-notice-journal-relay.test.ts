@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
+import { isDeepStrictEqual } from "node:util";
 import { messageYjsSyncStep2, messageYjsUpdate } from "y-protocols/sync";
 import { openFormat4Relay } from "../../../../src/adapters/collab/format4/relay.ts";
 import type { NativeRelayEvent } from "../../../../src/adapters/collab/native/relay.ts";
@@ -15,6 +16,34 @@ const JOURNAL_OPTIONS = { ...STORE_OPTIONS, noticeJournal: true as const };
 function seedTwoBeats(): Uint8Array {
   return sharedSeed(structureScript({ A: "alpha", B: "beta", C: "gamma" }));
 }
+
+type JournalSession = ReturnType<typeof openNativeSession>;
+
+const OFFLINE_EDITS = [{
+  what: "typed words",
+  write: (session: JournalSession) => { typeAt(session, 0, "offline ", "B"); },
+  // why: Format 4 keeps a beat a peer removed when it holds words that peer had not seen
+  shown: ["alpha", "offline ", "gamma"],
+  check(clash: ReturnType<JournalSession["offlineNotice"]>[number] | undefined) {
+    assert.equal(clash?.possibleRemoval, false);
+    assert.deepEqual(clash.kinds, ["narration"]);
+    assert.equal(clash.mine?.narration.map(run => run.text).join(""), "offline beta");
+    assert.equal(clash.merged?.narration.map(run => run.text).join(""), "offline ");
+  }
+}, {
+  what: "a status",
+  write(session: JournalSession) {
+    assert.equal(session.commands.setField({ kind: "beat", id: "B", field: "status" }, "ready").kind, "written");
+  },
+  shown: ["alpha", "gamma"],
+  check(clash: ReturnType<JournalSession["offlineNotice"]>[number] | undefined) {
+    assert.equal(clash?.possibleRemoval, true);
+    assert.equal(clash.mine?.fields.status, "ready");
+  }
+}];
+
+const shows = (session: JournalSession, words: readonly string[]) =>
+  isDeepStrictEqual(session.document().rows.map(row => row.audioText), words) || undefined;
 
 async function createStorePair(t: TestContext, backend: "browser" | "desktop") {
   if (backend === "browser") {
@@ -105,7 +134,7 @@ for (const backend of ["browser", "desktop"] as const) {
   }
 }
 
-test("reconnect does not clear offline edits even when onUnsyncedChanges hits zero before peer SyncStep2 arrives",
+for (const { what, write, shown, check } of OFFLINE_EDITS) test(`reconnect does not clear ${what} written offline even when onUnsyncedChanges hits zero before peer SyncStep2 arrives`,
   { timeout: 20_000 }, async t => {
     const state = seedTwoBeats();
     const kit = await openRelayFixture(t, { async onLoadDocument() { return state; } });
@@ -131,7 +160,7 @@ test("reconnect does not clear offline edits even when onUnsyncedChanges hits ze
     firstLink.cut();
     await signals.until(() => !relay.status().connected || undefined);
 
-    assert.equal(writer.commands.setField({ kind: "beat", id: "B", field: "status" }, "ready").kind, "written");
+    write(writer);
     assert.equal(writer.pendingEdits?.data().entries.length, 1);
 
     assert.equal(peer.session.commands.removeRows(["B"]).kind, "written");
@@ -153,7 +182,8 @@ test("reconnect does not clear offline edits even when onUnsyncedChanges hits ze
     assert.equal(writer.pendingEdits?.data().entries.length, 1);
 
     releasePeerReply?.();
-    await signals.until(() => !writer.document().rows.some(row => row.id === "B") || undefined);
+    await signals.until(() => shows(writer, shown));
+    await signals.until(() => shows(peer.session, shown));
 
     typeAt(writer, 0, "later online ", "C");
     await signals.until(() => peer.session.document().rows.some(row => row.audioText === "later online gamma")
@@ -162,7 +192,7 @@ test("reconnect does not clear offline edits even when onUnsyncedChanges hits ze
     const clashes = writer.offlineNotice("returning");
     assert.equal(clashes.length, 1);
     assert.equal(clashes[0]?.id, "B");
-    assert.equal(clashes[0]?.possibleRemoval, true);
+    check(clashes[0]);
 
     writer.pendingEdits?.clearThrough(1);
     assert.deepEqual(writer.offlineNotice("returning"), []);
@@ -223,7 +253,7 @@ test("connected sends clear confirmed journal entries on applied confirmation an
     } finally { reopened.session.close(); await reopened.closed; }
   });
 
-test("an online send dropped on a dead socket stays in the journal and clashes after reconnect",
+for (const { what, write, shown, check } of OFFLINE_EDITS) test(`an online send of ${what} dropped on a dead socket stays in the journal and clashes after reconnect`,
   { timeout: 20_000 }, async t => {
     const state = seedTwoBeats();
     const kit = await openRelayFixture(t, { async onLoadDocument() { return state; } });
@@ -249,7 +279,7 @@ test("an online send dropped on a dead socket stays in the journal and clashes a
       if (relayFrameType(frame) === messageYjsUpdate) firstLink.dropped.push(frame);
       else forward();
     };
-    assert.equal(writer.commands.setField({ kind: "beat", id: "B", field: "status" }, "ready").kind, "written");
+    write(writer);
     await signals.until(() => firstLink.dropped.length > 0 || undefined);
     assert.equal(relay.status().connected, true);
     assert.equal(writer.pendingEdits?.data().entries.length, 1);
@@ -259,12 +289,12 @@ test("an online send dropped on a dead socket stays in the journal and clashes a
     assert.equal(peer.session.commands.removeRows(["B"]).kind, "written");
     await signals.until(() => peer.relay.status().pendingChangeCount === 0 || undefined);
 
-    await signals.until(() => bridge.links[1]?.sent.includes(messageYjsSyncStep2) && !writer.document().rows.some(row => row.id === "B") || undefined);
+    await signals.until(() => bridge.links[1]?.sent.includes(messageYjsSyncStep2) && shows(writer, shown) || undefined);
     const clashes = writer.offlineNotice("returning");
     assert.equal(clashes.length, 1);
     assert.equal(clashes[0]?.id, "B");
-    assert.equal(clashes[0]?.possibleRemoval, true);
-    assert.equal(clashes[0]?.mine?.fields.status, "ready");
+    check(clashes[0]);
+    await signals.until(() => shows(peer.session, shown));
   });
 
 test("a read-only SyncStatus(0) refusal does not clear the pending journal entry", { timeout: 20_000 }, async t => {
@@ -289,7 +319,7 @@ test("a read-only SyncStatus(0) refusal does not clear the pending journal entry
   assert.equal(relay.status().pendingChangeCount > 0, true);
 });
 
-test("a refused reconnect reply keeps its offline entries until a later reply is applied", { timeout: 20_000 }, async t => {
+for (const { what, write, shown, check } of OFFLINE_EDITS) test(`a refused reconnect reply keeps ${what} written offline until a later reply is applied`, { timeout: 20_000 }, async t => {
   const state = seedTwoBeats();
   let refuse = true;
   const kit = await openRelayFixture(t, {
@@ -302,7 +332,7 @@ test("a refused reconnect reply keeps its offline entries until a later reply is
 
   const writer = openNativeSession({ kind: "state", state }, JOURNAL_OPTIONS);
   writer.subscribe(() => signals.notify());
-  assert.equal(writer.commands.setField({ kind: "beat", id: "B", field: "status" }, "ready").kind, "written");
+  write(writer);
   assert.deepEqual(writer.pendingEdits?.data().entries.map(entry => entry.id), ["B"]);
   const notices: ReturnType<typeof writer.offlineNotice>[] = [];
   const relay = openFormat4Relay(writer, {
@@ -322,15 +352,15 @@ test("a refused reconnect reply keeps its offline entries until a later reply is
   const peer = kit.copy();
   await signals.until(() => peer.relay.status().firstSyncDone || undefined);
   assert.equal(peer.session.commands.removeRows(["B"]).kind, "written");
-  await signals.until(() => !writer.document().rows.some(row => row.id === "B") || undefined);
+  await signals.until(() => shows(writer, shown));
   assert.deepEqual(writer.pendingEdits?.data().entries.map(entry => entry.id), ["B"]);
 
   bridge.links[0]?.cut();
   await signals.until(() => notices.length === 2 || undefined);
   const clashes = notices[1] ?? [];
   assert.deepEqual(clashes.map(clash => clash.id), ["B"]);
-  assert.equal(clashes[0]?.possibleRemoval, true);
-  assert.equal(clashes[0]?.mine?.fields.status, "ready");
+  check(clashes[0]);
+  await signals.until(() => shows(peer.session, shown));
   assert.equal(writer.pendingEdits?.hasPending(), false);
 });
 

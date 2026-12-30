@@ -55,10 +55,13 @@ test("offline uploads below the frame limit can merge to a larger head and still
   assert.equal(reopened.rows[0].audioText, combined);
   assert.notEqual(reopened.docId, second.session.document().docId);
   const created = await run.createScriptWithCredentials(randomUUID(), documentToFormat4(reopened, cells));
-  const seed = await readInvitationSeed("ws://127.0.0.1:" + port, created.scriptId, created.owner.token, t.signal);
-  const fresh = kit.copy(port, { kind: "state", state: seed.state }, created.scriptId, created.owner.token);
+  async function join(token) {
+    const { state } = await readInvitationSeed("ws://127.0.0.1:" + port, created.scriptId, token, t.signal);
+    return kit.copy(port, { kind: "state", state }, created.scriptId, token);
+  }
+  const fresh = await join(created.owner.token);
   await kit.until(() => fresh.relay.status().firstSyncDone && fresh.pending() === 0 || undefined);
-  const newPeer = kit.copy(port, { kind: "state", state: seed.state }, created.scriptId, created.guest.token);
+  const newPeer = await join(created.guest.token);
   await kit.until(() => newPeer.relay.status().firstSyncDone || undefined);
   assert.equal(newPeer.text(), combined);
   assert.deepEqual(fresh.session.commands.undo(), { kind: "unchanged" });

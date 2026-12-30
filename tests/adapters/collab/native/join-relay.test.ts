@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import type { TestContext } from "node:test";
 import { HocuspocusProvider } from "@hocuspocus/provider";
@@ -52,6 +53,7 @@ test("a relay holding a Format 3 script admits only its own readers and the matc
     [`${current}&gallery=3&joins=${joins}`, "synced"], [`${current}&gallery=read`, "synced"],
     [`${current}&gallery=1`, "join-upgrade"], [`${current}&gallery=2`, "join-upgrade"], [`${current}&gallery=empty`, "join-upgrade"],
     [`${current}&gallery=3`, "unsupported-version"], [`${current}&gallery=3&joins=other`, "unsupported-version"],
+    [`${current}&gallery=3&joins=${randomUUID()}`, "unsupported-version"],
     [`${current}&gallery=3&joins=${joins}&joins=${joins}`, "unsupported-version"],
     [`${current}&gallery=read&joins=${joins}`, "unsupported-version"],
     [`${current}&gallery=4&generation=${joins}`, "unsupported-version"],

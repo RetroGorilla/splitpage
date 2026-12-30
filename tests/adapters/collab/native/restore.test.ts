@@ -190,7 +190,11 @@ test("an unused later tag disappears from Production", () => {
 test("history can switch between versions before and after a Visual selection split", t => {
   const live = open(relaySeed({ rows: [{ id: "A", audioText: "One", visualText: "Look at the lamp" }, { id: "B", audioText: "Two" }] }));
   t.after(live.close);
-  const visuals = () => live.document().rows.map(row => row.visualText);
+  const visuals = () => {
+    const reopened = open(live.encodeState());
+    try { assert.deepEqual(reopened.document(), live.document()); } finally { reopened.close(); }
+    return live.document().rows.map(row => row.visualText);
+  };
   const before = live.encodeState();
   written(live.commands.splitVisual("A", "Look at the lamp", 5, 8));
   const split = live.encodeState();
@@ -198,6 +202,51 @@ test("history can switch between versions before and after a Visual selection sp
   assert.deepEqual(visuals(), ["Look at the lamp", ""]);
   receive(live, restore(split, live.ydoc));
   assert.deepEqual(visuals(), ["Look ", "the lamp", ""]);
+});
+
+test("a version from before a split hides the new beat's picture, and the later version shows it again", t => {
+  const old = relaySeed(), live = open(old);
+  t.after(live.close);
+  const { created } = written(live.commands.splitRow(anchor(live, 2)));
+  written(live.commands.setField({ kind: "gallery", id: created }, { imageRef: image("d") }));
+  const later = live.encodeState(), shown = view(live);
+  receive(live, restore(old, live.ydoc));
+  assert.deepEqual(live.document().rows.map(row => row.id), ["A", "B", "C"]);
+  assert.deepEqual(live.pictureReferences().required, []);
+  receive(live, restore(later, live.ydoc));
+  assert.deepEqual(view(live), shown);
+  assert.deepEqual(live.document().rows[1]?.imageRef, image("d"));
+});
+
+test("a beat a restore brings back can be joined, and a co-writer's copy agrees", t => {
+  const old = relaySeed(), live = open(old), peer = open(old, 1103);
+  t.after(live.close);
+  t.after(peer.close);
+  written(live.commands.removeRows(["B"]));
+  receive(live, restore(old, live.ydoc));
+  receive(peer, live.encodeState());
+  written(peer.commands.joinRow("B", "A", " "));
+  receive(live, peer.encodeState());
+  for (const copy of [live, peer]) assert.deepEqual(copy.document().rows.map(row => row.audioText), ["alpha x", "charlie"]);
+  assert.deepEqual(view(live), view(peer));
+});
+
+for (const at of [1, 4]) test(`a restore returns a split undone beside a co-writer's typing at ${String(at)}`, t => {
+  const seed = relaySeed(), live = open(seed), peer = open(seed, 1103);
+  t.after(live.close);
+  t.after(peer.close);
+  written(live.commands.splitRow(anchor(live, 3)));
+  written(peer.commands.typeText(anchor(peer, at), "X", {}));
+  receive(live, peer.encodeState());
+  receive(peer, live.encodeState());
+  const both = live.encodeState(), shown = view(live);
+  assert.deepEqual(live.document().rows.map(row => row.audioText).slice(0, 2), at === 1 ? ["aXlp", "ha"] : ["alp", "hXa"]);
+  written(live.commands.undo());
+  assert.equal(live.document().rows.length, 3);
+  receive(live, restore(both, live.ydoc));
+  receive(peer, live.encodeState());
+  assert.deepEqual(view(live), shown);
+  assert.deepEqual(view(peer), shown);
 });
 
 test("restores the historical winner, group and alternatives of concurrently created tags", () => {
