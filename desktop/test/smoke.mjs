@@ -6070,7 +6070,9 @@ async function caseQuitWithoutSavingDeletesDrafts(target, fixturesDir) {
 async function caseLeavingWhilePageIsBusy(target, fixturesDir, how) {
   const tag = target.name + " draft: " + how + " while the page is busy asks about the words just typed";
   const words = "MARKER-BUSY-" + Date.now();
-  const fixtures = ["a", "b"].map((name) => writeFixture(fixturesDir, "case-busy-" + name + "-" + Date.now() + ".splitpage", "Busy " + name, [["a", "b"]]));
+  const inFile = "In the file " + Date.now();
+  const fixtures = ["a", "b"].map((name) => writeFixture(fixturesDir, "case-busy-" + name + "-" + Date.now() + ".splitpage", "Busy " + name, [[inFile, "b"]]));
+  const cell = "Array.from(document.querySelectorAll('#rows .cell-editable[data-field=\"visualText\"]')).pop()";
   const request = how === "quit" ? "__testRequestQuit" : how === "tab close" ? "__testRequestCloseTab" : "__testRequestClose";
   let app = null;
   try {
@@ -6079,18 +6081,24 @@ async function caseLeavingWhilePageIsBusy(target, fixturesDir, how) {
     await waitForRows(cdp, 20000);
     const tabId = await tabIdOfTarget(cdp);
     await shell(cdp, "activateTab", { tabId });
-    const ready = await evalPage(cdp, "(function(){ var all = document.querySelectorAll('#rows .cell-editable[data-field=\"visualText\"]'); " +
-      "var el = all[all.length - 1]; el.focus(); getSelection().selectAllChildren(el); return document.activeElement === el; })()");
+    // why: a file tab shows the starter script first, and opening the file replaces the cell that was focused in it
+    if (how !== "quit") await poll(cdp, "(" + cell + ").textContent.includes(" + JSON.stringify(inFile) + ")", 20000);
+    const ready = await evalPage(cdp, "(function(){ var el = " + cell + "; el.focus(); getSelection().selectAllChildren(el); return document.activeElement === el; })()");
     const before = (await shell(cdp, "listTargets", {})).windows.flatMap((w) => w.tabs).find((t) => t.tabId === tabId);
     record(tag + ": the tab starts with nothing unsaved", ready && before.dirty === false, JSON.stringify(before));
 
-    const busy = fireEval(cdp, "(function(){ var spin = function(ms){ var end = Date.now() + ms; while (Date.now() < end); }; " +
-      "spin(500); window.splitpageDesktop." + request + "(); spin(500); })()", { awaitPromise: false });
-    await sleep(100);
-    cdp.send("Input.insertText", { text: words }).catch(() => {});
-    await busy;
-    const asked = await waitForDialogAnswered(cdp, 0, 5000, 40);
+    await evalPage(cdp, "(function(){ var busy = window.busyPage = { read: 0 }; window.addEventListener('keydown', function(){ busy.read++; }, true); " +
+      "setTimeout(function(){ var end = Date.now() + 5000; while (!navigator.scheduling.isInputPending() && Date.now() < end); " +
+      "busy.unread = navigator.scheduling.isInputPending(); busy.readBefore = busy.read; window.splitpageDesktop." + request + "(); " +
+      "end = Date.now() + 500; while (Date.now() < end); }, 0); })()", { awaitPromise: false });
+    for (const key of words) {
+      cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key, text: key }).catch(() => {});
+      cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key }).catch(() => {});
+    }
+    const asked = await waitForDialogAnswered(cdp, 0, 10000, 40);
     record(tag + ": the question comes up", !!asked && app.proc.exitCode === null, "exitCode=" + app.proc.exitCode);
+    const busy = await evalPage(cdp, "window.busyPage").catch(() => null);
+    record(tag + ": the keys were still unread when the page asked to leave", !!busy && busy.unread === true && busy.readBefore === 0, JSON.stringify(busy));
     record(tag + ": the words are still there after 'Stay'", !!(await waitForMarker(cdp, words, 5000)));
   } finally {
     if (app) { await teardown(app, tag, { expectForceKill: ENDS_DIRTY }); rmrf(app.userDataDir); }
