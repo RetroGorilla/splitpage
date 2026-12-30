@@ -307,7 +307,6 @@ export function projectNativeRegistries(document: DocumentShape, roots: Pick<Nat
   if (shotsRemoved) {
     const plan = projections.shotLines?.(document) ?? nativeShotLinePlan(document, readRows(), claims);
     applyBrollRecords(document.brollShots, { ...plan, create: plan.create.map(shot => ({ ...shot })) });
-    document.brollShots = document.brollShots.filter(shot => !!shot.name);
   }
   for (const shot of document.brollShots) {
     if (shot.owner && !people.has(shot.owner)) shot.owner = "";
@@ -323,7 +322,7 @@ export function projectNativeRegistries(document: DocumentShape, roots: Pick<Nat
       shot.props = normalizeBrollProps(props, relevantTags(props));
     }
   }
-  if (hidden.size) document.brollShots = document.brollShots.filter(shot => !hidden.has(shot.id));
+  if (hidden.size || shotsRemoved) document.brollShots = document.brollShots.filter(shot => !!shot.name && !hidden.has(shot.id));
   document.productionTags = derived.length ? [...published, ...derived] : published;
   return { groups, shotAlternatives: alternatives };
 }
