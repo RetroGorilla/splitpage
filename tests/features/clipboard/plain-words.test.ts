@@ -1,7 +1,7 @@
 import "../../../src/test/_dom.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { holdsCellWords, lacksWords, losesSplitWords } from "../../../src/features/clipboard/plain-words.ts";
+import { holdsCellWords, lacksWords, losesPlainWords, losesSplitWords } from "../../../src/features/clipboard/plain-words.ts";
 
 for (const [name, held, text, expected] of [
   ["the same words", "One two", "One\n\ntwo", false],
@@ -175,6 +175,34 @@ test("a link's address can stand for its title beside the other words", () => {
     { text: "Do read ", marks: {} }, { text: "the tides", marks: { href: "https://example.com/a" } }
   ]), true);
 });
+
+const TITLED = [{ text: "Tides", marks: { href: "https://example.com/a" } }];
+
+for (const [name, plain, cell, expected] of [
+  ["the address of a titled link", "https://example.com/a", TITLED, false],
+  ["the same address with a last slash", "https://example.com/a/", TITLED, false],
+  ["an address before a full stop", "Tides (https://example.com/a).", TITLED, false],
+  ["an address that ends in a bracket", "https://example.com/a_(b)", [{ text: "Tides", marks: { href: "https://example.com/a_(b)" } }], false],
+  ["one address for a title of two runs", "https://example.com/a", [...TITLED, { text: " today", marks: { href: "https://example.com/a", b: true } }], false],
+  ["a second copy of the address", "https://example.com/a https://example.com/a", TITLED, true],
+  ["a second copy of an address that is its own title", "https://example.com/a https://example.com/a",
+    [{ text: "https://example.com/a", marks: { href: "https://example.com/a" } }], true],
+  ["an address no link has", "https://example.com/b", TITLED, true],
+  ["an address whose title is only a space", "https://example.com/a", [{ text: " ", marks: { href: "https://example.com/a" } }], true],
+  ["a word before the address", "Not https://example.com/a", TITLED, true],
+  ["a word the title repeats", "Tides https://example.com/a Tides", TITLED, true]
+] as const) {
+  test("plain words a Writer paste lacks beside a link: " + name, () => {
+    const body = document.createElement("div");
+    cell.forEach(run => {
+      const link = document.createElement("a");
+      link.setAttribute("href", run.marks.href);
+      link.textContent = run.text;
+      body.append(link);
+    });
+    assert.equal(losesPlainWords(() => body, plain, cell), expected);
+  });
+}
 
 test("a Split paste whose words all arrive reads the HTML no second time", () => {
   const parse = () => assert.fail("the HTML was read again");
