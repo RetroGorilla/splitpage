@@ -18,7 +18,7 @@ import { pictureArrivals, pictures } from "../../src/bootstrap/wiring/ports/pict
 import { image } from "../../src/test/golden-helpers.mjs";
 import { installRealHistoryWorker } from "../adapters/collab/native/history-worker-harness.ts";
 import { anchor, open, seed, written } from "../adapters/collab/native/restore-harness.ts";
-import { seedOlderSession } from "../adapters/collab/native/local-store-fixture.ts";
+import { seedOlderSession, seedSession } from "../adapters/collab/native/local-store-fixture.ts";
 import { fakeNotices } from "../features/fakes.ts";
 
 function flush() {
@@ -443,7 +443,7 @@ test("snapshot-to-legacy boundary compares cleanly across a need-base worker ret
   ]);
 });
 
-for (const alreadyJoined of [false, true]) test(`comparison follows a surviving link in a ${alreadyJoined ? "previously" : "newly"} joined row`, { timeout: 10_000 }, async t => {
+for (const alreadyJoined of [false, true]) test(`comparison follows a surviving link in a ${alreadyJoined ? "previously" : "newly"} joined beat`, { timeout: 10_000 }, async t => {
   document.body.innerHTML = '<div id="history-panel"><div id="history-list"></div></div>';
   const comparisonReady = Promise.withResolvers<() => void>();
   installRealHistoryWorker(t, (reply, send) => {
@@ -451,22 +451,21 @@ for (const alreadyJoined of [false, true]) test(`comparison follows a surviving 
     else send();
   });
 
-  const session = seedOlderSession({ A: "alpha", B: "seed" });
+  const session = seedSession({ A: "alpha", B: "seed" });
   t.after(() => session.close());
-  session.ydoc.gc = false;
   const href = "https://example.com/same";
   const head = session.commands.anchorText({ beat: "A", cell: "narration" }, 0, 5);
   assert.equal(head.kind, "anchored");
   assert.equal(session.commands.replaceText(head.range, [{ text: "Beta", marks: { href } }]).kind, "written");
   const initial = session.commands.anchorText({ beat: "B", cell: "narration" }, 0, 4);
   assert.equal(initial.kind, "anchored");
-  assert.equal(session.commands.replaceText(initial.range, alreadyJoined ? [{ text: "Beta", marks: { href } }] : [
-    { text: "Other", marks: { href } }, { text: " ", marks: {} }, { text: "BetaY", marks: { href } }
+  assert.equal(session.commands.replaceText(initial.range, alreadyJoined ? [{ text: "or ", marks: {} }, { text: "Beta", marks: { href } }] : [
+    { text: "Other", marks: { href } }, { text: " or ", marks: {} }, { text: "BetaY", marks: { href } }
   ]).kind, "written");
   if (alreadyJoined) assert.equal(session.commands.joinRow("B", "A", " ").kind, "written");
   const before = Y.encodeSnapshotV2(Y.snapshot(session.ydoc));
   if (alreadyJoined) {
-    const extension = session.commands.anchorText({ beat: "B", cell: "narration" }, 4);
+    const extension = session.commands.anchorText({ beat: "A", cell: "narration" }, 12);
     assert.equal(extension.kind, "anchored");
     assert.equal(session.commands.typeText(extension.range, "Y", { href }).kind, "written");
   } else {
@@ -517,10 +516,11 @@ for (const alreadyJoined of [false, true]) test(`comparison follows a surviving 
   click('[data-shared-version="2"]');
   await waitFor('[data-shared-history="changes"]');
   click('[data-shared-history="changes"]');
-  const memberLink = await waitFor<HTMLAnchorElement>('[data-beat-id="B"][data-beat-row="A"] a');
-  assert.equal(memberLink.textContent, "BetaY");
-  memberLink.focus();
-  assert.equal(document.activeElement, memberLink);
+  await waitFor('[data-beat-id="A"] a');
+  const joinedLink = list.querySelectorAll<HTMLAnchorElement>('[data-beat-id="A"] a')[1];
+  assert.equal(joinedLink?.textContent, "BetaY");
+  joinedLink.focus();
+  assert.equal(document.activeElement, joinedLink);
   (await comparisonReady.promise)();
   const row = await waitFor('article[data-beat-id="A"][data-change="changed"]');
   const links = Array.from(row.querySelectorAll<HTMLAnchorElement>("a"));
@@ -532,7 +532,7 @@ for (const alreadyJoined of [false, true]) test(`comparison follows a surviving 
 
   if (alreadyJoined) links[2]?.focus();
   click('[data-shared-history="changes"]');
-  assert.equal(document.activeElement, list.querySelector('[data-beat-id="B"] a'));
+  assert.equal(document.activeElement, list.querySelectorAll('[data-beat-id="A"] a')[1]);
 
   if (!alreadyJoined) {
     click('[data-shared-history="changes"]');

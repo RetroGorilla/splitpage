@@ -13,6 +13,7 @@
 *.jpg binary
 *.ico binary
 *.woff2 binary
+*.br binary
 
 src/test/** linguist-detectable=false
 tests/** linguist-detectable=false

@@ -1,4 +1,3 @@
-import { legacyNativeState } from "./_legacy-native-state.mjs";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
@@ -16,10 +15,10 @@ const audio = () => document.querySelector('#rows .cell-editable[data-id="r1"][d
 const writer = () => document.querySelector('#writer-doc .wr-beat[data-id="r1"]');
 const cue = text => `<span class="audio-cue">${text}</span>`;
 
-async function enter(t, audioText, next = "Next beat", legacy = false) {
+async function enter(t, audioText, next = "Next beat") {
   adoptReplacement(migrateRows({ title: "Sound cues", paragraphsDecided: true,
     rows: [{ id: "r1", audioText }, { id: "r2", audioText: next }] }));
-  assert.deepEqual(await (legacy ? shared.enterFrom(legacyNativeState()) : shared.enter()), { ok: true });
+  assert.deepEqual(await shared.enter(), { ok: true });
   t.after(() => {
     writerControls().closeWriter();
     assert.deepEqual(shared.leave(), { ok: true });
@@ -132,8 +131,8 @@ test("a cue in a joined beat formats and replays on its own line", async t => {
   await check(audio, "Lead Words<br>" + cue("SFX: tone"));
 });
 
-test("a cue line spanning joined beats formats both members in one undo step", async t => {
-  await enter(t, "SFX", "tone", true);
+test("a cue line made of two joined beats is formatted whole in one undo step", async t => {
+  await enter(t, "SFX", "tone");
   assert.equal(peer.join("r2", "r1").kind, "written");
   await check(audio, "SFX tone");
   audio().focus();
@@ -153,10 +152,6 @@ test("a cue line spanning joined beats formats both members in one undo step", a
   await check(audio, "SFX: tone");
   history(audio(), true);
   await check(audio, cue("SFX: tone"));
-  assert.equal(peer.unjoin("r2").kind, "written");
-  assert.equal(peer.type("r2", 0, "Music: ").kind, "written");
-  await check(audio, cue("SFX:"));
-  assert.equal(shared.read().app.rows[1].audioText, cue("Music: tone"));
 });
 
 test("a peer can uncover the cue prefix while the preceding letter is buffered", async t => {

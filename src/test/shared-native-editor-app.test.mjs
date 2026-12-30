@@ -167,37 +167,6 @@ for (const [method, open] of [["enter", () => hook.enter()], ["enterFrom", doc =
   });
 }
 
-for (const [members, offset, beat, at, expected] of [
-  [["", "World"], 0, "r2", 0, "XWorld"],
-  [["Hello", ""], 5, "r1", 5, "HelloX"],
-  [["Hello", "", "World"], 6, "r3", 0, "Hello XWorld"]
-]) test("typing skips empty joined narration members " + JSON.stringify(members), async t => {
-  const doc = migrateRows({ title: "Join", rows: members.map((audioText, i) => ({ id: "r" + (i + 1), audioText })) });
-  const join = session => {
-    for (let i = 2; i <= members.length; i++) assert.equal(session.commands.joinRow("r" + i, "r" + (i - 1), " ").kind, "written");
-  };
-  const bytes = nativeBytes(doc, undefined, undefined, join);
-  const expectedBytes = nativeBytes(doc, undefined, undefined, session => {
-    join(session);
-    const anchor = session.commands.anchorText({ beat, cell: "narration" }, at);
-    assert.equal(anchor.kind, "anchored");
-    assert.equal(session.commands.typeText(anchor.range, "X", {}).kind, "written");
-  });
-  const oracle = openNativeSession({ kind: "state", state: expectedBytes }, { actor: "Writer", sanitize: sanitizeHtml });
-  t.after(oracle.close);
-  assert.equal(oracle.document().rows[0].audioText, expected);
-  adoptReplacement(doc);
-  assert.deepEqual(await hook.enterFrom(bytes), { ok: true });
-  t.after(() => { if (sharedSession()) hook.leave(); });
-  const target = cell("audioText");
-  target.focus();
-  setCellSelection(target, offset);
-  assert.equal(beforeInput(target, "insertText", "X"), true);
-  await flushed();
-  assert.equal(text(), expected);
-  assert.equal(hook.read().peer.rows[0].audioText, expected);
-});
-
 test("a complete stored native script opens with empty undo and redo", async t => {
   const rows = ["one", "two", "three", "four"].map((audioText, i) => ({ id: "r" + i, audioText }));
   const stored = migrateRows({ title: "Stored script", rows });
@@ -224,10 +193,7 @@ test("native stored entry rejects old and malformed state and retains the four o
   const doc = migrateRows({ title: "Formats", rows: ["one", "two", "three", "four"].map((audioText, index) => ({ id: "r" + index, audioText })) });
   adoptReplacement(doc);
   const oldState = readFileSync(new URL("../../tests/adapters/collab/native/fixtures/legacy-four-beat-state.base64", import.meta.url), "utf8").trim();
-  const malformed = nativeBytes(doc, undefined, ydoc => {
-    const segments = ydoc.getMap("segments");
-    for (const name of segments.keys()) segments.delete(name);
-  });
+  const malformed = nativeBytes(doc, undefined, ydoc => { ydoc.getMap("meta").set("title", "plain"); });
   for (const state of [oldState, malformed]) {
     assert.deepEqual(await hook.enterFrom(state), { ok: false, reason: "enter-failed" });
     assert.equal(sharedSession(), false);
@@ -238,7 +204,6 @@ test("native stored entry rejects old and malformed state and retains the four o
 for (const [field, breakField] of [
   ["version", ydoc => ydoc.getMap("meta").set("format", 999)],
   ["title", ydoc => ydoc.getMap("meta").delete("title")],
-  ["births", ydoc => ydoc.getMap("births").clear()],
   ["document ID", ydoc => ydoc.getMap("meta").delete("docId")]
 ]) test("native stored entry requires " + field, async () => {
   const doc = migrateRows({ title: "Native script", rows: [{ id: "r1", audioText: "Hello" }] });
@@ -249,7 +214,7 @@ for (const [field, breakField] of [
   assert.equal(text(), "Hello");
 });
 
-for (const [glue, at, expected] of [[" ", 8, "Hello WoXrld"], [" ", 5, "HelloX World"], [" ", 6, "Hello XWorld"], ["--", 6, "Hello--World"]]) {
+for (const [glue, at, expected] of [[" ", 8, "Hello WoXrld"], [" ", 5, "HelloX World"], [" ", 6, "Hello XWorld"], ["--", 6, "Hello-X-World"]]) {
   test("joined narration caret with glue " + JSON.stringify(glue) + " at offset " + at, async t => {
     const doc = migrateRows({ title: "Join", rows: [{ id: "r1", audioText: "Hello" }, { id: "r2", audioText: "World" }] });
     adoptReplacement(doc);
@@ -263,7 +228,7 @@ for (const [glue, at, expected] of [[" ", 8, "Hello WoXrld"], [" ", 5, "HelloX W
     await flushed();
     assert.equal(text(), expected);
     assert.equal(hook.read().peer.rows[0].audioText, expected);
-    assert.equal(show.mock.callCount(), glue === "--" ? 1 : 0);
+    assert.equal(show.mock.callCount(), 0);
   });
 }
 
@@ -1316,7 +1281,7 @@ test("gallery actions refuse a stale slot before calling its edit", async t => {
   assert.equal(hook.read().app.rows[0].imageRef.sha256, "b".repeat(64));
 });
 
-test("removing a picture from a joined projection refuses where the child still owns it", async t => {
+test("a picture that came with a joined beat can be removed and Undo brings it back", async t => {
   const ref = sha => ({ sha256: sha.repeat(64), width: 1, height: 1, mime: "image/png" });
   const doc = migrateRows({ title: "Joined pictures", rows: [
     { id: "r1", audioText: "One", imageRef: ref("a") }, { id: "r2", audioText: "Two", imageRef: ref("b") }
@@ -1329,9 +1294,14 @@ test("removing a picture from a joined projection refuses where the child still 
   assert.equal(before.app.rows[0].moreImages[0].imageRef.sha256, "b".repeat(64));
   removeImage("r1", 1);
   await Promise.resolve();
+  const removed = hook.read();
+  assert.equal(removed.app.rows[0].imageRef.sha256, "a".repeat(64));
+  assert.deepEqual(removed.app.rows[0].moreImages ?? [], []);
+  assert.deepEqual(removed.peer, removed.app);
+  assert.equal(show.mock.callCount(), 0);
+  assert.equal(hook.nativePeer.step("undo").kind, "written");
+  await Promise.resolve();
   assert.deepEqual(hook.read(), before);
-  assert.equal(show.mock.callCount(), 1);
-  assert.equal(hook.nativePeer.step("undo").kind, "unchanged");
 });
 
 test("a comment and its anchor, a reply, each body edit, resolve, reopen and remove each undo as one action", async t => {

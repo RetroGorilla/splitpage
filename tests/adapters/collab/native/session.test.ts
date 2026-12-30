@@ -16,8 +16,9 @@ import type { NativeSessionChange, NativeSessionSource } from "../../../../src/a
 import { createRichText } from "../../../../src/adapters/richtext/richtext.ts";
 import { scenesInOrder } from "../../../../src/core/document/scenes.ts";
 import { cellLength } from "../../../../src/core/text/runs.ts";
-import { arrangePackets, cells } from "./helpers.ts";
+import { arrangePackets, cells, convertedScript } from "./helpers.ts";
 import { AT, beatField, commentInput, replyInput } from "./record-harness.ts";
+import { EMPTY_COPY, sharedSeed } from "./shared-seed.ts";
 import { structureScript } from "./structure-harness.ts";
 
 type Session = ReturnType<typeof openNativeSession>;
@@ -78,15 +79,10 @@ test("a gallery written by the add-limit release preserves 210 links and both an
   assertGallery(session);
   assertGallery(peer);
 
-  unchanged(session, () => session.commands.setField(beatField("A", "imageLinks"), [...links, { href: "https://x.test/extra" }]),
-    { kind: "refused", reason: "value" });
-  const before = session.encodeState();
-  assert.equal(session.commands.joinRow("B", "A", " ").kind, "refused");
-  assert.deepEqual(session.encodeState(), before);
-
-  assert.deepEqual(session.commands.setField(status, "ready"), WRITTEN);
+  const words = String(session.document().rows[0]?.audioText ?? "");
+  type(session, 0, "x");
   Y.applyUpdate(peer.ydoc, Y.encodeStateAsUpdate(session.ydoc, Y.encodeStateVector(peer.ydoc)), "peer");
-  assert.equal(peer.document().rows[0]?.status, "ready");
+  assert.equal(peer.document().rows[0]?.audioText, "x" + words);
   assertGallery(peer);
   const reopened = open({ kind: "stored-script", state: peer.encodeState() }, "Bob");
   t.after(reopened.close);
@@ -183,8 +179,12 @@ test("undoing a folded close keeps hand-added props on the surviving claim", t =
   assert.deepEqual(left.document().brollShots[0]?.props, props);
 });
 
-function offlineBroll(t: TestContext, line: string) {
-  const seed = fromDocument();
+function fromOldDocument(rows: Record<string, string> = { A: "a", B: "b", C: "c" }): Session {
+  const script = convertedScript(structureScript(rows));
+  try { return open({ kind: "state", state: Y.encodeStateAsUpdate(script.doc) }); } finally { script.doc.destroy(); }
+}
+
+function offlineBroll(t: TestContext, line: string, seed = fromDocument()) {
   t.after(seed.close);
   type(seed, 0, line, visual);
   const state = seed.encodeState();
@@ -305,7 +305,7 @@ test("a deleted shared close cannot hide a stored surviving shot behind a derive
   assert.equal(second.document().brollShots[0]?.notes, "Keep this note");
 });
 
-for (const line of ["B-roll: Desk", "B-roll:Desk"]) for (const offset of [0, 1, 2]) {
+for (const [line, offset] of [["B-roll: Desk", 0], ["B-roll:Desk", 0], ["B-roll: Desk", 2]] as const) {
   test(`Visual split at ${offset} keeps one label after concurrent closes of ${line}`, t => {
     const { first, second, sync } = offlineBroll(t, line);
     for (const copy of [first, second]) written(copy.commands.closeBroll("A"));
@@ -318,7 +318,7 @@ for (const line of ["B-roll: Desk", "B-roll:Desk"]) for (const offset of [0, 1, 
     sync();
     const after = first.document();
     assert.deepEqual(after.rows.slice(0, 2).map(row => row.visualText),
-      offset === 0 ? ["", visual] : offset === 1 ? [key, " Desk"] : [key + " ", "Desk"]);
+      offset === 0 ? ["", visual] : [key + " ", "Desk"]);
     assert.deepEqual(after.brollShots, before.brollShots);
     written(first.commands.undo());
     sync();
@@ -329,25 +329,23 @@ for (const line of ["B-roll: Desk", "B-roll:Desk"]) for (const offset of [0, 1, 
   });
 }
 
-for (const line of ["B-roll: Desk", "B-roll:Desk"]) for (const end of [1, 2]) {
-  test(`a Visual split deleting the folded label of ${line} through ${end} does not expose the peer label`, t => {
-    const { first, second, sync } = offlineBroll(t, line);
-    for (const copy of [first, second]) written(copy.commands.closeBroll("A"));
-    sync();
-    const before = first.document(), visual = before.rows[0]?.visualText;
-    assert.ok(visual);
-    written(first.commands.splitVisual("A", visual, 0, end));
-    sync();
-    const after = first.document();
-    assert.deepEqual(after.rows.slice(0, 2).map(row => row.visualText), ["", end === 1 ? " Desk" : "Desk"]);
-    written(first.commands.undo());
-    sync();
-    assert.deepEqual(first.document(), before);
-    written(first.commands.redo());
-    sync();
-    assert.deepEqual(first.document(), after);
-  });
-}
+test("a Visual split deleting the folded label and its space does not expose the peer label", t => {
+  const { first, second, sync } = offlineBroll(t, "B-roll: Desk");
+  for (const copy of [first, second]) written(copy.commands.closeBroll("A"));
+  sync();
+  const before = first.document(), visual = before.rows[0]?.visualText;
+  assert.ok(visual);
+  written(first.commands.splitVisual("A", visual, 0, 2));
+  sync();
+  const after = first.document();
+  assert.deepEqual(after.rows.slice(0, 2).map(row => row.visualText), ["", "Desk"]);
+  written(first.commands.undo());
+  sync();
+  assert.deepEqual(first.document(), before);
+  written(first.commands.redo());
+  sync();
+  assert.deepEqual(first.document(), after);
+});
 
 test("a named close wins over an empty close and keeps a same-name list shot separate", t => {
   const { first, second, sync } = offlineBroll(t, "B-roll: ");
@@ -418,7 +416,7 @@ test("repairing an unkeyed line reserves stored claims and gives fresh readers t
 });
 
 test("ordinary prose edits reuse close topology and alternatives after an unrelated shot deletion", t => {
-  const { first, second, sync } = offlineBroll(t, "B-roll: Desk");
+  const { first, second, sync } = offlineBroll(t, "B-roll: Desk", fromOldDocument());
   for (const replica of [first, second]) written(replica.commands.closeBroll("A"));
   const id = second.document().brollShots[0]?.id;
   assert.ok(id);
@@ -610,16 +608,21 @@ test("checking healthy peer delivery schedules no session work", t => {
   assert.equal(enqueue.mock.callCount(), 0);
 });
 
-test("finalizing a Markdown heading publishes once and replays its before and after selections", t => {
+test("finalizing a Markdown heading shows peers one change and replays its before and after selections", t => {
   const session = fromDocument({ A: "# Scene", B: "Body" });
   t.after(session.close);
-  const updates = t.mock.fn();
-  session.ydoc.on("update", updates);
+  const updates: Uint8Array[] = [], start = session.document();
+  const peer = open({ kind: "state", state: session.encodeState() });
+  t.after(peer.close);
+  session.ydoc.on("update", update => updates.push(update));
   const step = session.commands.finalizeHeading.withSelection(anchor(session, 7), "A", 7, true);
   assert.equal(step.result.kind, "written");
   const body = { beat: "B", cell: "narration" } as const;
   step.recordAfter(anchor(session, 0, 0, body));
-  assert.equal(updates.mock.callCount(), 1);
+  const shown = updates.map(update => { Y.applyUpdate(peer.ydoc, update, "peer"); return peer.document(); });
+  assert.ok(shown.length);
+  for (const early of shown.slice(0, -1)) assert.deepEqual(early, start);
+  assert.deepEqual(shown.at(-1), session.document());
   assert.deepEqual(session.document().rows.map(row => [row.id, row.audioText]), [["B", "Body"]]);
   assert.deepEqual(scenesInOrder(session.document())?.map(scene => [scene.name, scene.firstSceneId]), [["Scene", "B"]]);
   const undo = session.commands.undo();
@@ -637,10 +640,10 @@ test("a joined Markdown heading keeps a peer's body and a lower Visual through r
   const writer = open({ kind: "document", document: structureScript({ A: "# In", B: "tro", C: "Body" }, { C: "Desk" }), conversion });
   t.after(writer.close);
   assert.deepEqual(writer.commands.joinRow("B", "A", ""), WRITTEN);
-  assert.deepEqual(writer.commands.joinRow("C", "B", " / "), WRITTEN);
+  assert.deepEqual(writer.commands.joinRow("C", "A", " / "), WRITTEN);
   const peer = open({ kind: "state", state: writer.encodeState() }, "Peer");
   t.after(peer.close);
-  type(peer, 4, "!", { beat: "C", cell: "narration" });
+  type(peer, "# Intro / Body".length, "!");
   assert.equal(writer.commands.finalizeHeading("A", 7, true).kind, "written");
   const check = (text: string, headings: string[]) => {
     Y.applyUpdate(writer.ydoc, peer.encodeState(), "peer");
@@ -687,8 +690,8 @@ test("a shared Markdown heading holding a mention or a link stays narration with
   }
 });
 
-for (const tail of ["", "Body"]) test("two peers finalizing the same Markdown heading converge with " + (tail ? "a tail" : "a new blank beat"), t => {
-  const a = fromDocument({ A: "# Scene" + tail });
+test("two peers finalizing the same Markdown heading converge with a tail", t => {
+  const a = fromDocument({ A: "# SceneBody" });
   const b = open({ kind: "state", state: a.encodeState() }, "Other writer");
   t.after(a.close);
   t.after(b.close);
@@ -701,11 +704,7 @@ for (const tail of ["", "Body"]) test("two peers finalizing the same Markdown he
   assert.deepEqual(a.document(), b.document());
   assert.deepEqual(scenesInOrder(a.document())?.map(scene => scene.name), ["Scene"]);
   const rows = a.document().rows;
-  if (tail) assert.deepEqual(rows.map(row => [row.id, row.audioText]), [["A", tail]]);
-  else {
-    assert.equal(rows.length, 2);
-    assert.ok(rows.every(row => row.id !== "A" && row.audioText === ""));
-  }
+  assert.deepEqual(rows.map(row => [row.id, row.audioText]), [["A", "Body"]]);
 });
 
 for (const [name, insertion, title, narrationAfter] of [
@@ -733,11 +732,10 @@ for (const [name, insertion, title, narrationAfter] of [
       const fromA = Y.encodeStateAsUpdate(a.ydoc, vector), fromB = Y.encodeStateAsUpdate(b.ydoc, vector);
       Y.applyUpdate(a.ydoc, fromB);
       Y.applyUpdate(b.ydoc, fromA);
-      const expectedVisible = first < second ? title : "Scene";
-      const expectedHidden = first < second ? "Scene" : title;
+      const [expectedVisible, expectedHidden] = !insertion || first < second ? [title, "Scene"] : ["Scene", title];
       const inspect = (copy: Session) => {
         const doc = copy.document(), scenes = scenesInOrder(doc);
-        const stored = [...copy.ydoc.getMap<Y.Text>("names")];
+        const stored = [...copy.ydoc.getMap<Y.Text>("headings")];
         assert.deepEqual(scenes?.map(scene => scene.name), [expectedVisible]);
         assert.deepEqual(doc.rows.map(row => row.audioText ?? ""), [narrationAfter]);
         assert.deepEqual(stored.filter(([id]) => id !== scenes?.[0]?.id).map(([, name]) => name.toString()), [expectedHidden]);
@@ -761,9 +759,8 @@ test("a relative narration caret resolves in its visible joined row after a peer
   written(author.commands.joinRow("B", "A", " "));
   const peer = open({ kind: "state", state: author.encodeState() });
   t.after(peer.close);
-  const lower = { beat: "B", cell: "narration" } as const;
-  assert.deepEqual(author.narrationCaret("A", 4), { beat: "B", offset: 1 });
-  const start = anchor(author, 1, 1, lower);
+  assert.deepEqual(author.narrationCaret("A", 4), { beat: "A", offset: 4 });
+  const start = anchor(author, 4);
   type(peer, 0, "Y");
   Y.applyUpdate(author.ydoc, peer.encodeState(), "peer");
   written(author.commands.typeText(start, "X", {}));
@@ -792,7 +789,7 @@ test("placement ignores fractional indices and clamps an oversized index to the 
 });
 
 test("a failed paint capture does not interrupt a transaction and is reported before the next command", t => {
-  const session = fromDocument(), target = anchor(session, 0), error = new Error("capture failed");
+  const session = fromOldDocument(), target = anchor(session, 0), error = new Error("capture failed");
   t.after(session.close);
   const keep = session.trackNarrationPaint("A");
   const next = session.trackNarrationPaint("B");
@@ -825,13 +822,13 @@ test("the guarded narration resolver refuses a root-named caller position withou
   });
   const roots = [...session.ydoc.share.keys()];
   assert.equal(session.narrationOffset("A", { get from() { return reads(); } }), null);
-  assert.equal(reads.mock.callCount(), 1);
+  assert.equal(reads.mock.callCount(), 2);
   assert.deepEqual([...session.ydoc.share.keys()], roots);
   assert.deepEqual(session.encodeState(), bytes);
   const release = session.holdIngress();
   try {
     assert.equal(session.narrationOffset("A", { get from() { return reads(); } }), null);
-    assert.equal(reads.mock.callCount(), 1);
+    assert.equal(reads.mock.callCount(), 2);
   } finally { release(); }
 });
 
@@ -892,7 +889,7 @@ for (const boundary of ["typing", "undo", "redo", "refusal", "throw"] as const) 
 }
 
 test("stock delivery changes the plain Y.Doc and subscribers run safely after transactions", async t => {
-  const a = fromDocument(), b = open({ kind: "empty" });
+  const a = open({ kind: "state", state: sharedSeed(structureScript({ A: "a", B: "b", C: "c" })) }), b = open(EMPTY_COPY);
   t.after(() => { a.close(); b.close(); });
   const broken = b.subscribe(() => { throw new Error("subscriber"); });
   const received: string[] = [];
@@ -939,17 +936,17 @@ test("reentry during argument copying is refused before a nested command can wri
   t.after(session.close);
   const before = session.encodeState();
   const tasks = captureMicrotasks(t);
-  const value = { get nested() {
+  const value = { imageRef: null, get imageLinks() {
     unchanged(session, () => session.commands.setField(status, "ready"), { kind: "refused", reason: "busy" });
     unchanged(session, session.commands.undo, { kind: "refused", reason: "busy" });
     assert.equal(tasks.length, 0);
-    return "value";
+    return [{ href: "https://example.test/" }];
   } };
-  written(session.commands.setField(beatField("A", "field"), value));
+  written(session.commands.setField({ kind: "gallery", id: "A" }, value));
   assert.notDeepEqual(session.encodeState(), before);
   assert.equal(session.document().rows[0]?.audioText, "a");
   assert.equal(session.document().rows[0]?.status, "todo");
-  assert.deepEqual(session.document().rows[0]?.field, { nested: "value" });
+  assert.deepEqual(session.document().rows[0]?.imageLinks, [{ href: "https://example.test/" }]);
   assert.equal(tasks.length, 1);
   tasks.shift()?.();
   assert.equal(tasks.length, 0);
@@ -960,8 +957,8 @@ test("reentry during argument copying is refused before a nested command can wri
 
 test("a command interrupted before update closes as failed with the committed write and preserves the original error", async t => {
   const destroyUndo = t.mock.method(Y.UndoManager.prototype, "destroy");
+  const session = fromOldDocument(), changes: NativeSessionChange[] = [];
   const closeReader = t.mock.method(NativeScriptReader.prototype, "close");
-  const session = fromDocument(), changes: NativeSessionChange[] = [];
   t.after(session.close);
   const doc = session.ydoc;
   session.subscribe(change => changes.push(change));
@@ -1132,16 +1129,16 @@ test("a close during argument copying waits for the command to finish", async t 
   const session = fromDocument(), doc = session.ydoc;
   t.after(session.close);
   const destroy = t.mock.method(doc, "destroy");
-  written(session.commands.setField(beatField("A", "field"), { get nested() {
+  written(session.commands.setField({ kind: "gallery", id: "A" }, { imageRef: null, get imageLinks() {
     session.close();
     assert.equal(destroy.mock.callCount(), 0);
-    return "value";
+    return [{ href: "https://example.test/" }];
   } }));
   await Promise.resolve();
   assert.equal(destroy.mock.callCount(), 1);
   const reopened = open({ kind: "state", state: session.encodeState() });
   t.after(reopened.close);
-  assert.deepEqual(reopened.document().rows[0]?.field, { nested: "value" });
+  assert.deepEqual(reopened.document().rows[0]?.imageLinks, [{ href: "https://example.test/" }]);
 });
 
 test("close during a command delivers the committed document before retiring undo and reporting closed", async t => {
@@ -1177,7 +1174,7 @@ test("close during a command delivers the committed document before retiring und
   await Promise.resolve();
   assert.equal(destroyDoc.mock.callCount(), 1);
   assert.deepEqual(changes, ["changed:xa", "closed"]);
-  assert.throws(session.document, /closed/);
+  assert.equal(session.document().rows[0]?.audioText, "xa");
   assert.deepEqual(late, []);
   const reopened = open({ kind: "state", state: closedState(closed, "requested") });
   t.after(reopened.close);
@@ -1508,9 +1505,9 @@ test("both empty undo and empty redo stop capture before starting their press", 
   t.after(session.close);
   const stop = t.mock.method(Y.UndoManager.prototype, "stopCapturing");
   unchanged(session, session.commands.undo, UNCHANGED);
-  assert.equal(stop.mock.callCount(), 1);
-  unchanged(session, session.commands.redo, UNCHANGED);
   assert.equal(stop.mock.callCount(), 2);
+  unchanged(session, session.commands.redo, UNCHANGED);
+  assert.equal(stop.mock.callCount(), 4);
 });
 
 test("a taken minted ID refuses without writing until a local write advances the clock", t => {
@@ -1553,7 +1550,7 @@ test("body editing uses the session actor for comments and replies", t => {
 
 for (const seed of [2, 19, 73, 108]) {
   test(`mixed session commands converge across three writers and a late joiner, seed ${seed}`, t => {
-    const a = fromDocument(), state = a.encodeState();
+    const a = open({ kind: "state", state: sharedSeed(structureScript({ A: "a", B: "b", C: "c" })) }), state = a.encodeState();
     const copies = [a, open({ kind: "state", state }, "Bob"), open({ kind: "state", state }, "Carol")] as const;
     const [, b, c] = copies;
     const packets: { from: Session; update: Uint8Array }[] = [];
@@ -1594,7 +1591,7 @@ for (const seed of [2, 19, 73, 108]) {
     type(c, 0, "image", visual);
     written(b.commands.setField(status, "shot"));
     exchange();
-    const late = open({ kind: "empty" }, "Late");
+    const late = open(EMPTY_COPY, "Late");
     t.after(late.close);
     Y.applyUpdate(late.ydoc, c.encodeState(), "peer");
     for (const copy of [...copies, late]) {

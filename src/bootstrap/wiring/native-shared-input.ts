@@ -1,5 +1,4 @@
 import { randomHexBytes, randomIds } from "../../adapters/identity/ids.ts";
-import type { NativeNarrationSeams } from "../../adapters/collab/native/reader.ts";
 import type { openNativeSession } from "../../adapters/collab/native/session.ts";
 import type { NativeEditStamp, NativeTextPlacement, NativeTextRange, NativeUndoPoint, NativeUndoSelection, NativeUndoSelectionInput } from "../../adapters/collab/native/text-commands.ts";
 import type { CellRange } from "../../application/editing/cell-editing.ts";
@@ -45,7 +44,7 @@ import { startSharedTagDraft } from "../../features/tags/shared-tag-draft.ts";
 import { undoGesture } from "../../features/undo/routes.ts";
 import { migrateRows } from "../document-ports.ts";
 import { scriptCellOf } from "../richtext.ts";
-import type { NativeWriterEdit } from "../../adapters/collab/native/writer-edit.ts";
+import type { NativeWriterEdit } from "../../adapters/collab/native/session-edits.ts";
 import type { NativeEditorRecords } from "./native-shared-records.ts";
 import { htmlWithEmojiText, pasteSharedPictureCaption, prepareCellPaste, sharedPastedRecords, writeSharedTextCopy, writeSharedTextCut, writeSharedWriterCut } from "./native-shared-clipboard.ts";
 import type { InlinePaste, PreparedInsertion } from "./native-shared-clipboard.ts";
@@ -88,13 +87,12 @@ import { spansFlowBlocks, startRangeComposition, typeOverBlocks } from "./native
 
 interface NativeInputPorts {
   readonly preparePictures?: NativeEditorRecords["preparePictures"];
-  readonly native: Pick<ReturnType<typeof openNativeSession>, "commands" | "document" | "readRow" | "endTypingGroup" | "endDeletionGroup" | "narrationCaret" | "narrationHtml" | "narrationOffset" | "narrationPlace" | "projectedCaret" | "visualCaret" | "visualPoint" | "visualSeams" | "trackNarrationPaint" | "trackNarrationPeerSelection" | "trackVisualPeerSelection" | "titleOffset" | "trackTitlePaint" | "resolveTextSelection" | "captureTextIdentity" | "usesInlineJoins" | "captureJoinedRange" | "captureTagMentions" | "anchorProjectedCaret" | "isClosingOrClosed" | "subscribe" | "revision" | "hasBeatMarker" | "brollClaimState" | "latestUndoEntry" | "undoMarks">;
+  readonly native: Pick<ReturnType<typeof openNativeSession>, "commands" | "document" | "readRow" | "endTypingGroup" | "endDeletionGroup" | "narrationCaret" | "narrationHtml" | "narrationOffset" | "narrationPlace" | "projectedCaret" | "visualCaret" | "visualPoint" | "trackNarrationPaint" | "trackNarrationPeerSelection" | "trackVisualPeerSelection" | "titleOffset" | "trackTitlePaint" | "resolveTextSelection" | "captureTextIdentity" | "captureJoinedRange" | "captureTagMentions" | "anchorProjectedCaret" | "isClosingOrClosed" | "subscribe" | "revision" | "hasBeatMarker" | "brollClaimState" | "latestUndoEntry" | "undoMarks">;
   readonly session: Pick<SharedDocumentSession, "admit" | "refuse" | "run" | "subscribe">;
   readonly editAttribution: () => NativeEditStamp;
   readonly now?: () => number;
   readonly report: ReportPort;
   readonly paintIsCurrent?: () => boolean;
-  readonly paintedJoinSeams?: (beat: string) => NativeNarrationSeams | null;
   readonly publish?: (buffered?: Pick<Draft, "cell" | "beat" | "field">) => void;
 }
 
@@ -136,7 +134,6 @@ interface Draft {
   readonly composition: boolean;
   readonly startsWord?: boolean;
   word?: ComposedWord | null;
-  readonly joinedComposition?: NonNullable<ReturnType<NativeInputPorts["native"]["captureJoinedRange"]>>;
   readonly paint: TrackedPaint | null;
   text: string;
   units: number;
@@ -251,7 +248,7 @@ export function sameNativeInsertPlacement(shown: SceneDocument | null, live: Sce
 }
 
 export function mountNativeSharedInput({ native, session, preparePictures, editAttribution, now = Date.now, report, paintIsCurrent = () => false,
-  paintedJoinSeams = () => null, publish = () => {} }: NativeInputPorts) {
+  publish = () => {} }: NativeInputPorts) {
   let cutNonce: string | null = null;
   const textDrag = startTextDrag({ native, editAttribution, publish: () => publish(), refuse: refuseCommand,
     admission: admissionRefusal, composing: () => !!draft?.composing, ready: () => !finish() && !stopped && paintIsCurrent(),
@@ -260,7 +257,6 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
   let lastWriterEnterRefusal: string | null = null;
   let imeTarget: Element | null = null;
   let compositionRefused = false;
-  let refusedJoinComposition: (Pick<Draft, "cell" | "selection" | "html"> & { readonly revision: number | null }) | null = null;
   let composingInside: Pick<Draft, "cell" | "selection" | "html" | "word"> | null = null;
   let composingText = "";
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -543,7 +539,6 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const at = visual ? native.visualCaret : native.narrationCaret;
     const from = at(beat, selection.from, selection.from !== selection.to);
     const to = selection.from === selection.to ? from : at(beat, selection.to);
-    if (!from && !visual && selection.from === selection.to && crossesJoin(cell, selection, paintedJoinSeams(beat))) return UNSUPPORTED;
     if (!from || !to || from.beat !== to.beat) return visual ? UNSUPPORTED : STALE;
     const target = { beat: from.beat, cell: visual ? "visual" : "narration" } as const;
     const anchored = native.commands.anchorText(target, from.offset, to.offset,
@@ -725,7 +720,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         if (moveCaret && result.kind === "written" && result.caret && native.readRow(buffered.beat)) placement = { buffered, caret: result.caret };
         publish();
         if (removed === "discarded") session.refuse(NATIVE_REMOVED_TYPING);
-        else if (selection && native.usesInlineJoins() && !native.hasBeatMarker(buffered.beat)) session.refuse(STALE);
+        else if (selection && !native.hasBeatMarker(buffered.beat)) session.refuse(STALE);
         return null;
       }
       draft = null;
@@ -792,33 +787,6 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const reopenTag = sharedSession() ? null : currentPlainTags()?.beforeWrite(start.cell);
     restore(start);
     reopenTag?.(start.selection);
-  }
-
-  function joinSeams(cell: Element): NativeNarrationSeams | null {
-    const beat = cell.getAttribute("data-id") ?? "";
-    if (cell.getAttribute("data-field") !== "visualText") return paintedJoinSeams(beat);
-    const seams = native.visualSeams(beat);
-    return seams.length ? seams.map(({ start, end }) => [start, end]) : null;
-  }
-
-  function crossesJoin(cell: Element, { from, to }: CellRange, seams: NativeNarrationSeams | null): boolean {
-    if (!seams?.length) return false;
-    const buffered = draft?.cell === cell ? draft : null;
-    if (buffered) {
-      const start = buffered.selection.from, end = start + buffered.text.length;
-      const beforePreview = (offset: number) => offset >= end ? offset + buffered.selection.to - end : Math.min(offset, start);
-      from = beforePreview(from);
-      to = beforePreview(to);
-    }
-    return seams.some(([start, end]) => from < end && to > start);
-  }
-
-  function refuseJoinedEdit(cell: Element): void {
-    if (finish()) return;
-    publish();
-    if (cell.closest("#writer")) writerControls()?.renderWriter();
-    else renderRow(cell.getAttribute("data-id"));
-    session.refuse(UNSUPPORTED);
   }
 
   function acceptSoloInput(cell: Element, input: InputEvent): boolean {
@@ -1300,15 +1268,6 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       caret.beat, caret.html ?? "", caret.offset, caret.endOffset, editAttribution())
       : caret.range ? native.commands.deleteAndSplit.withSelection(caret.backward ?? caret.range, caret.range)
       : native.commands.splitRow.withSelection(caret.before, caret.before);
-    // why: after nested rejoins a member can span multiple text ranges. The single-span split refuses
-    // before writing, but the Writer plan can split those ranges at the same validated selection.
-    if (writer && !visual && caret.offset === caret.endOffset && step.result.kind === "refused" &&
-        step.result.reason === "range" && native.usesInlineJoins() &&
-        (native.readRow(caret.beat)?.members.length ?? 0) > 1) {
-      const point = beatPos(caret.beat, caret.offset), range = { anchor: point, head: point };
-      applyWriterFlow(range, (doc, ports) => enterAt(doc, range, ports));
-      return;
-    }
     if (step.result.kind === "refused") { refuseCommand(step.result.reason); return; }
     if (step.result.kind === "unchanged") return;
     const beat = step.result.created;
@@ -1800,23 +1759,6 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     }
   });
 
-  function writeAcrossJoin(cell: Element, selection: CellRange, text: string, backward: boolean, gesture: Draft["deletion"], inputType: string): void {
-    const current = flushForInput(cell, selection, false, false);
-    if (!current || current.stale) { if (current) refuseJoinedEdit(current.cell); return; }
-    const { from, to } = current.selection, beat = current.cell.getAttribute("data-id") ?? "";
-    const next = begin(current.cell, current.selection, false, text, gesture, inputType);
-    const visual = next.field === "visualText";
-    const row = documentReader.read(doc => doc?.rows.find(row => row.id === beat));
-    const live = visual ? native.document().rows.find(row => row.id === beat)?.visualText : native.narrationHtml(beat);
-    const range = row && next.surface.painted(current.cell, row) && (visual ? row.visualText : row.audioText) === live
-      && native.captureJoinedRange(beat, visual, from, to);
-    if (!range) { refuseJoinedEdit(current.cell); return; }
-    const { anchor: left, head: right } = range.before;
-    const before = gesture ? gesture.direction === -1 ? right : left
-      : backward ? { anchor: right, head: left } : range.before;
-    commitRowSplice(next, { from, to }, before, text ? [{ text, marks: next.marks }] : [], from + text.length);
-  }
-
   function mediaIn(beat: string) {
     const row = native.document().rows.find(row => row.id === beat);
     return { pictures: new Set(rowSlots(row).flatMap(slot => slot.ref?.sha256 ?? [])), videos: row ? rowVideoLinks(row).length : 0 };
@@ -1925,22 +1867,12 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const directed = !isTitle && readSelection(cell, document.getSelection());
     const backward = !!directed && directed.anchor === selection.to && directed.head === selection.from && selection.from !== selection.to;
     const gesture = shown && shown.from === shown.to ? { direction: input.inputType.endsWith("Backward") ? -1 : 1, at: now() } as const : null;
-    // why: a separator has no text anchor, so the draft flush would mistake this caret for a stale edit.
-    if (buffered?.cell === cell && buffered.field === "audioText" && selection.from === selection.to &&
-      crossesJoin(cell, selection, paintedJoinSeams(buffered.beat))) {
-      if (!finish(undefined, false)) session.refuse(UNSUPPORTED);
-      return;
-    }
-    const seams = isTitle || selection.from === selection.to ? null : joinSeams(cell);
-    if (crossesJoin(cell, selection, seams)) { writeAcrossJoin(cell, selection, text, backward, gesture, input.inputType); return; }
-    const joinedDeletion = deletion && seams !== null;
-    const current = flushForInput(cell, selection, !joinedDeletion);
+    const current = flushForInput(cell, selection);
     if (!current) return;
     const next = begin(current.cell, current.selection, false, text, gesture, input.inputType);
     let anchored: Draft | string;
     try { anchored = current.stale ? STALE : anchor(next, backward); }
     catch (error) { report(error); anchored = PENDING; }
-    if (joinedDeletion && anchored === STALE) { refuseJoinedEdit(current.cell); return; }
     if (anchored === UNSUPPORTED) { session.refuse(anchored); return; }
     preview(current.cell, current.selection, text);
     if (typeof anchored === "string") { draft = next; stop(anchored); return; }
@@ -2022,25 +1954,6 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       const selection = readCellSelection(cell);
       if (!selection || !isTitle && touchesProtectedText(cell, selection, true)) { session.refuse(STALE); event.preventDefault(); return; }
       if (draft?.composing) { event.preventDefault(); return; }
-      if (!isTitle && selection.from !== selection.to && crossesJoin(cell, selection, joinSeams(cell))) {
-        const directed = readSelection(cell, document.getSelection());
-        const next = !draft && paintIsCurrent() ? begin(cell, selection, true, "") : null;
-        const shown = next && documentReader.read(doc => doc?.rows.find(row => row.id === next.beat));
-        const joinedComposition = next && shown && next.surface.painted(cell, shown)
-          && native.captureJoinedRange(next.beat, next.field === "visualText", selection.from, selection.to);
-        if (next && joinedComposition) {
-          const { anchor, head } = joinedComposition.before;
-          const before = directed && directed.anchor > directed.head ? { anchor: head, head: anchor } : joinedComposition.before;
-          composingText = "";
-          compositionRefused = false;
-          draft = { ...next, before, joinedComposition };
-          return;
-        }
-        refusedJoinComposition = { cell, selection, html: cell.innerHTML, revision: !draft && paintIsCurrent() ? native.revision() : null };
-        refuseJoinedEdit(cell);
-        event.preventDefault();
-        return;
-      }
       composingText = "";
       compositionRefused = false;
       if (draft && !draft.deletion && insideDraft(draft, cell, selection)) {
@@ -2168,17 +2081,6 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       besideCaret(cell, () => { restoreComposed(buffered); });
       dropComposition(buffered);
       return true;
-    }
-    if (buffered.joinedComposition && buffered.before) {
-      draft = null;
-      const follow = besideCaret(cell, () => { restore(buffered); });
-      const current = buffered.joinedComposition.locate();
-      if (!current) {
-        if (beatIsGone(buffered)) { publish(); session.refuse(NATIVE_REMOVED_TYPING); }
-        else refuseJoinedEdit(cell);
-        return false;
-      }
-      return commitRowSplice(buffered, { from: current.start, to: current.end }, buffered.before, [{ text, marks: buffered.marks }], current.start + text.length, undefined, follow);
     }
     buffered.text = text;
     buffered.previewCaret = buffered.selection.from + text.length;
@@ -2365,20 +2267,6 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       startHeadingComposition(heading);
       if (!composingHeading()) event.preventDefault();
       return;
-    }
-    if (refusedJoinComposition && cell) {
-      const change = event.type === "input" ? event as InputEvent : input;
-      if (event.type === "compositionupdate" || event.type === "compositionend" || change?.isComposing || change?.inputType?.includes("Composition")) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        if (event.type === "input") {
-          publish();
-          if (refusedJoinComposition.cell.isConnected && refusedJoinComposition.revision === native.revision()) restore(refusedJoinComposition);
-          else restoreUnsupportedInput(cell);
-        }
-        return;
-      }
-      if (event.type === "compositionstart" || input) refusedJoinComposition = null;
     }
     if (event.type === "focusin") {
       if (titleInput) syncTitleTrack(titleInput);
@@ -2680,7 +2568,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       if (button?.getAttribute("data-cmd") === "link" && editableText) { linkText(editableText, button); return; }
       if (editableText && mark) { format(editableText, mark); return; }
       // why: a Writer selection spanning beats has no single editable cell.
-      if (mark && (writer || button?.closest("#writer")) && native.usesInlineJoins() && formatWriterSelection(mark)) return;
+      if (mark && (writer || button?.closest("#writer")) && formatWriterSelection(mark)) return;
       if (editableText && line) { inlineText(editableText, { kind: "line" }); return; }
       if (editableText && event.type === "copy") {
         const data = (event as ClipboardEvent).clipboardData;

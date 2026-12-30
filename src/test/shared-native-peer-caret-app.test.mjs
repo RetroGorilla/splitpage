@@ -1,4 +1,3 @@
-import { legacyNativeState } from "./_legacy-native-state.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { enterPeerTyping, flush, written } from "./_peer-typing.mjs";
@@ -26,12 +25,9 @@ function peerPastes(f, offset) {
   peerTypes(f, f.peer.document().rows[1].id, 0, "two");
 }
 
-for (const legacy of [false, true]) for (const view of ["Split", "Writer"]) {
-  const name = `${view}${legacy ? ", old format" : ""}`;
-  const stored = legacy ? legacyNativeState : undefined;
-
+for (const view of ["Split", "Writer"]) {
   async function joined(t) {
-    const f = await enterPeerTyping(t, view, ROWS, stored);
+    const f = await enterPeerTyping(t, view, ROWS);
     written(f.peer.commands.joinRow("r2", "r1", " "));
     f.send(f.peer, f.local);
     await f.agree(["opening words four five six", "Last"]);
@@ -44,7 +40,7 @@ for (const legacy of [false, true]) for (const view of ["Split", "Writer"]) {
     ["at the start of the lower words", 14, 1, 0, ["opening words", "!four five six", "Last"]],
     ["at the end of the upper words", 13, 0, 13, ["opening words!", "four five six", "Last"]],
     ["inside the upper words", 7, 0, 7, ["opening! words", "four five six", "Last"]]
-  ]) test(`${name}: a caret at rest ${spot} keeps its words when a co-writer undoes a join`, async t => {
+  ]) test(`${view}: a caret at rest ${spot} keeps its words when a co-writer undoes a join`, async t => {
     const f = await joined(t);
     f.place("r1", offset);
     written(f.peer.commands.undo());
@@ -55,7 +51,7 @@ for (const legacy of [false, true]) for (const view of ["Split", "Writer"]) {
     assert.deepEqual(f.show.mock.calls, []);
   });
 
-  test(`${name}: a held word stays selected when a co-writer undoes the join above it`, async t => {
+  test(`${view}: a held word stays selected when a co-writer undoes the join above it`, async t => {
     const f = await joined(t);
     f.place("r1", 19, 23);
     written(f.peer.commands.undo());
@@ -65,8 +61,8 @@ for (const legacy of [false, true]) for (const view of ["Split", "Writer"]) {
     await f.agree(["opening words", "four  six", "Last"]);
   });
 
-  test(`${name}: a caret at rest follows its words when a co-writer pastes paragraphs above it`, async t => {
-    const f = await enterPeerTyping(t, view, WHOLE, stored);
+  test(`${view}: a caret at rest follows its words when a co-writer pastes paragraphs above it`, async t => {
+    const f = await enterPeerTyping(t, view, WHOLE);
     f.place("r1", 23);
     peerPastes(f, 8);
     await deliver(f);
@@ -76,8 +72,8 @@ for (const legacy of [false, true]) for (const view of ["Split", "Writer"]) {
   });
 
   for (const [spot, offset, row, landed] of [["below the split", 20, 1, 7], ["at the split", 13, 0, 13], ["above the split", 9, 0, 9]]) {
-    test(`${name}: a caret at rest ${spot} keeps its place when a co-writer splits just before a space`, async t => {
-      const f = await enterPeerTyping(t, view, WHOLE, stored);
+    test(`${view}: a caret at rest ${spot} keeps its place when a co-writer splits just before a space`, async t => {
+      const f = await enterPeerTyping(t, view, WHOLE);
       f.place("r1", offset);
       f.peerSplits(13);
       await deliver(f);
@@ -85,8 +81,8 @@ for (const legacy of [false, true]) for (const view of ["Split", "Writer"]) {
     });
   }
 
-  test(`${name}: a caret whose word a co-writer deletes stays where the word was`, async t => {
-    const f = await enterPeerTyping(t, view, WHOLE, stored);
+  test(`${view}: a caret whose word a co-writer deletes stays where the word was`, async t => {
+    const f = await enterPeerTyping(t, view, WHOLE);
     f.place("r1", 18);
     const at = f.peer.commands.anchorText({ beat: "r1", cell: "narration" }, 14, 18);
     written(f.peer.commands.deleteText(at.range));
@@ -97,8 +93,8 @@ for (const legacy of [false, true]) for (const view of ["Split", "Writer"]) {
     await f.agree(["The opening words ! five six", "Last"]);
   });
 
-  test(`${name}: a caret stays at its word when a co-writer writes the whole beat anew`, async t => {
-    const f = await enterPeerTyping(t, view, WHOLE, stored);
+  test(`${view}: a caret stays at its word when a co-writer writes the whole beat anew`, async t => {
+    const f = await enterPeerTyping(t, view, WHOLE);
     f.place("r1", 18);
     written(f.peer.commands.deleteText(f.peer.commands.anchorText({ beat: "r1", cell: "narration" }, 0, 27).range));
     peerTypes(f, "r1", 0, "The opening words four five six");
@@ -108,8 +104,8 @@ for (const legacy of [false, true]) for (const view of ["Split", "Writer"]) {
     await f.agree(["The opening words four! five six", "Last"]);
   });
 
-  for (const change of ["types", "deletes"]) test(`${name}: a held word stays selected when a co-writer ${change} earlier in the beat`, async t => {
-    const f = await enterPeerTyping(t, view, WHOLE, stored);
+  for (const change of ["types", "deletes"]) test(`${view}: a held word stays selected when a co-writer ${change} earlier in the beat`, async t => {
+    const f = await enterPeerTyping(t, view, WHOLE);
     f.place("r1", 19, 23);
     if (change === "types") peerTypes(f, "r1", 7, " all these");
     else written(f.peer.commands.deleteText(f.peer.commands.anchorText({ beat: "r1", cell: "narration" }, 0, 8).range));
@@ -120,8 +116,8 @@ for (const legacy of [false, true]) for (const view of ["Split", "Writer"]) {
     await f.agree([change === "types" ? "opening all these words four  six" : "words four  six", "Last"]);
   });
 
-  test(`${name}: a co-writer's typing inside a held selection joins it`, async t => {
-    const f = await enterPeerTyping(t, view, WHOLE, stored);
+  test(`${view}: a co-writer's typing inside a held selection joins it`, async t => {
+    const f = await enterPeerTyping(t, view, WHOLE);
     f.place("r1", 23, 14);
     peerTypes(f, "r1", 18, " or");
     await deliver(f);
@@ -130,8 +126,8 @@ for (const legacy of [false, true]) for (const view of ["Split", "Writer"]) {
     await f.agree(["opening words x six", "Last"]);
   });
 
-  test(`${name}: a held selection becomes a caret when a co-writer deletes the words at its end`, async t => {
-    const f = await enterPeerTyping(t, view, WHOLE, stored);
+  test(`${view}: a held selection becomes a caret when a co-writer deletes the words at its end`, async t => {
+    const f = await enterPeerTyping(t, view, WHOLE);
     f.place("r1", 14, 23);
     written(f.peer.commands.deleteText(f.peer.commands.anchorText({ beat: "r1", cell: "narration" }, 14, 18).range));
     await deliver(f);
@@ -140,8 +136,8 @@ for (const legacy of [false, true]) for (const view of ["Split", "Writer"]) {
     await f.agree(["opening words  five! six", "Last"]);
   });
 
-  for (const change of ["deletes", "joins"]) test(`${name}: typing at the end of the last beat goes on when a co-writer ${change} the beat above`, async t => {
-    const f = await enterPeerTyping(t, view, ROWS, stored);
+  for (const change of ["deletes", "joins"]) test(`${view}: typing at the end of the last beat goes on when a co-writer ${change} the beat above`, async t => {
+    const f = await enterPeerTyping(t, view, ROWS);
     f.place("r3", 4);
     written(change === "joins" ? f.peer.commands.joinRow("r2", "r1", " ") : f.peer.commands.removeRows(["r2"]));
     await deliver(f);
@@ -151,8 +147,8 @@ for (const legacy of [false, true]) for (const view of ["Split", "Writer"]) {
     assert.deepEqual(f.show.mock.calls, []);
   });
 
-  for (const moved of [false, true]) test(`${name}: a caret at rest follows a co-writer's join${moved ? " of a moved beat" : ""}`, async t => {
-    const f = await enterPeerTyping(t, view, ROWS, stored);
+  for (const moved of [false, true]) test(`${view}: a caret at rest follows a co-writer's join${moved ? " of a moved beat" : ""}`, async t => {
+    const f = await enterPeerTyping(t, view, ROWS);
     const id = moved ? "r3" : "r2";
     if (moved) {
       written(f.peer.commands.moveBlocks([{ kind: "beat", id }], { kind: "beat", id: "r2" }));
@@ -166,16 +162,16 @@ for (const legacy of [false, true]) for (const view of ["Split", "Writer"]) {
     await f.agree(moved ? ["opening words La!st", "four five six"] : ["opening words fo!ur five six", "Last"]);
   });
 
-  test(`${name}: a co-writer's typing at the caret does not carry it along`, async t => {
-    const f = await enterPeerTyping(t, view, WHOLE, stored);
+  test(`${view}: a co-writer's typing at the caret does not carry it along`, async t => {
+    const f = await enterPeerTyping(t, view, WHOLE);
     f.place("r1", 13);
     peerTypes(f, "r1", 13, ",");
     await deliver(f);
     assert.deepEqual(f.caret(), { row: 0, anchor: 13, head: 13 });
   });
 
-  test(`${name}: a co-writer's edit places no caret in text a view switch left without one`, async t => {
-    const f = await enterPeerTyping(t, view, WHOLE, stored);
+  test(`${view}: a co-writer's edit places no caret in text a view switch left without one`, async t => {
+    const f = await enterPeerTyping(t, view, WHOLE);
     f.place("r1", 20);
     waitForNativeCaret(view === "Writer" ? "writer" : undefined);
     f.select("r1", 20);

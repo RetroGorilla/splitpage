@@ -933,18 +933,14 @@ test("session-replaced rebinds picture session so subsequent pictures keep uploa
 for (const path of ["covered", "unsent", "invitation", "older-seed", "missing-picture"]) test(`an older device copy stays whole and read-only beside an upgraded relay via ${path}`, { timeout: 25_000 }, async t => {
   const kit = serverHarness(t), deployment = "return-joined-" + path;
   const localOnly = path !== "covered";
-  const source = open(seed({ rows: [{ id: "A", audioText: "ab" }, { id: "B", audioText: "cd" }] }));
-  written(source.commands.joinRow("B", "A", " / "));
-  const seedBeforeUpgrade = source.encodeState();
-  const converted = convertJoinHead(seedBeforeUpgrade);
   const picture = intern(png);
   assert.ok(picture);
   assert.deepEqual(await persist([picture.sha256]), []);
   const expectedPicture = path === "missing-picture" ? { ...picture, sha256: "f".repeat(64) } : picture;
-  if (localOnly) {
-    written(source.commands.typeText(anchor(source, 0), "X", {}));
-    assert.equal(source.commands.setField({ kind: "gallery", id: "A" }, { imageRef: expectedPicture }).kind, "written");
-  }
+  const source = open(seed({ rows: [{ id: "A", audioText: "ab / cd", imageRef: expectedPicture }] }));
+  const seedBeforeUpgrade = source.encodeState();
+  const converted = convertJoinHead(seedBeforeUpgrade);
+  if (localOnly) written(source.commands.typeText(anchor(source, 0), "X", {}));
   const uploads: string[] = [], realFetch = globalThis.fetch;
   t.mock.method(globalThis, "fetch", (input: string | URL | Request, init?: RequestInit) => {
     if (init?.method === "PUT") uploads.push(String(input));

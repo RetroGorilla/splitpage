@@ -7,16 +7,16 @@ import { after, test } from "node:test";
 import * as Y from "yjs";
 import { dom } from "../../../../src/test/_dom.mjs";
 import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
-import { writerEditPlan } from "../../../../src/bootstrap/wiring/native-writer-edit.ts";
-import { beatPos } from "../../../../src/core/flow/flow.ts";
-import { setVisualForRange } from "../../../../src/core/flow/visual.ts";
 import { toHtml } from "../../../../src/core/text/html.ts";
 import { registryKey } from "../../../../src/core/document/tags.ts";
-import { createFlowLoadRuntime } from "../../../core/flow/load.ts";
 import { convertGalleryHead } from "../../../../src/adapters/collab/native/convert-gallery.ts";
 import { convertJoinHead } from "../../../../src/adapters/collab/native/convert-joins.ts";
+import { openNativeScript } from "../../../../src/adapters/collab/native/script.ts";
+import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
 import { cells } from "../native/helpers.ts";
-import { open, seed, written } from "../native/restore-harness.ts";
+import { open, seed } from "../native/restore-harness.ts";
+import { storedStates } from "../native/stored-old-formats.ts";
+import { storeCut, storeJoin } from "../native/stored-records.ts";
 import * as f from "../../../../src/adapters/collab/format4/index.ts";
 import { assignVisual, pair, sync } from "./fixtures.ts";
 
@@ -91,6 +91,15 @@ test("standalone canonical cells, records and unknown file fields survive three 
   } finally { s.doc.destroy(); }
 });
 
+function changed(bytes: Uint8Array, change: (script: NativeScript) => void): Uint8Array {
+  const doc = new Y.Doc(), script = openNativeScript(doc);
+  try {
+    Y.applyUpdate(doc, bytes);
+    change(script);
+    return Y.encodeStateAsUpdate(doc);
+  } finally { doc.destroy(); }
+}
+
 function checkUpgrade(bytes: Uint8Array) {
   const original = bytes.slice();
   const old = open(bytes);
@@ -116,32 +125,28 @@ test("Formats 1, 2 and 3 preserve visible joins, both visuals, galleries and reg
   checkUpgrade(first);
   const second = convertGalleryHead(first, []).state;
   checkUpgrade(second);
-  const writer = open(convertJoinHead(second).state);
-  try {
-    written(writer.commands.joinRow("B", "A", " "));
-    const row = writer.document().rows[0];
-    assert.equal(row?.audioText, alpha + " beta");
-    assert.equal(row.visualText, "desk<br>lamp");
-    checkUpgrade(writer.encodeState());
-  } finally { writer.close(); }
+  const joined = changed(second, script => { storeJoin(script, "B", "A", " "); });
+  for (const bytes of [joined, convertJoinHead(joined).state]) {
+    const old = open(bytes);
+    try {
+      const row = old.document().rows[0];
+      assert.equal(row?.audioText, alpha + " beta");
+      assert.equal(row.visualText, "desk<br>lamp");
+    } finally { old.close(); }
+    checkUpgrade(bytes);
+  }
 });
 
 test("Format 3 visualPrefix assignments materialize in visible order", () => {
-  const writer = open(convertJoinHead(seed()).state);
-  try {
-    const before = { rows: writer.document().rows, comments: [] };
-    const range = { anchor: beatPos("A", 0), head: beatPos("A", 2) };
-    let i = 0;
-    const ports = { ...createFlowLoadRuntime().ports, operations: { id: "Desk", by: "Writer" }, newId: () => "Desk" + ++i };
-    const result = setVisualForRange(before, range, "Desk", ports);
-    assert.ok(result && "rows" in result);
-    const plan = writerEditPlan(before, result, range, ports);
-    assert.ok(plan);
-    assert.equal(writer.commands.writerEdit(plan, { by: "Writer", at: "2026-12-02T00:00:00.000Z" }).kind, "written");
-    assert.equal(writer.document().rows[0]?.visualText, "Desk");
-    assert.equal(writer.document().rows[0]?.audioText, "al");
-    checkUpgrade(writer.encodeState());
-  } finally { writer.close(); }
+  let checked = 0;
+  for (const { state } of storedStates()) {
+    let assigned = false;
+    changed(state, ({ roots }) => { assigned = [...roots.beats.values()].some(record => record instanceof Y.Map && record.has("visualPrefix")); });
+    if (!assigned) continue;
+    checkUpgrade(state);
+    checked++;
+  }
+  assert.ok(checked >= 10, String(checked));
 });
 
 test("upgraded peers edit, undo, redo, synchronize and reopen", () => {
@@ -194,9 +199,8 @@ test("attachments keep their stored position before a poster in standalone, Form
 
 test("Format 3 preserves adjacent live headings after the first beat is removed", () => {
   const sections = [...records.sections, { id: "I", name: "Next", firstSceneId: "B" }];
-  const old = open(convertJoinHead(seed({ sections })).state);
+  const old = open(convertJoinHead(changed(seed({ sections }), script => { storeCut(script, ["A"]); })).state);
   try {
-    written(old.commands.removeRows(["A"]));
     const s = f.createFormat4Session(f.upgradeNativeToFormat4(old.encodeState()));
     try {
       assert.deepEqual(f.readRows(s).slice(0, 2), [

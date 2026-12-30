@@ -27,7 +27,7 @@ export function localStoreContract(
 ): void {
   test(`${backend}: an acknowledged edit and a failed edit get separate receipts, and retry is FIFO`, bounded, async t => {
     const { store, failAppend } = await create(t), replica = await open(t, store, "retry-order");
-    seedReplica(replica.session);
+    seedReplica(replica);
     assert.deepEqual(await replica.flush(), stored(1));
     const seen: NativeLocalStoreReceipt[] = [];
     replica.subscribe(() => { throw new Error("subscriber failed"); });
@@ -61,7 +61,7 @@ export function localStoreContract(
     const seen: NativeLocalStoreReceipt[] = [];
     replica.subscribe(receipt => { seen.push(receipt); });
     failAppend();
-    seedReplica(replica.session);
+    seedReplica(replica);
     replica.session.close();
     assert.deepEqual(await other.open("close-retry-contract", STORE_OPTIONS), locked);
     assert.equal((await replica.closed).kind, "stored");
@@ -77,8 +77,8 @@ export function localStoreContract(
     assert.deepEqual(await other.open("deployment/first", STORE_OPTIONS), locked);
     assert.deepEqual(await other.delete("deployment/first"), locked);
     const independent = await open(t, other, "deployment/second");
-    seedReplica(replica.session);
-    seedReplica(independent.session, { A: "second" });
+    seedReplica(replica);
+    seedReplica(independent, { A: "second" });
     replica.session.close();
     independent.session.close();
     assert.equal((await replica.closed).kind, "stored");
@@ -94,8 +94,7 @@ export function localStoreContract(
   test(`${backend}: a failed session hands over its committed terminal checkpoint under the same writer`, bounded, async t => {
     const { store, other } = await create(t);
     const replica = await open(t, store, "handover-contract");
-    const original = replica.session;
-    seedReplica(original);
+    const original = seedReplica(replica);
     assert.deepEqual(await replica.flush(), stored(1));
     const handover = eventResult<ReturnType<typeof replica.reopen>>();
     original.subscribe(change => {
@@ -130,13 +129,13 @@ export function localStoreContract(
       }
     });
     failAppend();
-    seedReplica(replica.session);
+    seedReplica(replica);
     assert.deepEqual(await retried.promise, stored(1));
   });
 
   test(`${backend}: a later Yjs listener cannot change the bytes queued for an append`, bounded, async t => {
     const { store } = await create(t), replica = await open(t, store, "update-bytes");
-    seedReplica(replica.session);
+    seedReplica(replica);
     assert.deepEqual(await replica.flush(), stored(1));
     replica.session.ydoc.once("update", update => update.fill(255));
     typeAt(replica.session, 0, "keep ");
@@ -149,7 +148,7 @@ export function localStoreContract(
 
   test(`${backend}: a peer frame waiting for its dependency stays out of the journal until resent and applied`, bounded, async t => {
     const { store } = await create(t), replica = await open(t, store, "peer-pending");
-    seedReplica(replica.session);
+    seedReplica(replica);
     assert.deepEqual(await replica.flush(), stored(1));
     const peer = new Y.Doc(), text = peer.getText("peer");
     t.after(() => peer.destroy());
@@ -191,7 +190,7 @@ export function localStoreContract(
     const old = t.mock.fn<(receipt: NativeLocalStoreReceipt) => void>();
     const first = replica.subscribe(() => { first(); remove(); replica.subscribe(late); });
     const remove = replica.subscribe(old);
-    seedReplica(replica.session);
+    seedReplica(replica);
     assert.deepEqual(await replica.flush(), stored(1));
     assert.equal(old.mock.callCount(), 1);
     assert.equal(late.mock.callCount(), 0);

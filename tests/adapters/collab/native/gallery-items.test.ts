@@ -7,6 +7,7 @@ import { foldGalleryItems, foldGallerySources } from "../../../../src/core/docum
 import { projectSharedGalleryFields } from "../../../../src/core/collab/projection/fields.ts";
 import { readNativeGallery } from "../../../../src/adapters/collab/native/gallery.ts";
 import { NATIVE_GALLERY_ITEM_FORMAT, nativeGalleryEncoder, readNativeGalleryItems } from "../../../../src/adapters/collab/native/gallery-items.ts";
+import { nativeGalleryView } from "../../../../src/adapters/collab/native/gallery-view.ts";
 import { nativeBeatEntries } from "../../../../src/adapters/collab/native/convert.ts";
 import { declareNativeRoots, NATIVE_FORMAT_VERSION } from "../../../../src/adapters/collab/native/roots.ts";
 
@@ -192,4 +193,24 @@ test("format one writes only leaf names and still reads older galleries", limit,
     moreImages: [{ imageRef: image("b"), name: "still.png", links: [{ name: "movie.mp4", poster: true }] }]
   });
   assert.deepEqual(readNativeGallery(JSON.stringify(row)), row);
+});
+
+test("projected gallery uses only local ancestors and ignores hidden malformed children", () => {
+  const image = (n: number) => ({ sha256: n.toString(16).padStart(64, "0"), width: 1, height: 1, mime: "image/png" });
+  const picture = (n: number) => ({ imageRef: image(n) }), link = (n: number) => ({ href: "https://example.test/" + n });
+  const poster = { href: "https://example.test/movie", poster: true };
+  const thumb = "p1-0-1", movie = "v1-0-0", detail = "l1-0-2";
+  const fields = new Map<string, unknown>([
+    ["g:" + detail, JSON.stringify(["X", thumb, link(1)])],
+    ["g:" + thumb, JSON.stringify(["W", movie, [image(2), ""]])]
+  ]);
+  const read = () => nativeGalleryView("A", fields, () => assert.fail("ordinary projection reported as damaged"))
+    ?.map(tile => tile.item);
+  assert.deepEqual(read(), [{ ...picture(2), links: [link(1)] }]);
+  fields.set("g:" + movie, JSON.stringify(["V", null, poster]));
+  assert.deepEqual(read(), [{ ...picture(2), links: [poster, link(1)] }]);
+  fields.delete("g:" + movie);
+  fields.set("g:d:" + thumb, true);
+  fields.set("g:" + thumb, "{");
+  assert.deepEqual(read(), [{ links: [link(1)] }]);
 });

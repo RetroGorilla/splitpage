@@ -36,7 +36,7 @@ test("existing app-data export leaves native replicas and the shared catalogue o
     const invitation = randomBytes(32).toString("base64url");
     assert.ok(replica.membership);
     await replica.membership.join(invitation);
-    seedReplica(replica.session, { A: "Offline narration" });
+    seedReplica(replica, { A: "Offline narration" });
     assert.deepEqual(await replica.flush(), stored(1));
     typeAt(replica.session, 0, "Journaled ", "A");
     assert.deepEqual(await replica.flush(), stored(2));
