@@ -723,6 +723,88 @@ for (const mode of ["new", "export"]) {
   }
 }
 
+const oneNumber = () => ({ dev: 7n, ino: 7n });
+
+async function unrelatedFile(t) {
+  const h = await setup(t), picked = join(h.root, "Unrelated.splitpage"), readFile = fsp.readFile;
+  await writeFile(picked, "Replaced on purpose");
+  fileNumbers(t, oneNumber);
+  t.after(() => { fsp.readFile = readFile; });
+  return { ...h, picked, readFile, copy: h.body("Current script", anotherId) };
+}
+
+test("a recorded copy that no longer answers does not hold back a pick or an export to an unrelated file with its number", { timeout: 10_000 }, async t => {
+  const h = await unrelatedFile(t);
+  fsp.readFile = (given, ...rest) => given === h.absPath ? new Promise(() => {}) : h.readFile(given, ...rest);
+  const service = h.reopen();
+  assert.equal(await service.mayBeOriginal(h.picked), null);
+  for (const mode of ["new", "export"]) {
+    assert.equal((await service.write(key, h.copy, 0, mode, anotherId, async () => h.picked)).kind, "file-copy-written");
+    await writeFile(h.absPath, "Still another file");
+    if (mode === "new") assert.ok(await h.store.write(state => { state.sharedFileCopies = [h.record]; }));
+  }
+});
+
+test("a pick of an unrelated file too large to read is not refused for having a recorded copy's number", async t => {
+  const h = await unrelatedFile(t);
+  fsp.readFile = async (given, ...rest) => {
+    if (given === h.picked) throw Object.assign(new RangeError("File size is greater than 2 GiB"), { code: "ERR_FS_FILE_TOO_LARGE" });
+    return h.readFile(given, ...rest);
+  };
+  assert.equal(await h.reopen().mayBeOriginal(h.picked), null);
+});
+
+test("a chosen file whose number never comes is told apart by name", { timeout: 10_000 }, async t => {
+  const h = await setup(t), picked = join(h.root, "Unrelated.splitpage");
+  await writeFile(picked, "Replaced on purpose");
+  fileNumbers(t, given => given === picked ? new Promise(() => {}) : {});
+  assert.equal(await h.reopen().mayBeOriginal(picked), null);
+});
+
+for (const mode of ["new", "export"]) for (const adopts of [false, true]) {
+  test(`${mode} does not replace a copy that another script ${adopts ? "adopted" : "wrote"} and registered while this one was being checked`, async t => {
+    const h = await twoScripts(t);
+    otherServerName(t, h.mapped);
+    if (adopts) await writeFile(h.target, h.first);
+    const registering = Promise.withResolvers(), register = Promise.withResolvers();
+    const checking = Promise.withResolvers(), proceed = Promise.withResolvers();
+    fileNumbers(t, async given => {
+      if (given === h.mapped) { checking.resolve(); await proceed.promise; }
+      return {};
+    });
+    const service = createSharedFileCopies({
+      read: h.store.read,
+      write: async update => { registering.resolve(); await register.promise; return h.store.write(update); }
+    }, h.files, async () => false);
+    const first = service.write(key, h.first, 0, "new", anotherId, async () => h.target);
+    await registering.promise;
+    const second = service.write(otherKey, h.later, 0, mode, anotherId, async () => h.through);
+    await checking.promise;
+    register.resolve();
+    assert.equal((await first).kind, "file-copy-written");
+    proceed.resolve();
+    assert.deepEqual(await second, unavailable);
+    assert.deepEqual(await readFile(h.target), h.first);
+  });
+}
+
+test("an export does not replace a file that another export took over with the same bytes after both were picked", async t => {
+  const h = await twoScripts(t), waiting = Promise.withResolvers(), proceed = Promise.withResolvers(), realpath = fsp.realpath;
+  await writeFile(h.target, h.first);
+  t.after(() => { fsp.realpath = realpath; });
+  fsp.realpath = async given => {
+    if (given === h.through) { waiting.resolve(); await proceed.promise; }
+    return realpath(given);
+  };
+  const service = h.reopen();
+  const second = service.write(otherKey, h.later, 0, "export", anotherId, async () => h.through);
+  await waiting.promise;
+  assert.equal((await service.write(key, h.first, 0, "export", anotherId, async () => h.target)).kind, "file-copy-written");
+  proceed.resolve();
+  assert.deepEqual(await second, unavailable);
+  assert.deepEqual(await readFile(h.target), h.first);
+});
+
 test("an export refuses the original through a second real server name for this computer", async t => {
   const h = await setup(t);
   const under = server => "\\\\" + server + "\\" + h.root.replace(":", "$");

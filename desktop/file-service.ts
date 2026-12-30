@@ -64,10 +64,12 @@ async function diskPathOf(given: string): Promise<DiskPath> {
   catch { return { real: given, isNew, found: false }; }
 }
 
+type FileMark = { number: string; state: string };
+
 // why: a server may report no number or zero, which proves nothing, so such files are told apart by name alone
-async function fileNumber(absPath: string): Promise<string | null> {
-  const { dev, ino } = await fsp.stat(absPath, { bigint: true });
-  return dev && ino ? dev + ":" + ino : null;
+async function fileMark(absPath: string): Promise<FileMark | null> {
+  const { dev, ino, size, mtimeNs, birthtimeNs } = await fsp.stat(absPath, { bigint: true });
+  return dev && ino ? { number: dev + ":" + ino, state: [size, mtimeNs, birthtimeNs].join(":") } : null;
 }
 
 async function inTime<T>(answer: Promise<T>): Promise<T | null> {
@@ -111,6 +113,14 @@ async function isGone(given: string, mountFolders: readonly string[]): Promise<b
 function createFileKeys(platform: string = process.platform, mountFolders: readonly string[] = mountFoldersOf(platform)) {
   const realKeys = new Map<string, string>();
   const openReads = new Map<string, Promise<DiskPath>>();
+  const openMarks = new Map<string, Promise<FileMark | null>>();
+
+  // why: a request to a silent drive holds a file thread until it ends, so asking again must not start another
+  function joined<T>(open: Map<string, Promise<T>>, given: string, ask: (given: string) => Promise<T>): Promise<T> {
+    const asked = open.get(given) ?? ask(given).finally(() => open.delete(given));
+    open.set(given, asked);
+    return asked;
+  }
 
   function remember(given: string, realPath: string): void {
     const key = pathKey(given, platform);
@@ -140,17 +150,15 @@ function createFileKeys(platform: string = process.platform, mountFolders: reado
     } catch { return null; }
   }
 
-  async function readAnswered(absPath: string): Promise<{ keys: string[]; answered: boolean; number?: string }> {
+  async function readAnswered(absPath: string): Promise<{ keys: string[]; answered: boolean; mark?: FileMark }> {
     const given = path.resolve(absPath);
-    // why: a read on a silent drive holds a file thread until it ends, so asking again must not start another
-    const disk = openReads.get(given) ?? diskPathOf(given).finally(() => openReads.delete(given));
-    openReads.set(given, disk);
-    const reported: { number?: string } = {};
+    const disk = joined(openReads, given, diskPathOf);
+    const reported: { mark?: FileMark } = {};
     const answer = disk.then(async ({ found, isNew }) => {
       if (!found) return isNew && isGone(given, mountFolders);
       try {
-        const number = await fileNumber(given);
-        if (number) reported.number = number;
+        const mark = await joined(openMarks, given, fileMark);
+        if (mark) reported.mark = mark;
         return true;
       }
       catch (error) { return (error as NodeJS.ErrnoException | null)?.code === "ENOENT"; }
@@ -170,15 +178,15 @@ function createFileKeys(platform: string = process.platform, mountFolders: reado
     return keysOf(given, await diskPathOf(given));
   }
 
-  async function numberOf(absPath: string): Promise<string | null> {
-    try { return await fileNumber(absPath); } catch { return null; }
+  function markOf(absPath: string): Promise<FileMark | null> {
+    return inTime(joined(openMarks, path.resolve(absPath), fileMark).catch(() => null));
   }
 
   // why: a file that does not exist yet has no number, so its folder's number and its name stand for it
   async function placeOf(absPath: string): Promise<string | null> {
-    const folder = await numberOf(path.dirname(absPath));
+    const folder = (await markOf(path.dirname(absPath)))?.number;
     const name = path.basename(absPath);
-    return folder && folder + "/" + (platform === "win32" || platform === "darwin" ? name.toLowerCase() : name);
+    return folder ? folder + "/" + (platform === "win32" || platform === "darwin" ? name.toLowerCase() : name) : null;
   }
 
   function keysOf(given: string, found: DiskPath): string[] {
@@ -194,7 +202,7 @@ function createFileKeys(platform: string = process.platform, mountFolders: reado
     return first.some((key) => second.includes(key));
   }
 
-  return { known, reached, resolveFile, read, readAnswered, readWithoutLimit, numberOf, placeOf, same };
+  return { known, reached, resolveFile, read, readAnswered, readWithoutLimit, markOf, placeOf, same };
 }
 
 type FileKeys = ReturnType<typeof createFileKeys>;
