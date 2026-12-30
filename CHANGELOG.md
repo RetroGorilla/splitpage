@@ -3,6 +3,136 @@
 What changed for a person using Splitpage, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/); versions are in `VERSION`.
 
+## 0.9.3 — 2026-12-30
+
+This release closes more ways to lose work: words typed during a slow **Save
+As**, left out of pasted text or lost with a deleted B-roll line, pictures and
+attached files removed or overwritten by mistake, and the file kept for a shared
+script being overwritten. On phones, **Production**, **Post** and **Packaging**
+each have their own tab, and printed pages are clearer.
+
+### Changed
+
+**Phones and printing**
+- On phones, the bottom bar is now **Script**, **Production**, **Post**,
+  **Packaging** and **More**. Tap **Script** again to choose **Split** or
+  **Write**. **Gear** and **B-roll** are in **Production**, and **Comments** and
+  **Beat** are under **More**.
+- Rows in the Production sheets are easier to read on small screens.
+- Printed scripts, shot lists and packing lists have a clearer layout.
+
+**Speed**
+- Moving between beats, editing Visual text and scrolling **Present** on a phone
+  do less work on long scripts.
+- Changing the status of many **Post** entries at once, searching a long script
+  in **Write** and exporting app data with a long Version history are faster.
+- Viewers reconnect faster to shared scripts where much text has been deleted.
+- Desktop: the app keeps responding while it creates a large bundle.
+
+**Shared scripts**
+- Opening a shared script or reconnecting to it no longer sends the relay
+  pictures it already has. This needs the relay to be updated too.
+
+### Fixed
+
+**Words, pictures and files that could be lost**
+- Words typed while **Save As** is still writing are no longer left out when you
+  switch scripts.
+- Desktop: saves stuck on a drive that does not answer no longer stop Splitpage
+  from keeping your unsaved work for recovery.
+- Pasting formatted text into **Split** or **Write** keeps words such as "not"
+  and repeated lines that the formatted copy left out.
+- **Replace** in **Write** keeps the punctuation and word endings next to the
+  words it replaces.
+- Deleting a B-roll line keeps its latest name and description on the shot left
+  in the B-roll list.
+- Removing the last picture from a beat no longer leaves a blank picture whose
+  removal deletes the attached files.
+- **Replace** in the gallery no longer overwrites a different picture when a
+  co-writer changed the cover while you were choosing a file.
+- Desktop: **Save as a new copy…** and exports no longer overwrite the file kept
+  for a shared script when they reach it through a folder link, or while its
+  drive is slow or offline.
+- Desktop: **Save As** and media files you drop in are checked against the
+  original, so a cut-off or changed copy is not accepted.
+- Desktop: if the backup made before restoring a version is damaged, Splitpage
+  repairs it or warns you before it goes on.
+- Post now warns before you close or switch scripts while its Add form holds a
+  file path or link and no asset name.
+
+**Saving, version history and app data**
+- A first Save or **Save As** that finishes while you are adding or replacing a
+  picture, marking it up, importing or restoring a version no longer refuses or
+  drops that work.
+- A version that is too large to store no longer keeps other scripts' versions
+  from being stored, and a version still waiting to be stored keeps its pictures.
+- Importing or exporting app data reports missing pictures correctly.
+
+**Shared scripts**
+- When a version is restored while pictures or picture marks are still being
+  added, they stay out of the restored version and Splitpage says so.
+- A co-writer's new thumbnail appears as soon as it has downloaded, and marking
+  it up waits for the picture instead of closing.
+- Co-writers with the same display name no longer erase each other's thumbnail
+  marks.
+- A pasted video link gets its thumbnail without a click on the beat.
+- A picture the relay stored damaged is repaired on reconnect. This needs the
+  relay to be updated too.
+
+**Importing**
+- A damaged Word file is reported and your script stays as it was.
+- CSV and Word import take the column headed Audio over one such as Audio notes,
+  and no longer take an actor or effects column as the spoken words when a
+  Dialogue, Narration, VO, Voiceover or Script column holds more text.
+- Tab-separated files and pasted sheets keep a quoted cell that holds tabs or
+  quote marks in one piece.
+- Importing by sentences keeps the words around decimals, web addresses and
+  quotation marks.
+- What you type in the import window is no longer overwritten when a chosen file
+  finishes loading.
+
+**Writing, Present and printing**
+- Pasting cut beats in **Write** is no longer refused after you join beats or
+  edit the text under a B-roll line.
+- **Replace** in **Write** moves past a scene heading that is already spelled
+  that way.
+- The **Beat** panel lists a B-roll shot by its name, not by the text under its
+  line.
+- **Present** keeps voice following and the beat number in step when you move
+  through the script or it changes, and stays at your beat when you click
+  **Beats** or **Skip filmed**.
+- Printing the B-roll sheet keeps its grouping by location or prop, and the PDF
+  preview now matches the PDF.
+- Switching **Compact beats** keeps the line you are typing on in place.
+- Cancelling a title edit in Packaging restores its character count and length
+  warning.
+- Comment filters keep a person selectable after a co-writer renames or removes
+  them.
+- Starting the tour with a side panel open and the script scrolled down shows its
+  first card.
+
+**Phones**
+- Held sideways, the filtered B-roll list scrolls with **Mark Filmed** and
+  **Done** above the bottom bar, and the **Write** toolbar is no longer cut off.
+- The **Shoot** and **Prep** lists show item names in full.
+- Tapping a comment's place link closes the comments panel so you can see the
+  words.
+- The beat **⋯** menu stays between the top and bottom bars. On every device,
+  Esc now closes it after a click or tap.
+
+**Desktop updates and small fixes**
+- An update that cannot start is now reported instead of the app quitting without
+  a word, and **Stay** cancels it at once.
+- On Linux builds you make yourself, installing an update now replaces the
+  AppImage you run, and files and links opened meanwhile are kept.
+- Fixed a crash from undo or clear while holding a label in picture markup, and
+  several small focus and layout faults.
+
+### For relay operators
+- A relay on 0.9.2 keeps working with this version. Update it to stop pictures
+  being sent again when a shared script is opened or reconnects, and to repair
+  pictures stored damaged. Storage stays at version 18.
+
 ## 0.9.2 — 2026-12-24
 
 This release closes many ways to lose words while saving, merging, leaving a
