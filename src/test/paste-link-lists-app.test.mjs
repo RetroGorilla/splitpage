@@ -1,0 +1,84 @@
+import assert from "node:assert/strict";
+import { after, test } from "node:test";
+import { bootApp, closeApp } from "./_app-boot.mjs";
+import { captureNotices, openEditor, settle, splitCell } from "./_solo-format4.mjs";
+import { select } from "./_shared-writer.mjs";
+import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
+import { writerControls } from "../bootstrap/wiring/writer.ts";
+import { setCellSelection } from "../features/common/cell-selection.ts";
+
+await bootApp(undefined, { onboarded: true });
+after(closeApp);
+
+const A = "https://example.com/tides", B = "https://example.com/boats";
+const link = (text, href = A) => `<a href="${href}" target="_blank" rel="noopener">${text}</a>`;
+const copied = (text, href = A) => `<a href="${href}">${text}</a>`;
+const items = (...texts) => texts.map(text => `<li>${text}</li>`).join("");
+const TWO = items(copied("Tides"), copied("Boats", B));
+const TITLES = [`1. ${link("Tides")}`, `2. ${link("Boats", B)}`];
+const page = index => `https://example.com/p${index}`;
+const TWELVE = Array.from({ length: 12 }, (_, index) => index + 1);
+
+const kept = {
+  "numbered with a full stop": [`1. ${A}\n2. ${B}`, `<ol>${TWO}</ol>`, TITLES],
+  "numbered with a bracket": [`1) ${A}\n2) ${B}`, `<ol>${TWO}</ol>`, TITLES],
+  "numbered in the plain text and bulleted on the page": [`1. ${A}\n2. ${B}`, `<ul>${TWO}</ul>`, [`• ${link("Tides")}`, `• ${link("Boats", B)}`]],
+  "bulleted": [`- ${A}\n- ${B}`, `<ul>${TWO}</ul>`, [`• ${link("Tides")}`, `• ${link("Boats", B)}`]],
+  "with numbers of several digits": [TWELVE.map(index => `${index}. ${page(index)}`).join("\n"),
+    `<ol>${items(...TWELVE.map(index => copied("Page", page(index))))}</ol>`, TWELVE.map(index => `${index}. ${link("Page", page(index))}`)],
+  "that starts at a number of three digits": [`118. ${A}\n119. ${B}`, `<ol start="118">${TWO}</ol>`, [`118. ${link("Tides")}`, `119. ${link("Boats", B)}`]],
+  "whose titles start with a number": [`1. ${A}\n2. ${B}`, `<ol>${items(copied("3 ways to sail"), copied("2. Boats", B))}</ol>`,
+    [`1. ${link("3 ways to sail")}`, link("2. Boats", B)]],
+  "where only some lines are links": [`1. ${A}\n2. Buy rope\n3. ${B}`, `<ol>${items(copied("Tides"), "Buy <b>rope</b>", copied("Boats", B))}</ol>`,
+    [`1. ${link("Tides")}`, "2. Buy <strong>rope</strong>", `3. ${link("Boats", B)}`]],
+  "with words around the links": [`1. Read ${A} now\n2. ${B} first`, `<ol>${items(`Read ${copied("the tides")} now`, `${copied("Boats", B)} first`)}</ol>`,
+    [`1. Read ${link("the tides")} now`, `2. ${link("Boats", B)} first`]],
+  "with a number after a link": [`1. Wait ${A} 5 times\n2. ${B}`, `<ol>${items(`Wait ${copied("Tides")} 5 times`, copied("Boats", B))}</ol>`,
+    [`1. Wait ${link("Tides")} 5 times`, `2. ${link("Boats", B)}`]],
+  "with a number after a title and its address": [`1. Tides <${A}> 5 times\n2. ${B}`, `<ol>${items(`${copied("Tides")} 5 times`, copied("Boats", B))}</ol>`,
+    [`1. ${link("Tides")} 5 times`, `2. ${link("Boats", B)}`]],
+  "with the same link twice": [`1. ${A}\n2. ${A}`, `<ol>${items(copied("Tides"), copied("Tide tables"))}</ol>`, [`1. ${link("Tides")}`, `2. ${link("Tide tables")}`]],
+  "with titles and addresses": [`1. [Tides](${A})\n2. Boats (${B})`, `<ol>${TWO}</ol>`, TITLES]
+};
+
+const lost = {
+  "a numbered script line": [`5. ${A}`, `<p>${copied("Tides")}</p>`, [`5. ${link(A)}`]],
+  "a numbered script line above a list": [`5. ${A}\n1. ${B}`, `<p>${copied("Tides")}</p><ol>${items(copied("Boats", B))}</ol>`, [`5. ${link(A)}`, `1. ${link(B, B)}`]],
+  "a numbered script line with words": [`5. Open on ${A}`, `<p><b>Open</b> on ${copied("Tides")}</p>`, [`5. Open on ${link(A)}`]],
+  "a word in a numbered list": [`1. Not ${A}\n2. ${B}`, `<ol>${TWO}</ol>`, [`1. Not ${link(A)}`, `2. ${link(B, B)}`]],
+  "the address of a link with no words in a numbered list": [`1. ${A} ${A}`, `<ol>${items(`${copied("")} ${copied("Tides")}`)}</ol>`, [`1. ${link(A)} ${link(A)}`]],
+  "a number behind a bullet": [`- 5. ${A}`, `<ul>${items(copied("Tides"))}</ul>`, [`- 5. ${link(A)}`]]
+};
+
+for (const mode of ["legacy", "native", "shared"]) for (const place of mode === "legacy" ? ["Split"] : ["Split", "Write"]) {
+  for (const [group, cases] of Object.entries({ kept, lost })) for (const [name, [plain, html, expected]] of Object.entries(cases)) {
+    test(`${mode} ${place}: ${group === "kept" ? `a list of links ${name} keeps its titles` : `${name} that only the plain text holds is kept`}`, async t => {
+      captureNotices(t);
+      await openEditor(t, mode, { schema: 5, title: "Paste", rows: [
+        { id: "r1", audioText: "", visualText: "" }, { id: "r2", audioText: "Next", visualText: "", paragraphStart: true }
+      ] });
+      let target;
+      if (place === "Write") {
+        writerControls().openWriter();
+        t.after(() => writerControls().closeWriter());
+        await settle();
+        select({ kind: "beat", rowId: "r1", offset: 0 });
+        target = document.getElementById("writer-doc");
+      } else {
+        target = splitCell("r1");
+        target.focus();
+        setCellSelection(target, 0, 0);
+      }
+      const store = new Map([["text/plain", plain], ["text/html", html]]);
+      const event = new window.Event("paste", { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "clipboardData", { value: {
+        files: [], items: [], types: [...store.keys()], getData: key => store.get(key) ?? "", setData() {}
+      } });
+      target.dispatchEvent(event);
+      await settle();
+      const lines = currentDocument().rows.slice(0, -1).flatMap(row => row.audioText.replace(/^<br>/, "").split("<br>"));
+      assert.deepEqual(lines, expected);
+      if (mode === "shared") assert.deepEqual(window.__sharedTest.read().peer, window.__sharedTest.read().app);
+    });
+  }
+}

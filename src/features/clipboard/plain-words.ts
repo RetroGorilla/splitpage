@@ -29,16 +29,23 @@ function withoutInlineSyntax(line: string): string {
   return line.replace(/`([^`]+)`|~~(.+?)~~/g, "$1$2");
 }
 
+const MARKS = /\uE000\d+\uE000/g;
+
 type Items = readonly (readonly string[])[];
 type Listed = (rest: string, whole?: boolean) => boolean;
 
-function listItems(body: Element): Items {
+// why: a line can hold a link's address in place of its title, so an item is read both ways
+function listItems(body: Element, mark: (href: string, title: string) => string): Items {
   return Array.from(body.querySelectorAll('li, [style*="mso-list"]'), item => {
     const own = item.cloneNode(true) as Element;
     own.querySelectorAll("ul, ol").forEach(list => { list.remove(); });
-    const text = own.textContent;
+    const title = own.textContent;
+    own.querySelectorAll("a[href]").forEach(link => {
+      link.textContent = mark(link.getAttribute("href") ?? "", link.textContent) || link.textContent;
+    });
+    const texts = [...new Set([title, own.textContent])];
     // why: Word writes an item's number as text inside it, so the item's words start after that
-    return item.matches("li") ? [text] : [text, text.trimStart().replace(LETTER_OR_NUMBER_MARKER, "")];
+    return item.matches("li") ? texts : texts.flatMap(text => [text, text.trimStart().replace(LETTER_OR_NUMBER_MARKER, "")]);
   });
 }
 
@@ -55,9 +62,9 @@ function inOrder(items: Items): Listed {
   const prepared = items.map(forms => forms.map(joined));
   let from = 0;
   return (rest, whole) => {
-    const words = joined(withoutInlineSyntax(rest));
-    const holds = (item: string) => whole ? item === words : item.startsWith(words);
-    const at = words ? prepared.findIndex((forms, index) => index >= from && forms.some(holds)) : -1;
+    const marked = joined(withoutInlineSyntax(rest)), wanted = [...new Set([marked, marked.replace(MARKS, "")])].filter(Boolean);
+    const holds = (item: string) => wanted.some(words => whole ? item === words : item.startsWith(words));
+    const at = prepared.findIndex((forms, index) => index >= from && forms.some(holds));
     if (at >= 0) from = at + 1;
     return at >= 0;
   };
@@ -104,13 +111,14 @@ function replaceAddresses(plain: string, standIn: (address: string) => string | 
 // why: the plain text can write a link as its address, so each title is compared with its address after it
 function addressesBesideTitles() {
   const marks = new Map<string, string>();
-  const beside = (href: string | null | undefined, title: string): string => {
+  const beside = (href: string | undefined, title: string): string => {
     if (!href || !comparable(title).trim() || title.includes(href.replace(/\/$/, ""))) return "";
-    const address = sameAddress(href), mark = marks.get(address) ?? ` \uE000${marks.size} `;
+    const address = sameAddress(href), mark = marks.get(address) ?? ` \uE000${marks.size}\uE000 `;
     marks.set(address, mark);
     return mark;
   };
   return {
+    mark: beside,
     cell(cell: readonly Run[]): string {
       let title = "";
       return cell.map((run, at) => {
@@ -124,16 +132,11 @@ function addressesBesideTitles() {
     },
     body(body: Element): Element {
       const copy = body.cloneNode(true) as Element;
-      copy.querySelectorAll("a[href]").forEach(link => { link.append(beside(link.getAttribute("href"), link.textContent)); });
+      copy.querySelectorAll("a[href]").forEach(link => { link.append(beside(link.getAttribute("href") ?? "", link.textContent)); });
       return copy;
     },
     plain: (plain: string): string => replaceAddresses(plain, address => marks.get(address))
   };
-}
-
-function lacksWordsOf(body: Element, pasted: string, plain: string): boolean {
-  const read = listItems(body), items = read.length ? read : drawnItems(pasted);
-  return lacksWords(pasted, plain, items) && lacksWords(wordsOf(body), plain, items);
 }
 
 export function losesPlainWords(parse: () => Element, plain: string, cell: readonly Run[]): boolean {
@@ -141,8 +144,11 @@ export function losesPlainWords(parse: () => Element, plain: string, cell: reado
   if (!lacksWords(pasted, plain)) return false;
   const beside = addressesBesideTitles(), linked = beside.cell(cell), written = beside.plain(plain);
   if (!lacksWords(linked, written)) return false;
-  const body = parse(), linkedBody = beside.body(body);
-  return lacksWordsOf(body, pasted, plain) && lacksWordsOf(linkedBody, linked, written);
+  const body = parse(), linkedBody = beside.body(body), items = listItems(body, beside.mark);
+  return ([[body, pasted, plain], [linkedBody, linked, written]] as const).every(([source, held, text]) => {
+    const read = items.length ? items : drawnItems(held);
+    return lacksWords(held, text, read) && lacksWords(wordsOf(source), text, read);
+  });
 }
 
 const QUOTE = /^>+\s+/;
@@ -155,7 +161,7 @@ function withoutSyntax(lines: readonly string[], listed: Listed): string[] {
       const text = line.trimStart().replace(QUOTE, ""), marker = MARKDOWN_MARKER.exec(text)?.[0];
       const rest = text.slice(marker?.length ?? 0);
       const bare = marker ? listed(rest, true) ? rest : text : withoutMarker(text, listed);
-      return withoutInlineSyntax(bare.replace(QUOTE, "")).replace(/\s+\|\s+/g, " ").replace(/^\||\|$/g, "");
+      return withoutInlineSyntax(bare.replace(QUOTE, "")).replace(/\s+\|\s+/g, " ").replace(/^\||\|$/g, "").replace(MARKS, " ");
     });
 }
 
@@ -167,7 +173,7 @@ function withoutMarkdownBlocks(lines: readonly string[], body: Element): string[
   const pictures = Array.from(body.querySelectorAll("img"));
   const titles = new Set(Array.from(body.querySelectorAll("h1"), title => joined(title.textContent)).filter(Boolean));
   return lines.map((line, index) => {
-    if (/^\s*={2,}\s*$/.test(line) && titles.has(joined(withoutInlineSyntax(lines[index - 1] ?? "")))) return "";
+    if (/^\s*={2,}\s*$/.test(line) && titles.has(joined(withoutInlineSyntax(lines[index - 1] ?? "")).replace(MARKS, ""))) return "";
     return line.replace(PICTURE, (written, alt: string, source: string, title: string | undefined) => {
       const at = pictures.findIndex(image => source !== "" && sameAddress(image.getAttribute("src") ?? "") === sameAddress(source)
         || alt !== "" && image.getAttribute("alt") === alt);
@@ -198,10 +204,10 @@ export function losesSplitWords(parse: () => Element, plain: string, cell: reado
   const pasted = projection(cell);
   if (!lacksLines(pasted, plain)) return false;
   // why: browsers copy a link as its title in HTML and its address in plain text, and a kept link holds both
-  const kept = new Set(links.map(sameAddress));
-  const written = replaceAddresses(plain, address => kept.has(address) ? " " : undefined).split("\n");
+  const kept = new Map(links.map((href, at) => [sameAddress(href), ` \uE000${at}\uE000 `]));
+  const written = replaceAddresses(plain, address => kept.get(address)).split("\n");
   if (!lacksLines(pasted, withoutSyntax(written, () => false).join("\n"))) return false;
-  const body = parse(), listed = inOrder(listItems(body));
+  const body = parse(), listed = inOrder(listItems(body, (href, title) => title.trim() && kept.get(sameAddress(href)) || ""));
   const wanted = withoutSyntax(withoutMarkdownBlocks(written, body), listed).join("\n"), words = wordsOf(body);
   return [pasted, words].every(held => lacksLines(held, wanted)) && lacksLines(words, plain);
 }
