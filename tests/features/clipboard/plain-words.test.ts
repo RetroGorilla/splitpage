@@ -74,6 +74,80 @@ for (const [name, html, text, links, expected] of [
   });
 }
 
+const ITEMS = "<ul> <li>Buy milk</li> <li>two more</li> </ul> <p>Go on</p>";
+const CODE = "<pre>run()</pre> <p>Go on</p>";
+const SIGN = '<img src="https://example.com/sign.png" alt="Boat"> <p>Go on</p>';
+const fence = (opening: string) => opening + "\nrun()\n```\nGo on";
+
+for (const [name, html, plain, lost] of [
+  ["a ticked box", ITEMS, "- [x] Buy milk\n- [ ] two more\nGo on", false],
+  ["a numbered, quoted ticked box", ITEMS, "> 1. [X] Buy milk\nGo on", false],
+  ["a ticked box before a code span", ITEMS, "* [x] Buy `milk`\nGo on", false],
+  ["a plus bullet", ITEMS, "+ Buy milk\nGo on", false],
+  ["a fence with a language", CODE, fence("```js"), false],
+  ["a tilde fence with a language", CODE, fence("~~~py").replace("\n```", "\n~~~"), false],
+  ["a dotted word after a fence's language", CODE, fence("```js Stop.now"), true],
+  ["a fence with a range and a path", CODE, fence("```ts {1,3} src/app.ts"), true],
+  ["a fence with a quoted title", CODE, fence('~~~py title="app.py"').replace("\n```", "\n~~~"), true],
+  ["words in a fence's title", CODE, fence('```js title="Do not run this"'), true],
+  ["words in a fence's braces", CODE, fence("```js {do not run}"), true],
+  ["dotted words on a fence line", CODE, fence("``` Stop.Now Wait.There"), true],
+  ["a second marker behind a bullet", ITEMS, "- J. Buy milk\nGo on", true],
+  ["a second marker behind a plus", ITEMS, "+ 5. Buy milk\nGo on", true],
+  ["a second marker behind a box", ITEMS, "- [x] J. Buy milk\nGo on", true],
+  ["a plus before the start of a longer item", "<p>2 is four</p> <ul><li>2 is four too</li></ul>", "+ 2 is four\n- 2 is four too", true],
+  ["a plus after its item is taken", ITEMS + " <p>Buy milk</p>", "- Buy milk\n+ Buy milk\nGo on", true],
+  ["an underline under other words", "<h1>Shop</h1> <p>x y</p>", "Shop\n\nx\n==\ny", true],
+  ["a description its picture's lacks", SIGN, "![Do not enter](https://example.com/sign.png)\nGo on", true],
+  ["a title beside a picture", SIGN, '![Boat](https://example.com/sign.png "Never leave")\nGo on', true],
+  ["a picture with no address", '<img alt="Boat"> <p>Go on</p>', "![Never leave]()\nGo on", true],
+  ["a description the text holds", '<img src="https://example.com/sign.png"> <p>Do not enter</p>', "![Do not enter](https://example.com/sign.png)", false],
+  ["a line only a picture's description repeats", SIGN, "![Boat](https://example.com/sign.png)\nBoat\nGo on", true],
+  ["a heading's underline", "<h1>Go on</h1>", "Go on\n=====", false],
+  ["a picture by its address", SIGN, "![image.png](https://example.com/sign.png)\nGo on", false],
+  ["a picture by its description", SIGN, '![Boat](attachment:12 "Boat")\nGo on', false],
+  ["the word x", ITEMS, "Buy x milk\nGo on", true],
+  ["the word x after a box", ITEMS, "- [x] Buy x milk\nGo on", true],
+  ["a box with no bullet", ITEMS, "[x] Buy milk\nGo on", true],
+  ["a ticked box no list item holds", ITEMS, "- [x] Go on", true],
+  ["the word no", ITEMS, "no\nGo on", true],
+  ["the word plus", ITEMS, "two plus more\nGo on", true],
+  ["a leading plus no list item holds", ITEMS, "+ Go on", true],
+  ["a plus inside a sentence", ITEMS, "Buy + milk\nGo on", true],
+  ["a sentence that starts with a dash", ITEMS, "- never stop\nGo on", true],
+  ["a cue in brackets", ITEMS, "[laughs]\nGo on", true],
+  ["a cue in parentheses", ITEMS, "- [x] Buy milk (beat)\nGo on", true],
+  ["a file name in a sentence", CODE, "Open app.js\nGo on", true],
+  ["a sentence after a fence", CODE, fence("``` do not run"), true],
+  ["a fence with a file name and no code", "<p>run()</p> <p>Go on</p>", fence("```js app.js"), true],
+  ["an underline with no heading", ITEMS, "=====\nGo on", true],
+  ["a picture the HTML does not hold", ITEMS, "![Do not enter](https://example.com/sign.png)\nGo on", true],
+  ["another picture", SIGN, "![Do not enter](https://example.com/other.png)\nGo on", true],
+  ["a word beside a picture", SIGN, "Do not ![Boat](x.png) Go on", true],
+  ["a letter at the start of a line", ITEMS, "B. Go on", true],
+  ["a number at the start of a line", ITEMS, "2. Go on", true]
+] as const) {
+  test("Markdown symbols in a Split paste: " + name, () => {
+    const body = document.createElement("div");
+    body.innerHTML = html;
+    assert.equal(losesSplitWords(() => body, plain, [{ text: body.textContent, marks: {} }], []), lost);
+  });
+}
+
+for (const [name, held, plain, expected] of [
+  ["a short word and a full stop", "Go.", "No. Go.", true],
+  ["a number no line of the HTML starts", "Go.", "5. Go.", true],
+  ["a letter no line of the HTML starts", "Go.", "I. Go.", true],
+  ["the letter o", "Go.", "o Go.", true],
+  ["a numbered line the HTML numbers differently", "1. Go.", "5. Go.", false],
+  ["a numbered line the HTML bullets", "• Go.", "a) Go.", false],
+  ["a letter behind a bullet", "• Smith enters", "- J. Smith enters", true],
+  ["a number behind a bullet", "• Stop there", "- 5. Stop there", true],
+  ["an outline number", "1. Two", "1.1. Two", true]
+] as const) {
+  test("a line's marker: " + name, () => { assert.equal(lacksWords(held, plain), expected); });
+}
+
 for (const [name, held, plain, expected] of [
   ["a placeholder", "before after", "x", false],
   ["a longer placeholder that shares a word", "Before the storm we wait", "the copied item", false],
@@ -87,6 +161,14 @@ for (const [name, held, plain, expected] of [
     assert.equal(holdsCellWords(plain, [{ text: held, marks: {} }]), expected);
   });
 }
+
+test("each list item is prepared once, however many lines match none", t => {
+  const items = Array.from({ length: 200 }, (_, at) => ["item " + at]);
+  const plain = Array.from({ length: 200 }, (_, at) => "- other " + at).join("\n");
+  const prepared = t.mock.method(String.prototype, "normalize");
+  assert.equal(lacksWords("Go", plain, items), true);
+  assert.ok(prepared.mock.callCount() < 1000, `${prepared.mock.callCount()} texts prepared`);
+});
 
 test("a link's address can stand for its title beside the other words", () => {
   assert.equal(holdsCellWords("Do not read https://example.com/a", [
