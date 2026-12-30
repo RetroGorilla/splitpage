@@ -15,7 +15,7 @@ import { image } from "../../../../src/test/golden-helpers.mjs";
 import { documentToFormat4 } from "../../../../src/adapters/collab/format4/convert.ts";
 import { parseSplitpageFile } from "../../../../src/adapters/formats/splitpage-file.ts";
 import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
-import { anchor, open, seed, written } from "./restore-harness.ts";
+import { anchor, open, written } from "./restore-harness.ts";
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
 import { StateFirstProvider } from "../../../../src/adapters/collab/native/state-first-provider.ts";
 import { localWriteErrorMessage, MERGE_TOO_LARGE_MESSAGE, OLDER_FORMAT_COPY } from "../../../../src/application/collaboration/state.ts";
@@ -937,9 +937,11 @@ for (const path of ["covered", "unsent", "invitation", "older-seed", "missing-pi
   assert.ok(picture);
   assert.deepEqual(await persist([picture.sha256]), []);
   const expectedPicture = path === "missing-picture" ? { ...picture, sha256: "f".repeat(64) } : picture;
-  const source = open(seed({ rows: [{ id: "A", audioText: "ab / cd", imageRef: expectedPicture }] }));
+  const stored = path === "missing-picture" ? "returning without picture" : "returning";
+  const source = open(storedCopy(stored + " 1"));
+  assert.deepEqual(source.document().rows[0]?.imageRef, expectedPicture);
   const seedBeforeUpgrade = source.encodeState();
-  const converted = storedCopy(path === "missing-picture" ? "returning without picture 3" : "returning 3");
+  const converted = storedCopy(stored + " 3");
   if (localOnly) written(source.commands.typeText(anchor(source, 0), "X", {}));
   const uploads: string[] = [], realFetch = globalThis.fetch;
   t.mock.method(globalThis, "fetch", (input: string | URL | Request, init?: RequestInit) => {
