@@ -1,7 +1,7 @@
 import * as Y from "yjs";
 import { NATIVE_BROLL_GAP } from "./inline.ts";
 import type { NativeDeltaItem } from "./inline.ts";
-import { decodeNativeValue, nativeClock, nativeFieldKey } from "./values.ts";
+import { decodeNativeValue, nativeClock, nativeFieldKey, sameNativeValue } from "./values.ts";
 import type { NativeRoots } from "./roots.ts";
 
 export const NATIVE_BROLL_SOURCE = "brollSource";
@@ -18,6 +18,16 @@ export function nativeBrollMarkerAt(items: readonly NativeDeltaItem[], index: nu
   return undefined;
 }
 
+// why: a line that still has its marker is there, whoever deleted another copy of it; a gap only spaces a label
+function standingLine({ insert, attributes, folded }: NativeDeltaItem): string {
+  const marker = attributes?.[NATIVE_BROLL_MARKER];
+  return typeof insert === "string" && !folded && !attributes?.[NATIVE_BROLL_GAP] && typeof marker === "string" ? marker : "";
+}
+
+export function nativeBrollLineHeld(items: readonly NativeDeltaItem[], source: string): boolean {
+  return items.some(item => standingLine(item) === source);
+}
+
 export function nativeBrollSource({ client, clock }: Y.ID): string {
   return `${client.toString(36)}-${clock.toString(36)}`;
 }
@@ -30,11 +40,12 @@ export function nativeBrollUndoFilter(doc: Y.Doc): (item: Y.Item) => boolean {
   return ({ id }) => !formats.get(id.client)?.has(id.clock);
 }
 
-export function writeNativeBrollMarker(doc: Y.Doc, text: Y.Text, delimiter: number, marker: string): void {
+export function writeNativeBrollMarker(doc: Y.Doc, text: Y.Text, delimiter: number, marker: string, length: number): void {
   const formats = markerFormats.get(doc), client = doc.clientID;
   const first = formats ? nativeClock(doc) : 0;
-  // why: the following space keeps the formatting span live while the delimiter is replaced
-  text.format(delimiter, 2, { [NATIVE_BROLL_MARKER]: marker });
+  // why: the following space keeps the formatting span live while the delimiter is replaced; without one, the name's
+  // whole first character carries it, since the gap that takes the space's place belongs to the label
+  text.format(delimiter, length, { [NATIVE_BROLL_MARKER]: marker });
   if (!formats) return;
   const end = nativeClock(doc);
   const clocks = formats.get(client) ?? new Set<number>();
@@ -46,9 +57,11 @@ export function writeNativeBrollMarker(doc: Y.Doc, text: Y.Text, delimiter: numb
 interface Claim {
   readonly source: string;
   readonly state: "removed" | "unnamed" | "named";
+  readonly lineRemoved?: "unnamed" | "named";
 }
 
 const NAME = nativeFieldKey("name");
+export const NATIVE_BROLL_LINE_REMOVED = "brollLineRemoved";
 const PRIORITY = { removed: 0, unnamed: 1, named: 2 } as const;
 
 export function nativeBrollClaims(root: NativeRoots["shots"]): ReadonlyMap<string, Claim> {
@@ -57,10 +70,33 @@ export function nativeBrollClaims(root: NativeRoots["shots"]): ReadonlyMap<strin
     if (!(record instanceof Y.Map)) continue;
     const source = record.get(NATIVE_BROLL_SOURCE);
     if (typeof source !== "string" || !source) continue;
-    const name = decodeNativeValue(record.get(NAME))?.value;
-    claims.set(id, { source, state: record.get("removed") === true ? "removed" : typeof name === "string" && name ? "named" : "unnamed" });
+    const name = decodeNativeValue(record.get(NAME))?.value, named = typeof name === "string" && name ? "named" : "unnamed";
+    claims.set(id, { source, state: record.get("removed") === true ? "removed" : named,
+      ...(record.get(NATIVE_BROLL_LINE_REMOVED) === true && { lineRemoved: named }) });
   }
   return claims;
+}
+
+interface RemovedLabel { readonly id: string; readonly priority: number }
+
+const removedLines = new WeakMap<Claims, ReadonlyMap<string, readonly RemovedLabel[]>>();
+
+export function nativeRemovedBrollLines(claims: Claims): ReadonlyMap<string, readonly RemovedLabel[]> {
+  let lines = removedLines.get(claims);
+  if (!lines) {
+    const bySource = new Map<string, RemovedLabel[]>();
+    for (const [id, { source, lineRemoved }] of claims) {
+      if (lineRemoved) bySource.set(source, [...bySource.get(source) ?? [], { id, priority: PRIORITY[lineRemoved] }]);
+    }
+    removedLines.set(claims, lines = bySource);
+  }
+  return lines;
+}
+
+// why: a single label is read again only when a deleted line could hide it, so linking a line stays cheap
+export function nativeBrollBeatsToReread(labels: ReadonlyMap<string, number>, before: Claims | undefined, now: Claims): readonly string[] {
+  const all = !before || !sameNativeValue([...nativeRemovedBrollLines(before)], [...nativeRemovedBrollLines(now)]);
+  return [...labels].flatMap(([beat, count]) => all || count > 1 ? [beat] : []);
 }
 
 // why: one line's records show under the lowest id, which must be the label's own and not a shot an undone close left
@@ -82,7 +118,7 @@ export function nativeBrollMembers(claims: Claims): ReadonlyMap<string, readonly
 }
 
 export function nativeBrollClaimField(key: string): boolean {
-  return key === NAME || key === NATIVE_BROLL_SOURCE || key === "removed";
+  return key === NAME || key === NATIVE_BROLL_SOURCE || key === NATIVE_BROLL_LINE_REMOVED || key === "removed";
 }
 
 type StoredEmbed = Readonly<Record<string, unknown>>;
@@ -97,17 +133,22 @@ interface NativeBrollHidden {
 export interface NativeBrollCellLayout {
   readonly objects: readonly StoredEmbed[];
   readonly embeds: readonly StoredEmbed[];
-  claimFold?: { readonly claims: Claims; readonly hidden: NativeBrollHidden };
+  claimFold?: { readonly claims: Claims; readonly standing: string; readonly hidden: NativeBrollHidden };
 }
 
-function hiddenByClaims(embeds: readonly StoredEmbed[], claims: Claims): NativeBrollHidden {
+function hiddenByClaims(embeds: readonly StoredEmbed[], claims: Claims, standing: string): NativeBrollHidden {
   const winners = new Map<string, { id: string; priority: number; embed: StoredEmbed }>();
   const hidden = new Set<StoredEmbed>(), gaps = new Set<string>();
+  const here = new Set(embeds.map(embed => embed.k)), lines = standing.split(","), removed = nativeRemovedBrollLines(claims);
   for (const embed of embeds) {
     const { k: id, [NATIVE_BROLL_SOURCE]: source } = embed;
     if (typeof id !== "string" || typeof source !== "string") continue;
     const stored = claims.get(id), priority = stored?.source === source ? PRIORITY[stored.state] : 0, winner = winners.get(source);
-    if (!winner || priority > winner.priority || priority === winner.priority && id < winner.id) {
+    // why: a co-writer's label for a line someone deleted belongs to that line, whichever of the two arrived first
+    if (!lines.includes(source) && removed.get(source)?.some(other => !here.has(other.id) && other.priority >= priority)) {
+      hidden.add(embed);
+      gaps.add(id);
+    } else if (!winner || priority > winner.priority || priority === winner.priority && id < winner.id) {
       if (winner) { hidden.add(winner.embed); gaps.add(winner.id); }
       winners.set(source, { id, priority, embed });
     } else {
@@ -137,8 +178,11 @@ export function readNativeBrollLayout(items: readonly NativeDeltaItem[], previou
 }
 
 export function projectNativeBrollCell(items: readonly NativeDeltaItem[], claims: Claims, layout: NativeBrollCellLayout): readonly NativeDeltaItem[] {
-  if (layout.embeds.length < 2) return items;
-  if (layout.claimFold?.claims !== claims) layout.claimFold = { claims, hidden: hiddenByClaims(layout.embeds, claims) };
+  if (!layout.embeds.length || layout.embeds.length < 2 && !nativeRemovedBrollLines(claims).size) return items;
+  const standing = items.map(standingLine).filter(Boolean).join();
+  if (layout.claimFold?.claims !== claims || layout.claimFold.standing !== standing) {
+    layout.claimFold = { claims, standing, hidden: hiddenByClaims(layout.embeds, claims, standing) };
+  }
   const { embeds, gaps } = layout.claimFold.hidden;
   if (!embeds.size) return items;
   return items.map(item => {

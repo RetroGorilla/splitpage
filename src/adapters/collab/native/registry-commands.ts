@@ -13,7 +13,7 @@ import { brollRename } from "../../../core/production/broll-rename.ts";
 import { planNativeBrollRename } from "./broll-rename-text.ts";
 import { NATIVE_BROLL_GAP, nativeCellView, nativeItemLength, nativeStoredOffset, nativeTextAllowed } from "./inline.ts";
 import type { NativeCellView, NativeDeltaItem } from "./inline.ts";
-import { NATIVE_BROLL_SOURCE, nativeBrollMarkerAt, nativeBrollMembers, nativeBrollShotId, nativeBrollSource, writeNativeBrollMarker } from "./broll-claims.ts";
+import { NATIVE_BROLL_SOURCE, nativeBrollMarkerAt, nativeBrollMembers, nativeBrollShotId, nativeBrollSource, nativeRemovedBrollLines, writeNativeBrollMarker } from "./broll-claims.ts";
 import { compareNativeRankedIds, isValidNativeRank, nativeRankBetween } from "./rank.ts";
 import { writeAtomicNativeTagEntry, writeNativeTagEntries } from "./tag-entry-undo.ts";
 import { followShownTag, recordlessTag } from "./tag-identity.ts";
@@ -287,7 +287,7 @@ export function closeNativeBroll(script: NativeEditingScript, beat: string, stam
       const range = visualRange(script, beat, first, last);
       if (!range) return refuseRecord("anchor");
       const { text, base } = range, from = base + first, until = base + last;
-      const priorMarker = nativeBrollMarkerAt(items, last - 1);
+      const marked = nativeBrollMarkerAt(items, last - 1), priorMarker = marked && nativeRemovedBrollLines(claims).has(marked) ? undefined : marked;
       let markerSource = priorMarker;
       if (!markerSource) {
         const point = Y.createRelativePositionFromTypeIndex(text, until - 1).item;
@@ -307,7 +307,7 @@ export function closeNativeBroll(script: NativeEditingScript, beat: string, stam
       splices.push(() => {
         if (join && breakRange) deleteNativeBrollBreak(breakRange.text, items, view, join, breakRange.base);
         if (match[0] === match[0].trimEnd()) text.insert(until, " ", { [NATIVE_BROLL_GAP]: id });
-        if (!priorMarker) writeNativeBrollMarker(script.doc, text, until - 1, markerSource);
+        if (!priorMarker) writeNativeBrollMarker(script.doc, text, until - 1, markerSource, /\s$/.test(match[0]) || source.length === match[0].length ? 2 : (source.codePointAt(match[0].length) ?? 0) > 0xFFFF ? 4 : 3);
         text.insertEmbed(from, { k: id, label: (match[1] ?? "") + (match[2] ?? ""), [NATIVE_BROLL_SOURCE]: markerSource }, {});
         text.delete(from + 1, until - from);
       });
