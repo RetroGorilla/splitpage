@@ -175,6 +175,12 @@ export function range(
   }
   for (const args of chunks.reverse()) edit(...args);
 }
+export function handOver(p: StrandSpan, id: string) {
+  const marker: Marker = { b: id, replaces: p.id };
+  if (p.after) marker.replacesAfter = p.after;
+  p.text.insertEmbed(Math.max(0, p.marker), marker, {});
+  if (p.marker >= 0) p.text.delete(p.marker + 1, 1);
+}
 export function partition(
   spans: readonly StrandSpan[],
   first: string,
@@ -187,12 +193,7 @@ export function partition(
   for (const p of spans) {
     if (owner !== p.id) {
       const id = owner;
-      edits.push(() => {
-        const marker: Marker = { b: id, replaces: p.id };
-        if (p.after) marker.replacesAfter = p.after;
-        p.text.insertEmbed(Math.max(0, p.marker), marker, {});
-        if (p.marker >= 0) p.text.delete(p.marker + 1, 1);
-      });
+      edits.push(() => handOver(p, id));
     }
     const end = base + p.end - p.start;
     for (let cut = cuts[i]; cut && cut.offset <= end; cut = cuts[++i]) {
