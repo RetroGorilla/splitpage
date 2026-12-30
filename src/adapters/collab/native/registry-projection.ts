@@ -1,4 +1,5 @@
 import * as Y from "yjs";
+import { archivedBeats } from "../../../core/document/archive.ts";
 import { BROLL_EDIT_FIELDS, BROLL_NAME_MAX, BROLL_PROP_NAME_MAX, newBrollShot, normalizeBrollProps } from "../../../core/document/broll.ts";
 import type { BrollUnmergedEdit } from "../../../core/document/broll.ts";
 import { noFreeze } from "../../../core/document/freeze.ts";
@@ -176,6 +177,33 @@ export function foldNativeBrollRecords(shots: DocumentShot[], people: DocumentSh
   return { hidden, filled, alternatives: alternatives.size ? alternatives : NO_SHOT_ALTERNATIVES };
 }
 
+function shotsUnderLabels(document: DocumentShape, shown: DocumentShot[], claims: ReturnType<typeof nativeBrollClaims>,
+  alternatives: ReadonlyMap<string, readonly BrollUnmergedEdit[]>) {
+  const labels = new Map<string, Set<string>>(), sources = new Set<string>();
+  for (const { source } of claims.values()) {
+    if (sources.has(source)) labels.set(source, new Set());
+    sources.add(source);
+  }
+  if (!labels.size) return { shots: shown, alternatives };
+  for (const { visualText } of [...document.rows, ...archivedBeats(document)]) {
+    for (const [, id = ""] of (visualText ?? "").matchAll(/data-broll-id="([^"]*)"/g)) {
+      const claim = claims.get(id);
+      if (claim && claim.state !== "removed") labels.get(claim.source)?.add(id);
+    }
+  }
+  const edits = new Map(alternatives);
+  // why: a file finds a line's shot only by the id on its label, and either of the line's records can hold that id
+  const shots = shown.flatMap(shot => {
+    const ids = labels.get(claims.get(shot.id)?.source ?? "");
+    if (!ids?.size) return [shot];
+    const own = alternatives.get(shot.id);
+    edits.delete(shot.id);
+    if (own) for (const id of ids) edits.set(id, own);
+    return Array.from(ids, id => id === shot.id ? shot : { ...shot, id });
+  });
+  return { shots, alternatives: edits };
+}
+
 export function nativeRegistryProduction(rows: readonly RegistryCellRow[]) {
   const cells = new Map<string, readonly Run[]>();
   for (const row of rows) {
@@ -204,6 +232,8 @@ function unnamedClaimLines(rows: () => readonly RegistryCellRow[], claims: Retur
 export function nativeShotLinesChanged(seeded: ReadonlySet<string> | undefined, previous: RegistryCellRow, row: RegistryCellRow,
   claims: ReturnType<typeof nativeBrollClaims>): boolean {
   if (previous.visualText !== row.visualText && [previous.visual, row.visual].some(cell => namesUnnamedClaim(cell, claims))) return true;
+  if (previous.visualText !== row.visualText && !sameNativeValue(...[previous.visual, row.visual].map(cell =>
+    cell.flatMap(run => run.atom === "broll" && claims.has(run.id) ? [run.id] : [])) as [string[], string[]])) return true;
   return !!seeded && (previous.visualText !== row.visualText && [previous.visual, row.visual].some(cell => brollInCell(cell).some(line => !claims.has(line.id)))
     || previous.audioText !== row.audioText && row.visual.some(run => run.atom === "broll" && seeded.has(run.id)));
 }
@@ -341,7 +371,9 @@ export function projectNativeRegistries(document: DocumentShape, roots: Pick<Nat
       shot.props = normalizeBrollProps(props, relevantTags(props));
     }
   }
-  if (hidden.size || shotsRemoved) document.brollShots = document.brollShots.filter(shot => !!shot.name && !hidden.has(shot.id));
+  const shown = hidden.size || shotsRemoved ? document.brollShots.filter(shot => !!shot.name && !hidden.has(shot.id)) : document.brollShots;
+  const labelled = shotsUnderLabels(document, shown, claims, alternatives);
+  document.brollShots = labelled.shots;
   document.productionTags = derived.length ? [...published, ...derived] : published;
-  return { groups, shotAlternatives: alternatives };
+  return { groups, shotAlternatives: labelled.alternatives };
 }
