@@ -9,14 +9,14 @@ type PendingPicture = { attempts: number; due: number; cancel: AbortController; 
 
 export function startSharedPictures(http: PictureHttp, store: Pick<BlobStore, "has" | "bytesFor" | "ensureBytes" | "intern" | "isDurable" | "persist" | "recordFor">,
   changed: () => void, progress?: () => void, pictureAvailable?: () => void, readOnly = false,
-  uploadRefused?: (sha: string, reason: PictureRefusal) => void) {
+  uploadRefused?: (sha: string, reason: PictureRefusal) => void, alreadyInScript?: readonly string[]) {
   const lifetime = new AbortController();
   const { signal } = lifetime;
   const access = new AbortController();
   const authorized = AbortSignal.any([signal, access.signal]);
   const pending = new Map<string, PendingPicture>();
   const relayConfirmed = new Set<string>();
-  const recheck = new Set<string>();
+  const recheck = new Set<string>(alreadyInScript);
   const refusedUploads = createRefusedUploads(uploadRefused, () => { track(current, refusedUploads.used()); }, authorized);
   const rejected = new Set<string>();
   const unstored = new Set<string>();

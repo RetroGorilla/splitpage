@@ -258,6 +258,45 @@ test("unverified HEAD responses fall back to upload and an access denial stops t
   }
 });
 
+test("a picture the script already had is asked about first, and one added later is sent at once", { timeout: 5000 }, async () => {
+  const added = sized(1);
+  const addedHash = imageRecordOf(added)?.sha256;
+  assert.ok(addedHash);
+  const store = localStore();
+  store.intern(png);
+  store.intern(added);
+  assert.deepEqual(await store.persist([pictureHash, addedHash]), []);
+  for (const [answer, expected] of [
+    [verifiedHead, ["HEAD"]],
+    [() => new Response(null, { status: 404 }), ["HEAD", "PUT"]],
+    [() => new Response(null, { status: 409 }), ["HEAD", "PUT"]],
+    [() => new Response(null, { status: 405 }), ["HEAD", "PUT"]],
+    [() => Promise.reject(new TypeError("Legacy relay denied the HEAD preflight")), ["HEAD", "PUT"]]
+  ] as const) {
+    const methods: string[] = [];
+    const http = sharedPictureHttp("http://127.0.0.1", NAME, "fixture", async (_url, init) => {
+      methods.push(String(init?.method));
+      return init?.method === "HEAD" ? answer() : new Response(null, { status: 204 });
+    });
+    let done = eventResult<undefined>();
+    let waiting = [pictureHash];
+    const worker = startSharedPictures(http, store, () => {
+      if (worker.confirmedOnRelay(waiting)) done.resolve(undefined);
+    }, undefined, undefined, false, undefined, [pictureHash]);
+    try {
+      worker.track([pictureHash]);
+      assert.equal(worker.confirmedOnRelay([pictureHash]), false);
+      await done.promise;
+      assert.deepEqual(methods.splice(0), expected);
+      done = eventResult<undefined>();
+      waiting = [pictureHash, addedHash];
+      worker.track(waiting);
+      await done.promise;
+      assert.deepEqual(methods, ["PUT"]);
+    } finally { worker.stop(); }
+  }
+});
+
 test("a verification reply from the previous connection cannot confirm the next one", { timeout: 5000 }, async t => {
   const store = localStore();
   store.intern(png);
