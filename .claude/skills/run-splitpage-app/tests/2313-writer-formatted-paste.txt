@@ -65,6 +65,18 @@ eval W.place({anchor:bp('b',0),head:bp('b',4)})
 expect pic('','<img src="https://example.com/a.png" alt="Harbour">')
 expect F.state().rows.map(r=>r.audioText).join('|')==='Alpha|Last'
 
+# A copied link has its title in the HTML and only its address in the plain text: the title is pasted, and a lost word is not.
+eval W.place({anchor:bp('b',0),head:bp('b',4)})
+expect clip('https://example.com/tides','<a href="https://example.com/tides">tides</a>')
+wait F.state().rows.map(r=>r.audioText).join('|')==='Alpha|'+link
+key ctrl KeyZ
+wait F.state().rows.map(r=>r.audioText).join('|')==='Alpha|Last'
+eval W.place({anchor:bp('b',0),head:bp('b',4)})
+expect clip('Do not read https://example.com/tides','Do <b>read</b> <a href="https://example.com/tides">tides</a>')
+wait F.state().rows[1].audioText==='Do not read '+link.replace('>tides<','>https://example.com/tides<')
+key ctrl KeyZ
+wait F.state().rows.map(r=>r.audioText).join('|')==='Alpha|Last'
+
 # Paste as plain text stays plain.
 eval W.place({anchor:bp('a',5),head:bp('a',5)})
 expect clip(' big')
@@ -86,6 +98,12 @@ wait S.read().peer.rows.map(r=>r.audioText).join('|')==='Alpha|Last'
 eval W.place({anchor:bp('a',5),head:bp('a',5)})
 expect pic('and big','and <b>big</b>')
 wait S.read().peer.rows[0].audioText==='Alphaand <strong>big</strong>'
+expect JSON.stringify(S.read().app)===JSON.stringify(S.read().peer)
+key ctrl KeyZ
+wait S.read().peer.rows[0].audioText==='Alpha'
+eval W.place({anchor:bp('a',5),head:bp('a',5)})
+expect clip('https://example.com/tides','<a href="https://example.com/tides">tides</a>')
+wait S.read().peer.rows[0].audioText==='Alpha'+link
 expect JSON.stringify(S.read().app)===JSON.stringify(S.read().peer)
 key ctrl KeyZ
 wait S.read().peer.rows[0].audioText==='Alpha'
