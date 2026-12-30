@@ -72,12 +72,12 @@ function hasOtherShot({ shots }: Records, id: string | null): boolean {
   return !!source && [...claims].some(([other, claim]) => other !== id && claim.source === source && claim.state === "named");
 }
 
-// why: an owner Undo wrote again for the new owner's setter, or one inside an entry whose step is undone, is no other use
-function ownsSomething({ tags, shots }: Records, person: string | null, counts: (item: Y.Item) => boolean): boolean {
+// why: later owners of one's own are undone already, but for one stored with a new item, which no Undo step holds
+function ownsSomething({ tags, shots }: Records, person: string | null, byAnother: Authorship): boolean {
   for (const root of [tags, shots]) for (const record of root.values()) {
     if (!(record instanceof Y.Map) || record.get("removed") === true) continue;
     const owner = record._map.get(OWNER);
-    if (owner && decodeNativeValue(record.get(OWNER))?.value === person && counts(owner)) return true;
+    if (owner && decodeNativeValue(record.get(OWNER))?.value === person && byAnother(owner.lastId)) return true;
     if (root === tags && storedNativeTagAlternatives(record).some(({ field, value }) => field === "owner" && value === person)) return true;
   }
   return false;
@@ -108,9 +108,8 @@ export function trackNativeChanges(doc: Y.Doc, roots: Records, scope: Constructo
   }
 
   function keeping({ parent, parentSub: id, id: { client } }: Y.Item, record: Y.Map<unknown>): boolean {
-    const own = new Set([client, doc.clientID]), byAnother = nativeAuthorship(doc, own);
-    // why: Yjs deletes a step's newest writes first, so the owner fields it set are already gone here
-    if (parent === roots.people) return ownsSomething(roots, id, item => own.has(item.id.client) ? allowsTagUndo(item) : byAnother(item.lastId));
+    const byAnother = nativeAuthorship(doc, new Set([client, doc.clientID]));
+    if (parent === roots.people) return ownsSomething(roots, id, byAnother);
     const keeps = writtenByAnother(record, byAnother) && !hasOtherShot(roots, id);
     if (keeps) keptShots.add(record);
     return keeps;
