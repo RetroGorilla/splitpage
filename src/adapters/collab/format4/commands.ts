@@ -61,13 +61,14 @@ export function beforeBlock(s: Format4Session, before: string | null) {
   return insertion(s, rows, rows.indexOf(before));
 }
 // why: Write lists only the scenes it shows, so a beat it puts at a scene's end must not land in a hidden one below
-export function aboveHiddenScenes(s: Format4Session, before: string | null, listed: ReadonlySet<string>) {
+export function aboveHiddenScenes(s: Format4Session, before: string | null, listed: ReadonlySet<string>,
+  leaving: ReadonlySet<string>) {
   if (before?.startsWith("b:")) return before;
   const keys = [...s.order.ids()];
   let target = before;
   for (let i = (before === null ? keys.length : keys.indexOf(before)) - 1; i >= 0; i--) {
     const key = keys[i] as string;
-    if (!visible(s, key)) continue;
+    if (!visible(s, key) || leaving.has(key)) continue;
     if (key.startsWith("b:") || listed.has(key)) break;
     target = key;
   }
@@ -406,7 +407,7 @@ export function removeHeading(s: Format4Session, id: string, firstBeat?: string)
 export function lowerHiddenScenes(s: Format4Session, removed: ReadonlySet<string>, gone: ReadonlySet<string> = new Set(),
   filled: ReadonlySet<string> = new Set()) {
   const moves: { keys: string[]; before: string | null }[] = [];
-  let run: string[] = [], end = 0, waiting: string[] | null = null;
+  let run: string[] = [], end = 0, own = 0, waiting: string[] | null = null;
   for (const key of removed.size ? s.order.ids() : []) {
     const shown = visible(s, key) && !gone.has(key);
     if (removed.has(key)) {
@@ -416,13 +417,14 @@ export function lowerHiddenScenes(s: Format4Session, removed: ReadonlySet<string
     if (shown && key.startsWith("h:")) {
       if (waiting) moves.push({ keys: waiting, before: key });
       waiting = null;
-      if (end || filled.has(key)) run = [];
-      end = 0;
-      if (!filled.has(key)) run.push(key);
+      own = run.length;
+      if (filled.has(key)) run = [];
+      else run.push(key);
+      if (!run.length) end = own = 0;
     } else if (shown) {
-      if (end) waiting = run.slice(0, end);
+      if (end > own) waiting = run.slice(0, end);
       run = [];
-      end = 0;
+      end = own = 0;
     } else if (run.length) run.push(key);
   }
   if (waiting) moves.push({ keys: waiting, before: null });

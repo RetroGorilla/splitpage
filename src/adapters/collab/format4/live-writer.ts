@@ -148,9 +148,9 @@ function plan(s: Format4Session, script: StrandEditingScript, edit: NativeWriter
     if (!script.reader.showsHeading(id)) return null;
     writes.push(() => roots.fields.set(headingKey(id) + "/removed", true));
   }
+  const leaving = new Set([...edit.removeBeats.map(beatKey), ...edit.removeHeadings.map(headingKey)]);
   if (edit.removeHeadings.length) {
-    const gone = new Set(edit.removeBeats.map(beatKey));
-    writes.push(lowerHiddenScenes(s, new Set(edit.removeHeadings.map(headingKey)), gone, filledHeadings(order)));
+    writes.push(lowerHiddenScenes(s, new Set(edit.removeHeadings.map(headingKey)), leaving, filledHeadings(order)));
   }
   for (const id of edit.removeComments) writes.push(() => roots.comments.get(id)?.set("removed", true));
   const listed = new Set(order);
@@ -158,7 +158,7 @@ function plan(s: Format4Session, script: StrandEditingScript, edit: NativeWriter
     const row = additions.get(key);
     if (!row) continue;
     const { id, name, fields } = row;
-    const before = aboveHiddenScenes(s, order.slice(i + 1).find(id => visible(s, id)) ?? null, listed);
+    const before = aboveHiddenScenes(s, order.slice(i + 1).find(id => visible(s, id)) ?? null, listed, leaving);
     const parent = row.parent ? s.order.winner.get(beatKey(row.parent)) : undefined;
     if (row.parent && (!parent || !boundaries.has(key))) return null;
     if (name !== undefined) {
