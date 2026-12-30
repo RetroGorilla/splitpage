@@ -21,7 +21,8 @@ function unsavedTitles(list: Pick<DesktopMainTab, "id" | "title">[], draftsList:
   });
 }
 
-function unsavedDialogFor(count: number, verb: string, titles: string[]): UnsavedDialogSpec {
+function unsavedDialogFor(count: number, verb: string, titles: string[], silent = 0): UnsavedDialogSpec {
+  const lost = silent ? "any unsaved changes will be lost." : count === 1 ? "your changes will be lost." : "these changes will be lost.";
   if (count === 1) {
     return {
       options: {
@@ -30,15 +31,15 @@ function unsavedDialogFor(count: number, verb: string, titles: string[]): Unsave
         defaultId: 1,
         cancelId: 1,
         title: "Splitpage",
-        message: "You have unsaved changes",
-        detail: verb === "Close tab"
-          ? "If you close this tab now, your changes will be lost."
-          : "If you leave now, your changes will be lost."
+        message: silent ? "This script is not responding and may have unsaved changes" : "You have unsaved changes",
+        detail: (verb === "Close tab" ? "If you close this tab now, " : "If you leave now, ") + lost
       },
       decisions: ["discard", "cancel"]
     };
   }
 
+  const message = silent === count ? `${count} documents are not responding and may have unsaved changes`
+    : `You ${silent ? "may " : ""}have unsaved changes in ${count} documents`;
   const leaveLabel = verb === "Quit" ? "Quit without saving" : "Close without saving";
   return {
     options: {
@@ -47,8 +48,8 @@ function unsavedDialogFor(count: number, verb: string, titles: string[]): Unsave
       defaultId: 0,
       cancelId: 2,
       title: "Splitpage",
-      message: `You have unsaved changes in ${count} documents`,
-      detail: titles.map((t) => "• " + t).join("\n") + "\n\nIf you continue, these changes will be lost."
+      message,
+      detail: titles.map((t) => "• " + t).join("\n") + "\n\nIf you continue, " + lost
     },
     decisions: ["review", "discard", "cancel"]
   };

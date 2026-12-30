@@ -46,6 +46,20 @@ test("several unsaved tabs get review, leave or cancel, listing their titles", (
   assert.equal(unsavedDialogFor(3, "Close window", ["a", "b", "c"]).options.buttons[1], "Close without saving");
 });
 
+test("scripts whose page is silent are said to be not responding, with the same buttons", () => {
+  const wordsOf = ({ options: { message, detail } }) => [message, detail];
+  const one = unsavedDialogFor(1, "Close tab", [], 1);
+  assert.deepEqual(wordsOf(one), ["This script is not responding and may have unsaved changes", "If you close this tab now, any unsaved changes will be lost."]);
+  assert.equal(unsavedDialogFor(1, "Quit", [], 1).options.detail, "If you leave now, any unsaved changes will be lost.");
+  const all = unsavedDialogFor(2, "Quit", ["One", "Two"], 2);
+  assert.deepEqual(wordsOf(all), ["2 documents are not responding and may have unsaved changes", "• One\n• Two\n\nIf you continue, any unsaved changes will be lost."]);
+  const mixed = unsavedDialogFor(2, "Quit", ["One", "Two"], 1);
+  assert.deepEqual(wordsOf(mixed), ["You may have unsaved changes in 2 documents", "• One\n• Two\n\nIf you continue, any unsaved changes will be lost."]);
+  const rest = ({ options, decisions }) => ({ ...options, message: "", detail: "", decisions });
+  assert.deepEqual(rest(one), rest(unsavedDialogFor(1, "Close tab", [])));
+  for (const spec of [all, mixed]) assert.deepEqual(rest(spec), rest(unsavedDialogFor(2, "Quit", ["One", "Two"])));
+});
+
 test("the button chosen maps to discard, review or cancel, and anything else is cancel", () => {
   const one = unsavedDialogFor(1, "Close tab", []);
   assert.equal(decisionFor(one, 0), "discard");
