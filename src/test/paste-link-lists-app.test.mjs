@@ -43,7 +43,11 @@ const kept = {
   "with Roman numerals": [`i. ${A}\nii. ${B}`, `<ol type="i">${TWO}</ol>`, [`i. ${link("Tides")}`, `ii. ${link("Boats", B)}`]],
   "with a number set on an item": [`1. ${A}\n7. ${B}`, `<ol><li>${copied("Tides")}</li><li value="7">${copied("Boats", B)}</li></ol>`, [`1. ${link("Tides")}`, `7. ${link("Boats", B)}`]],
   "with a list inside it": [`1. ${A}\n   1. ${B}\n2. ${A}`, `<ol><li>${copied("Tides")}<ol>${items(copied("Boats", B))}</ol></li><li>${copied("Tide tables")}</li></ol>`,
-    [`1. ${link("Tides")}`, `1. ${link("Boats", B)}`, `2. ${link("Tide tables")}`]]
+    [`1. ${link("Tides")}`, `1. ${link("Boats", B)}`, `2. ${link("Tide tables")}`]],
+  "with an outline number inside it": [`1. ${A}\n1.1. ${B}`, `<ol><li>${copied("Tides")}<ol>${items(copied("Boats", B))}</ol></li></ol>`, [`1. ${link("Tides")}`, `1. ${link("Boats", B)}`]],
+  "that passes 1000": [`999. ${A}\n1000. ${B}`, `<ol start="999">${TWO}</ol>`, [`999. ${link("Tides")}`, `1000. ${link("Boats", B)}`]],
+  "that Markdown numbers 1. throughout": [`# Plan\n\n1. [Tides](${A})\n1. [Boats](${B})\n\nDo **not** go`, `<h1>Plan</h1><ol>${TWO}</ol><p>Do <strong>not</strong> go</p>`,
+    ["Plan", ...TITLES, "Do <strong>not</strong> go"]]
 };
 
 const lost = {
@@ -56,7 +60,17 @@ const lost = {
   "an initial in front of a link": [`J. ${A}\nHe sits`, `<ol>${items(copied("Smith"), "He sits")}</ol>`, [`J. ${link(A)}`, "He sits"]],
   "a script number above a list with the same link": [`5. ${A}\nmiddle\n${A}`, `<p>${copied("Sea")}</p><p>middle</p><ul>${items(copied("Tides"))}</ul>`, [`5. ${link(A)}`, "middle", link(A)]],
   "a repeated address below a numbered list": [`1. ${A}\n2. ${B}\n${A}`, `<ol>${TWO}</ol>`, [`1. ${link(A)}`, `2. ${link(B, B)}`, link(A)]],
-  "a number in front of a title and its address": [`5. Tides ${A}\nHe sits`, `<ul>${items(copied("Tides"), "He sits")}</ul>`, [`5. Tides ${link(A)}`, "He sits"]],
+  "a number in front of a title and its address": [`5. Tides ${A}\nHe sits`, `<ul>${items(copied("Tides"), "He sits")}</ul>`, [`5. Tides ${link(A)}`, "He sits"], ["Write"]],
+  "outline scene numbers in front of a numbered list": [`12.1. ${A}\n12.2. ${B}`, `<ol>${TWO}</ol>`, [`12.1. ${link(A)}`, `12.2. ${link(B, B)}`]],
+  "outline scene numbers in front of a bulleted list": [`12.1. ${A}\n12.2. ${B}`, `<ul>${TWO}</ul>`, [`12.1. ${link(A)}`, `12.2. ${link(B, B)}`]],
+  "the initial A in front of a numbered list": [`A. ${A}\nHe sits`, `<ol>${items(copied("Smith"), "He sits")}</ol>`, [`A. ${link(A)}`, "He sits"]],
+  "the initial A in front of a bulleted list": [`A. ${A}\nHe sits`, `<ul>${items(copied("Smith"), "He sits")}</ul>`, [`A. ${link(A)}`, "He sits"]],
+  "the initial I in front of a bulleted list": [`I. ${A}\nHe sits`, `<ul>${items(copied("Smith"), "He sits")}</ul>`, [`I. ${link(A)}`, "He sits"]],
+  "a number on the first bullet alone": [`1. ${A}\nHe sits`, `<ul>${items(copied("Tides"), "He sits")}</ul>`, [`1. ${link(A)}`, "He sits"]],
+  "a number on the second bullet alone": [`Go\n2. ${A}`, `<ul>${items("Go", copied("Tides"))}</ul>`, ["Go", `2. ${link(A)}`]],
+  "a number on a bullet with no link": [`1. ${A}\n5. He sits`, `<ul>${items(copied("Tides"), "He sits")}</ul>`, [`1. ${link(A)}`, "5. He sits"]],
+  "the address of a blank link below a numbered list": [`1. ${A}\n2. ${B}\n${A}`, `<ol>${TWO}</ol><p>${copied(" ")}</p>`, [`1. ${link(A)}`, `2. ${link(B, B)}`, link(A)]],
+  "an address that is the title of another link": [`1. ${A}\n2. ${B}`, `<ol>${items(copied(A, "https://example.com/other"), copied("Boats", B))}</ol>`, [`1. ${link(A)}`, `2. ${link(B, B)}`]],
   "a number on a line without a link": [`1. Tides ${A}\n5. He sits`, `<ul>${items(copied("Tides"), "He sits")}</ul>`, [`1. Tides ${link(A)}`, "5. He sits"], ["Write"]],
   "a number behind a bullet": [`- 5. ${A}`, `<ul>${items(copied("Tides"))}</ul>`, [`- 5. ${link(A)}`]]
 };
