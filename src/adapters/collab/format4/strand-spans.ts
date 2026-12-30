@@ -10,6 +10,7 @@ export interface StrandSpan extends Region {
   id: string;
   key: string;
   after?: string | undefined;
+  held?: string;
   marker: number;
   delta: NativeDeltaItem[];
 }
@@ -54,14 +55,13 @@ export function strandIndex(narration: Format4Map<Format4Text>) {
         continue;
       }
       function record(span: StrandSpan) {
-        list.push(span);
         const byKey = index.get(span.id) ?? new Map<string, StrandSpan[]>();
         index.set(span.id, byKey);
         const group = byKey.get(key) ?? [];
         group.push(span);
         byKey.set(key, group);
       }
-      const list: StrandSpan[] = [];
+      const list: StrandSpan[] = [], markers = new Map<StrandSpan, Marker>();
       let offset = 0,
         current: StrandSpan | undefined;
       const ops: NativeDeltaItem[] = text.toDelta();
@@ -85,20 +85,33 @@ export function strandIndex(narration: Format4Map<Format4Text>) {
             end: offset + 1,
             delta: [],
           };
-          record(current);
+          list.push(current);
+          markers.set(current, op.insert);
           offset++;
         } else {
           if (!current) {
             // why: Concurrent prefix replacement and Undo can leave text before every surviving marker.
             const id = key.slice(key.indexOf("/") + 1);
             current = { id, key, text, marker: -1, start: 0, end: 0, delta: [] };
-            record(current);
+            list.push(current);
           }
           current.delta.push(op);
           offset += typeof op.insert === "string" ? op.insert.length : 1;
           current.end = offset;
         }
       }
+      let next: StrandSpan | undefined;
+      for (let i = list.length - 1; i >= 0; i--) {
+        const span = list[i] as StrandSpan, marker = next && markers.get(next);
+        // why: Undo of the upper of two competing prefixes leaves the old beat's start above the prefix that replaced
+        // it, with the rest of that beat below the prefix. The start then belongs to the prefix.
+        if (next && marker?.replaces === span.id && marker.replacesAfter === span.after) {
+          span.held = span.id;
+          span.id = next.id;
+        }
+        next = span;
+      }
+      list.forEach(record);
       cache.set(key, list);
       parses++;
     }
@@ -175,6 +188,12 @@ export function range(
   }
   for (const args of chunks.reverse()) edit(...args);
 }
+export function handOver(p: StrandSpan, id: string) {
+  const marker: Marker = { b: id, replaces: p.held ?? p.id };
+  if (p.after) marker.replacesAfter = p.after;
+  p.text.insertEmbed(Math.max(0, p.marker), marker, {});
+  if (p.marker >= 0) p.text.delete(p.marker + 1, 1);
+}
 export function partition(
   spans: readonly StrandSpan[],
   first: string,
@@ -185,17 +204,13 @@ export function partition(
   const edits = [];
   let i = 0;
   for (const p of spans) {
-    if (owner !== p.id) {
+    const end = base + p.end - p.start, first = cuts[i];
+    // why: a cut parts a start the prefix took over from that prefix, so the start gets a marker of its own
+    if (owner !== p.id || p.held !== undefined && first && first.offset <= end) {
       const id = owner;
-      edits.push(() => {
-        const marker: Marker = { b: id, replaces: p.id };
-        if (p.after) marker.replacesAfter = p.after;
-        p.text.insertEmbed(Math.max(0, p.marker), marker, {});
-        if (p.marker >= 0) p.text.delete(p.marker + 1, 1);
-      });
+      edits.push(() => handOver(p, id));
     }
-    const end = base + p.end - p.start;
-    for (let cut = cuts[i]; cut && cut.offset <= end; cut = cuts[++i]) {
+    for (let cut = first; cut && cut.offset <= end; cut = cuts[++i]) {
       const { offset, id } = cut,
         at = p.start + offset - base;
       const marker = id === p.id && owner !== p.id ? { b: id, after: owner } : { b: id };

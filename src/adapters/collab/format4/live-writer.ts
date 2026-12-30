@@ -22,7 +22,8 @@ import { beatKey, headingKey, orderEntry } from "./order.ts";
 import { visible } from "./reader.ts";
 import type { Format4Text } from "./runtime.ts";
 import type { Format4Session } from "./session.ts";
-import { partition } from "./strand-spans.ts";
+import { handOver, partition } from "./strand-spans.ts";
+import type { StrandSpan } from "./strand-spans.ts";
 import { ALLOC, structure } from "./undo-guard.ts";
 
 type Write = () => void;
@@ -90,6 +91,7 @@ function plan(s: Format4Session, script: StrandEditingScript, edit: NativeWriter
     list.push({ from, until, ...(insert && { insert }) });
     changes.set(text, list);
   }
+  const below = new Map<StrandSpan, string>();
   for (const change of edit.splices) {
     const pieces = nativeFlowPieces(script, change.id, change.name, change.from, change.to, change.visual);
     const first = pieces?.[0];
@@ -112,7 +114,15 @@ function plan(s: Format4Session, script: StrandEditingScript, edit: NativeWriter
       chunks.push({ boundary: chunk.heading ? undefined : chunk.boundary, prepared });
     }
     if (!chunks.length && change.from === change.to) continue;
-    const insertions = chunks;
+    const insertions = chunks, lowest = chunks.findLast(chunk => chunk.boundary)?.boundary;
+    if (lowest) {
+      const spans = s.spans.get(change.id);
+      const cut = spans.findIndex(span => span.text === first.text && span.start <= first.from && first.from <= span.end);
+      const upper = spans[cut];
+      if (!upper) return null;
+      if (upper.held !== undefined && !below.has(upper)) below.set(upper, upper.id);
+      for (const span of spans.slice(cut + 1)) below.set(span, lowest);
+    }
     splice(first.text, first.from, first.until, () => {
       let at = first.from;
       for (const chunk of insertions) {
@@ -121,6 +131,13 @@ function plan(s: Format4Session, script: StrandEditingScript, edit: NativeWriter
       }
     });
     for (const piece of pieces.slice(1)) splice(piece.text, piece.from, piece.until);
+  }
+  for (const [span, id] of below) {
+    const at = Math.max(0, span.marker), list = changes.get(span.text) ?? [];
+    const change = { from: at, until: at, insert: () => handOver(span, id) };
+    // why: writes at one place run in list order. A new marker at the very start goes in after the words cut there; any
+    // other one before a cut at the end of the piece above moves it.
+    changes.set(span.text, span.marker < 0 ? [...list, change] : [change, ...list]);
   }
   for (const id of edit.removeBeats) {
     if (!script.reader.hasBeatMarker(id)) return null;
