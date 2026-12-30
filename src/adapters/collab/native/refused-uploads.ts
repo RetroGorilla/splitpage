@@ -5,7 +5,7 @@ const ROOM_TRIES_MS = [500, 5_000, 30_000];
 
 export function createRefusedUploads(tell: ((sha: string, reason: PictureRefusal) => void) | undefined, retry: () => void, ended: AbortSignal) {
   const settled = new Set<string>();
-  // why: a reconnect tries a refused upload again, but the picture stays unshared until one succeeds
+  // why: a try for room sends a refused upload again, but the picture stays unshared until one succeeds
   const unshared = new Map<string, { reason: PictureRefusal; bytes: number }>();
   let tries: number[] = [];
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -58,7 +58,6 @@ export function createRefusedUploads(tell: ((sha: string, reason: PictureRefusal
       const refused = shownRefusals()[0]?.[1].reason;
       return Object.freeze({ ...transfers, ...(refused && { refused }) });
     },
-    tell() { for (const [sha, { reason }] of shownRefusals()) tell?.(sha, reason); },
-    reconnect() { settled.clear(); }
+    tell() { for (const [sha, { reason }] of shownRefusals()) tell?.(sha, reason); }
   };
 }

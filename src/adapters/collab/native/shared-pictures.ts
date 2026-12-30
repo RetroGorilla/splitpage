@@ -26,8 +26,7 @@ export function startSharedPictures(http: PictureHttp, store: Pick<BlobStore, "h
   let lastStorageFailed = false;
   let current = new Set<string>();
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let workingOn: string | undefined;
-  let reconnectGeneration = 0;
+  let working = false;
   let retryGeneration = 0;
 
   const available = store.isDurable;
@@ -111,7 +110,6 @@ export function startSharedPictures(http: PictureHttp, store: Pick<BlobStore, "h
 
   async function download(sha: string, requestSignal: AbortSignal = authorized) {
     if (requestSignal.aborted) return;
-    const generation = reconnectGeneration;
     setItemKind(sha, "downloading");
     const bytes = await http.download(sha, requestSignal, progress).catch(() => "retry" as const);
     if (requestSignal.aborted) return;
@@ -137,7 +135,7 @@ export function startSharedPictures(http: PictureHttp, store: Pick<BlobStore, "h
     await storePicture(sha, requestSignal);
     if (requestSignal.aborted) return;
     progress?.();
-    if (generation === reconnectGeneration && current.has(sha)) relayConfirmed.add(sha);
+    if (current.has(sha)) relayConfirmed.add(sha);
     if (transferDone(sha)) {
       pending.delete(sha);
       emitCounts();
@@ -169,12 +167,10 @@ export function startSharedPictures(http: PictureHttp, store: Pick<BlobStore, "h
     }
     if (available(sha)) changed();
     if (transferDone(sha) || !available(sha)) return;
-    const generation = reconnectGeneration;
     if (recheck.has(sha)) {
       const verified = await http.verify(sha, requestSignal).catch(() => false);
       if (requestSignal.aborted) return;
       if (verified === "access") return handleAccessRefused();
-      if (generation !== reconnectGeneration) return;
       recheck.delete(sha);
       if (verified) { relayConfirmed.add(sha); refusedUploads.record(sha, "stored", 0); return; }
     }
@@ -188,14 +184,13 @@ export function startSharedPictures(http: PictureHttp, store: Pick<BlobStore, "h
       handleAccessRefused();
       return;
     }
-    if (generation !== reconnectGeneration) return;
     if (outcome === "stored") relayConfirmed.add(sha);
     if (outcome !== "retry") refusedUploads.record(sha, outcome, local.byteLength);
   }
 
   function schedule() {
     clearTimeout(timer);
-    if (workingOn || authorized.aborted) return;
+    if (working || authorized.aborted) return;
     let next = Infinity;
     for (const item of pending.values()) next = Math.min(next, item.due);
     if (Number.isFinite(next)) timer = setTimeout(() => { void run(); }, Math.max(0, next - Date.now()));
@@ -206,19 +201,19 @@ export function startSharedPictures(http: PictureHttp, store: Pick<BlobStore, "h
     if (!entry) return schedule();
     const [sha, item] = entry;
     const generation = retryGeneration;
-    workingOn = sha;
+    working = true;
     try {
       await process(sha, AbortSignal.any([authorized, item.cancel.signal]));
     } finally {
       if (authorized.aborted) {
-        workingOn = undefined;
+        working = false;
       } else {
         const finished = transferDone(sha) && pending.get(sha) === item;
         if (finished) pending.delete(sha);
         emitCounts();
         const backoff = Math.min(30_000, 500 * 2 ** item.attempts++);
         if (generation === retryGeneration) item.due = Date.now() + backoff;
-        workingOn = undefined;
+        working = false;
         schedule();
         if (finished) changed();
       }
@@ -283,17 +278,6 @@ export function startSharedPictures(http: PictureHttp, store: Pick<BlobStore, "h
         if (requestSignal.aborted) return;
         if (!store.has(sha) && !rejected.has(sha)) await download(sha, requestSignal);
       }
-    },
-    reconnect() {
-      if (authorized.aborted) return;
-      reconnectGeneration++;
-      retryGeneration++;
-      for (const sha of [...relayConfirmed, workingOn]) if (sha) recheck.add(sha);
-      relayConfirmed.clear();
-      refusedUploads.reconnect();
-      for (const item of pending.values()) item.due = 0;
-      track(current, refusedUploads.used());
-      changed();
     },
     stop() {
       lifetime.abort();
