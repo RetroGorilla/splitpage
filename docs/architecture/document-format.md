@@ -31,6 +31,7 @@ Names are plain text, limited to 200 code points. See
     // "location": { "kind": "path", "path": "C:\\Videos\\clip.mp4" }; an older build drops it
     // or, for a copy in the "<script name> files" folder beside the script,
     // "location": { "kind": "bundled", "name": "clip (2).mp4" }
+    // a shared script is given no "location": sharing, a pasted beat and a beat put back leave it out
     // a poster link's item's imageRef is its still: a file's first frame, or
     // a YouTube/Vimeo link's fetched thumbnail (#141) — an ordinary blob
     "moreImages": [{ "imageRef": { /* as above */ }, "name": "…", "links": [ /* as imageLinks */ ] }],
