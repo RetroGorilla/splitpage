@@ -303,6 +303,60 @@ test("every reader takes the narration over the music and effects under Audio, w
   await assertColumns(["Visual", "Audio:", "Dialogue"], beats(SHOTS, MUSIC, NARRATION), 0, 2);
 });
 
+test("every reader takes Picture and Words as the headings, in either order and beside notes or numbers", async () => {
+  const notes = ["check the mic", ""], numbers = ["1", "2"];
+  for (const picture of ["Picture", "Pictures", "PICTURE"]) {
+    await assertColumns([picture, "Words"], beats(SHOTS, NARRATION), 0, 1);
+    await assertColumns(["Words", picture], beats(NARRATION, SHOTS), 1, 0);
+    await assertColumns([picture, "Words", "Notes"], beats(SHOTS, NARRATION, notes), 0, 1);
+    await assertColumns(["#", picture, "Words"], beats(numbers, SHOTS, NARRATION), 1, 2);
+  }
+});
+
+const byPosition = async (rows, names, visual = 0, spoken = 1) => {
+  for (const name of names) {
+    assert.deepEqual(plainRows(await readers[name](rows)), rows.map(row => ({ v: row[visual], a: row[spoken] })), name + ": " + JSON.stringify(rows));
+  }
+};
+
+test("a first beat made of words other readers know as headings is kept", async () => {
+  for (const first of [["Camera", "Copy"], ["Action", "Speech"], ["Picture", "Copy"], ["Camera", "Words"], ["Picture", "Morning, everyone."], ["Harbour", "Words"]]) {
+    await byPosition([first, ["Control room", "Stand by."]], ["sheet", "markdown"]);
+    await byPosition([[...first, "Go"], ["Control room", "Stand by.", "Wait"]], ["markdown"]);
+    assert.deepEqual(plainRows(readers.sheet([[...first, "Go"], ["Control room", "Stand by.", "Wait"]])),
+      [{ v: first[0], a: first[1] + " Go" }, { v: "Control room", a: "Stand by. Wait" }], first.join(" | "));
+  }
+  await byPosition([["Picture", "Words", "Go"], ["Control room", "Stand by.", "Wait"]], ["markdown", "word"]);
+});
+
+test("a countdown or a numbered Scene or Shot column stays the visual", async () => {
+  const cutaways = ["Crowd", "Clock"];
+  for (const [name, cells] of [["Visual", ["10", "9"]], ["Scene", ["1", "2"]], ["Scene", ["101A", ""]], ["Shot", ["1", "2"]], ["Scene", ["Harbour", "2"]]]) {
+    for (const reader of ["sheet", "markdown"]) {
+      assert.deepEqual(plainRows(await readers[reader]([[name, "B-roll", "Audio"], ...beats(cells, cutaways, NARRATION)])),
+        cells.map((v, at) => ({ v, a: NARRATION[at] })), reader + ": " + name + " " + cells);
+      assert.deepEqual(plainRows(await readers[reader]([[name, "Picture", "Audio"], ...beats(cells, ["", ""], NARRATION)])),
+        cells.map((v, at) => ({ v, a: NARRATION[at] })), reader + ": " + name + " beside Picture " + cells);
+    }
+  }
+});
+
+test("a Words column that holds a count, or stands beside another column of words, does not replace the spoken text", async () => {
+  for (const counts of [["2", "1"], ["\u2014", "1"], ["1,204", "~12"], ["12 words", "9 words"]]) {
+    const body = beats(SHOTS, NARRATION, counts);
+    for (const name of ["sheet", "markdown", "csv"]) {
+      assert.deepEqual(plainRows(await readers[name]([["Visual", "Spoken text", "Words"], ...body])),
+        body.map(([v, a]) => ({ v, a })), name + ": " + counts);
+    }
+    await byPosition([["Visual", "Spoken text", "Words"], ...body], ["word"]);
+    await byPosition([["Picture", "Spoken text", "Words"], ...body], ["markdown", "word"]);
+    await byPosition([["Picture", "Words"], ...beats(SHOTS, counts)], ["sheet", "markdown", "word"]);
+  }
+  await byPosition([["Picture", "Spoken text", "Words"], ...beats(SHOTS, NARRATION, INTERVIEW)], ["markdown", "word"]);
+  assert.deepEqual(plainRows(readers.csv([["Picture", "Spoken text", "Words"], ...beats(SHOTS, NARRATION, INTERVIEW)])),
+    beats(SHOTS, NARRATION).map(([v, a]) => ({ v, a })));
+});
+
 test("a few filled cells do not beat an Audio column that holds the narration", async () => {
   for (const [name, cells] of [
     ["Dialogue", ["Sam: Hi", ""]], ["Script", ["p. 3", ""]], ["Script", ["p. 3", "p. 4"]], ["VO", ["Yes", "Yes"]],

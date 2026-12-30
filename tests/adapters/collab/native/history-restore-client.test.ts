@@ -11,7 +11,7 @@ import { createSharedHistory } from "../../../../src/bootstrap/wiring/shared-his
 import { HISTORY_RESTORE_PROTOCOL } from "../../../../shared/collaboration-restore.ts";
 import { installRealHistoryWorker } from "./history-worker-harness.ts";
 import { eventResult } from "./indexeddb-fixture.ts";
-import { anchor, seed, written } from "./restore-harness.ts";
+import { anchor, relaySeed, written } from "./restore-harness.ts";
 import { serverHarness, storedState } from "./server-harness.ts";
 import { RELAY_MAX_PAYLOAD_BYTES } from "../../../../shared/collaboration-transfer.ts";
 
@@ -37,7 +37,7 @@ async function setup(t: TestContext) {
   const kit = serverHarness(t);
   const run = kit.launch();
   const port = await run.port();
-  const { scriptId, owner, guest } = await run.createScriptWithCredentials(randomUUID(), seed());
+  const { scriptId, owner, guest } = await run.createScriptWithCredentials(randomUUID(), relaySeed());
   assert.ok(owner && guest);
   const origin = `http://127.0.0.1:${port}`;
   const ownerHttp = sharedHistoryHttp(origin, scriptId, owner.token);

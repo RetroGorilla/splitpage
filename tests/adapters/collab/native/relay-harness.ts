@@ -7,12 +7,11 @@ import { Server } from "@hocuspocus/server";
 import type { ServerConfiguration } from "@hocuspocus/server";
 import { createDecoder, readVarString, readVarUint } from "lib0/decoding";
 import { WebSocket, WebSocketServer } from "ws";
-import { openNativeRelay } from "../../../../src/adapters/collab/native/relay.ts";
+import { openFormat4LiveSession } from "../../../../src/adapters/collab/format4/live-session.ts";
+import { openFormat4Relay } from "../../../../src/adapters/collab/format4/relay.ts";
 import type { NativeRelayEvent } from "../../../../src/adapters/collab/native/relay.ts";
-import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
 import type { NativeSessionSource } from "../../../../src/adapters/collab/native/editing-session.ts";
-import { cells } from "./helpers.ts";
-import { AT } from "./record-harness.ts";
+import { EMPTY_COPY, sharedSeed } from "./shared-seed.ts";
 import { structureScript } from "./structure-harness.ts";
 
 const LOOPBACK = "127.0.0.1";
@@ -21,10 +20,7 @@ const TOKEN = "test-token";
 const sessionOptions = { actor: "writer", sanitize: (text: unknown) => typeof text === "string" ? text : "" };
 
 export function seedRelaySession() {
-  return openNativeSession({
-    kind: "document", document: structureScript({ R: "word" }),
-    conversion: { cells, creation: "seed", at: AT, by: "writer" }
-  }, sessionOptions);
+  return openFormat4LiveSession({ kind: "state", state: sharedSeed(structureScript({ R: "word" })) }, sessionOptions);
 }
 
 const CLOSED_WHILE_CONNECTING = "WebSocket was closed before the connection was established";
@@ -89,9 +85,9 @@ export async function openRelayFixture(t: TestContext, options: Partial<ServerCo
     },
     copy(address = url, source: NativeSessionSource = { kind: "empty" }, onEvent?: (event: NativeRelayEvent) => void, now?: () => number) {
       const events: NativeRelayEvent[] = [];
-      const session = openNativeSession(source, sessionOptions);
+      const session = openFormat4LiveSession(source.kind === "empty" ? EMPTY_COPY : source, sessionOptions);
       session.subscribe(() => signals.notify());
-      const relay = openNativeRelay(session, {
+      const relay = openFormat4Relay(session, {
         url: address, name: NAME, token: TOKEN, sessionOptions, ...now && { now },
         onEvent(event) {
           if (event.kind === "session-replaced") event.session.subscribe(() => signals.notify());

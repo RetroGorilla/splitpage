@@ -2,7 +2,7 @@ import { archivedBeats } from "../../core/document/archive.ts";
 import { shiftBeatsTarget } from "../../application/commands/rows.ts";
 import { cloneState } from "../../core/document/clone.ts";
 import type { openNativeSession } from "../../adapters/collab/native/session.ts";
-import type { NativeMoveBlock } from "../../adapters/collab/native/move-commands.ts";
+import type { NativeMoveBlock } from "../../adapters/collab/native/session-edits.ts";
 import type { NativeUndoSelectionInput } from "../../adapters/collab/native/text-commands.ts";
 import type { CommandOutcome, DocumentStructureIntent } from "../../application/session/document-session.ts";
 import type { ReportPort } from "../../application/session/ports.ts";

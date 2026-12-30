@@ -16,7 +16,7 @@ import type { Plan, Replay, Stamp, CommandOutcome } from "../../../application/s
 import { format4Extras } from "./runtime.ts";
 import { applyOwnerSync, planOwnerSync, snapshotOwners } from "../../../core/production/owners.ts";
 import { createProductionReaders } from "../../../core/production/readers.ts";
-import { mentionedTagKeys, separatePlaces } from "../../../core/production/separate-places.ts";
+import { archivedTagKeys, mentionedTagKeys, separatePlaces } from "../../../core/production/separate-places.ts";
 import { noFreeze } from "../../../core/document/freeze.ts";
 import type { ProductionReaders } from "../../../core/production/ports.ts";
 import { toHtml } from "../../../core/text/html.ts";
@@ -33,12 +33,12 @@ import { nativeBusy, nativeCallbackGuard } from "../native/script.ts";
 import type { StrandEditingScript } from "../native/script.ts";
 import { followCommentCopies } from "./comment-copies.ts";
 import { openEditingSession } from "../native/editing-session.ts";
-import type { SessionEdits, NativeSessionOptions, NativeSessionSource } from "../native/editing-session.ts";
+import type { NativeSessionOptions, NativeSessionSource } from "../native/editing-session.ts";
 import { nativeAvailability, nativeLiveRange, nativeRangeSnapshot, encodeNativeEditStamp, writeNativeEditStamp } from "../native/text-commands.ts";
 import type { NativeTextRange, NativeEditStamp } from "../native/text-commands.ts";
 import { openEditingUndo } from "../native/undo-commands.ts";
 import { encodeNativeValue, mintNativeId, nativeFieldKey, nativeGalleryOf, sameNativeValue } from "../native/values.ts";
-import type { NativeWriterEdit } from "../native/writer-edit.ts";
+import type { NativeWriterEdit, SessionEdits } from "../native/session-edits.ts";
 import { allocate, beforeBlock, createHeading, joinBeats, mendNarration, moveBlocks, removeHeading, splitBeat } from "./commands.ts";
 import { startFormat4Document } from "./convert.ts";
 import { cueItems } from "./cue-items.ts";
@@ -90,6 +90,16 @@ function add(script: LiveScript, index: number, content: Omit<NativeWriterEdit["
   return result.kind === "written" ? { kind: "written", created } as const : refused("text");
 }
 
+// why: a removed heading keeps its place in the stored order, so a beat of that scene returns there, and never
+// above the first scene, where it would stand outside every scene
+function sceneStart({ engine, reader }: LiveScript, scene: string) {
+  const order = reader.outline(), heading = order.findIndex(entry => entry.kind === "heading" && entry.id === scene);
+  if (heading >= 0) return heading + 1;
+  const keys = [...engine.order.ids()], above = new Set(keys.slice(0, Math.max(0, keys.indexOf(headingKey(scene)))));
+  const last = order.findLastIndex(entry => entry.kind === "row" && above.has(beatKey(entry.id)));
+  return last >= 0 ? last + 1 : Math.max(0, order.findIndex(entry => entry.kind === "row"));
+}
+
 const edits: SessionEdits<LiveScript> = {
   applyNativeWriterEdit(script, edit, stamp, body) {
     return available(script) ?? writeFlow(script.engine, script, edit, stamp, body);
@@ -112,14 +122,20 @@ const edits: SessionEdits<LiveScript> = {
     if (denied) return denied;
     if (!saved) return refused("missing");
     const order = script.reader.outline(), { left, right, scene } = saved.placement;
-    const after = order.findIndex(entry => entry.kind === "row" && entry.id === left);
-    const before = order.findIndex(entry => entry.kind === "row" && entry.id === right);
-    const heading = order.findIndex(entry => entry.kind === "heading" && entry.id === scene);
+    const start = scene === null ? 0 : sceneStart(script, scene);
+    const known = scene === null ? order[0]?.kind === "row" : script.engine.order.winner.has(headingKey(scene));
+    const sceneAt = (at: number) => order.slice(0, at).findLast(entry => entry.kind === "heading")?.id;
+    // why: a neighbour that has since moved to another scene would take the beat out of its own
+    const beside = (id: string | null) => {
+      const at = order.findIndex(entry => entry.kind === "row" && entry.id === id);
+      return known && sceneAt(at) !== sceneAt(start) ? -1 : at;
+    };
+    const after = beside(left), before = beside(right);
     const writes: (() => void)[] = [];
     let beat;
     try { beat = planNativeSavedRecords(script, saved, writes); } catch { return refused("stored"); }
     const { narration, visual, fields } = beat;
-    return add(script, after >= 0 ? after + 1 : before >= 0 ? before : heading + 1, { narration, visual, fields }, undefined, undefined, writes);
+    return add(script, after >= 0 ? after + 1 : before >= 0 ? before : start, { narration, visual, fields }, undefined, undefined, writes);
   },
   splitNativeVisual(script, id, expected, shownFrom, shownTo, stamp) {
     const denied = available(script);
@@ -164,7 +180,6 @@ const edits: SessionEdits<LiveScript> = {
     if (issue) return refused(issue);
     return joinBeats(s, upper, lower, glue) ? written : refused("above");
   },
-  unjoinNativeRow: script => available(script) ?? refused("missing"),
   removeNativeRows(script, ids) {
     const denied = available(script);
     if (denied) return denied;
@@ -365,8 +380,8 @@ function standaloneWrites(script: LiveScript) {
       const visual = target.field === "visualText", id = row.id;
       const field = visual ? "visualText" : "audioText";
       const from = cells(row[field] ?? "");
-      const places = separatePlaces(before.productionTags, () => mentionedTagKeys(script.reader.rows().flatMap(item => [item.visual, item.narration])),
-        () => mintNativeId(doc, "t"));
+      const places = separatePlaces(before.productionTags, () => new Set([...archivedTagKeys(before), ...mentionedTagKeys(script.reader.rows().flatMap(item => [item.visual, item.narration]))]),
+        () => mintNativeId(doc, "t") + "-" + String(places.tags().length));
       const to = places.separate(from, cells(copy[field] ?? ""));
       tags.push(...places.tags());
       return writeFlow(engine, script, {
@@ -538,6 +553,7 @@ export function openFormat4LiveSession(source: Exclude<NativeSessionSource, { ki
   return openEditingSession<LiveScript>(options, () => {
     const engine = source.kind === "loaded" ? attachFormat4Session(source.doc, declareFormat4Roots(source.doc))
       : source.kind === "document" ? startFormat4Document(source.document, source.conversion.cells) : createFormat4Session(source.state);
+    engine.showsPlaces = !!standalone;
     const { doc, roots, undoManager } = engine;
     try {
       if (roots.meta.get("format") !== FORMAT4_VERSION || "state" in source && !Y.snapshotContainsUpdate(Y.snapshot(doc), source.state) ||
@@ -579,5 +595,5 @@ export function openFormat4LiveSession(source: Exclude<NativeSessionSource, { ki
       doc.destroy();
       throw error;
     }
-  }, edits, script => script);
+  }, edits);
 }

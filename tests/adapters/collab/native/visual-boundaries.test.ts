@@ -1,19 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import * as Y from "yjs";
-import { prepareNativeHistoryRestore } from "../../../../src/adapters/collab/native/restore.ts";
-import { declareNativeRoots } from "../../../../src/adapters/collab/native/roots.ts";
-import { convertedScript } from "./helpers.ts";
+import { sharedState } from "./helpers.ts";
 import { noticeCopy, noticeDeliver, noticeRange } from "./notice-harness.ts";
 import { structureScript } from "./structure-harness.ts";
 
 type Copy = ReturnType<typeof noticeCopy>;
 
 function seed(visual = "Look at the lamp", second = "", third = "") {
-  const script = convertedScript(structureScript({ A: "One", B: "Two", C: "Three" }, { A: visual, B: second, C: third }));
-  const state = Y.encodeStateAsUpdate(script.doc);
-  script.doc.destroy();
-  return state;
+  return sharedState(structureScript({ A: "One", B: "Two", C: "Three" }, { A: visual, B: second, C: third }));
 }
 
 const text = (writer: Copy) => writer.document().rows.map(row => row.visualText);
@@ -38,33 +32,37 @@ function reopens(writer: Copy) {
   finally { reopened.close(); }
 }
 
+// why: Format 4 copies the words after a cut to the new beat, so two unseen cuts of one Visual show those words twice
 for (const [a, b] of [[2, 3], [3, 2]] as const) {
-  for (const second of [5, 8]) {
-    test(`two offline Visual cuts keep every word once, including Undo and Redo (${a}, ${b} at ${second})`, t => {
+  const byWriter = <T>(left: T, right: T): readonly T[] => a < b ? [left, right] : [right, left];
+
+  for (const [second, lower] of [[5, "at the lamp"], [8, "the lamp"]] as const) {
+    test(`two offline Visual cuts each keep their own lower part, including Undo and Redo (${a}, ${b} at ${second})`, t => {
       const bytes = seed(), left = noticeCopy(bytes, a), right = noticeCopy(bytes, b);
       t.after(left.close);
       t.after(right.close);
       const early = split(left, 5), late = split(right, second);
       sync(left, right);
-      assert.deepEqual(text(left), second === 5 ? ["Look ", "", "at the lamp", "", ""] : ["Look ", "at ", "the lamp", "", ""]);
-      if (second === 8) assert.deepEqual(left.document().rows.map(row => row.id), ["A", early, late, "B", "C"]);
+      assert.deepEqual(text(left), ["Look ", ...byWriter("at the lamp", lower), "", ""]);
+      assert.deepEqual(left.document().rows.map(row => row.id), ["A", ...byWriter(early, late), "B", "C"]);
       const whole = left.document();
       reopens(left);
       assert.equal(left.commands.undo().kind, "written");
       sync(left, right);
-      assert.deepEqual(text(left), second === 5 ? ["Look ", "at the lamp", "", ""] : ["Look at ", "the lamp", "", ""]);
+      assert.deepEqual(text(left), ["Look at the lamp", lower, "", ""]);
       assert.equal(right.commands.undo().kind, "written");
       sync(right, left);
-      assert.deepEqual(text(right), ["Look at the lamp", "", ""]);
+      assert.deepEqual(text(right), ["Look at the lamp" + lower, "", ""]);
       assert.equal(right.commands.redo().kind, "written");
       sync(right, left);
+      assert.deepEqual(text(right), ["Look at the lamp", lower, "", ""]);
       assert.equal(left.commands.redo().kind, "written");
       sync(left, right);
       assert.deepEqual(left.document(), whole);
     });
   }
 
-  test(`an offline Visual edit stays with its character and survives reversal of a cut (${a}, ${b})`, t => {
+  test(`a letter typed offline in the half a Visual cut moves stays in the upper beat until the cut is undone (${a}, ${b})`, t => {
     const bytes = seed(), writer = noticeCopy(bytes, a), peer = noticeCopy(bytes, b);
     t.after(writer.close);
     t.after(peer.close);
@@ -73,20 +71,21 @@ for (const [a, b] of [[2, 3], [3, 2]] as const) {
     const child = split(writer, 5);
     assert.equal(peer.commands.typeText(noticeRange(peer, "A", "visual", 9), "X", {}).kind, "written");
     sync(peer, writer);
-    assert.deepEqual(text(writer), ["Look ", "at tXhe lamp", "", ""]);
-    assert.equal(peer.presenceOffset(child, "visualText", cursor), 5);
-    assert.equal(peer.presenceOffset("A", "visualText", cursor), null);
+    assert.deepEqual(text(writer), ["Look X", "at the lamp", "", ""]);
+    assert.equal(peer.presenceOffset(child, "visualText", cursor), null);
+    assert.equal(peer.presenceOffset("A", "visualText", cursor), 6);
     assert.equal(writer.commands.undo().kind, "written");
     sync(writer, peer);
     assert.deepEqual(text(peer), ["Look at tXhe lamp", "", ""]);
     assert.equal(writer.commands.redo().kind, "written");
     sync(writer, peer);
+    assert.deepEqual(text(peer), ["Look X", "at the lamp", "", ""]);
     assert.equal(peer.commands.undo().kind, "written");
     sync(peer, writer);
     assert.deepEqual(text(writer), ["Look ", "at the lamp", "", ""]);
   });
 
-  test(`consecutive cuts in one copy surround a cut from a peer (${a}, ${b})`, t => {
+  test(`consecutive cuts in one copy stay together beside a cut from a peer (${a}, ${b})`, t => {
     const bytes = seed(), writer = noticeCopy(bytes, a), peer = noticeCopy(bytes, b);
     t.after(writer.close);
     t.after(peer.close);
@@ -94,11 +93,11 @@ for (const [a, b] of [[2, 3], [3, 2]] as const) {
     split(writer, 3, child);
     split(peer, 12);
     sync(peer, writer);
-    assert.deepEqual(text(peer), ["Look ", "at ", "the ", "lamp", "", ""]);
+    assert.deepEqual(text(peer), ["Look ", ...byWriter(["at ", "the lamp"], ["lamp"]).flat(), "", ""]);
     reopens(writer);
   });
 
-  test(`a peer insertion after the moved break stays on the right through Undo (${a}, ${b})`, t => {
+  test(`a peer insertion after the moved break stays on the right, and keeps a beat of its own after Undo (${a}, ${b})`, t => {
     const writer = noticeCopy(seed("Wide", "shot"), a);
     t.after(writer.close);
     assert.equal(writer.commands.joinRow("B", "A", " ").kind, "written");
@@ -110,13 +109,13 @@ for (const [a, b] of [[2, 3], [3, 2]] as const) {
     assert.deepEqual(text(writer), ["Wi", "de<br>Xshot", ""]);
     assert.equal(writer.commands.undo().kind, "written");
     sync(writer, peer);
-    assert.deepEqual(text(writer), ["Wide<br>Xshot", ""]);
+    assert.deepEqual(text(writer), ["Wide<br>shot", "X", ""]);
     assert.equal(writer.commands.redo().kind, "written");
     sync(writer, peer);
     assert.deepEqual(text(writer), ["Wi", "de<br>Xshot", ""]);
   });
 
-  test(`consecutive joined cuts remain ordered beside an independent cut (${a}, ${b})`, t => {
+  test(`consecutive joined cuts stay together beside an independent cut (${a}, ${b})`, t => {
     const writer = noticeCopy(seed("Wide", "shot"), a);
     t.after(writer.close);
     assert.equal(writer.commands.joinRow("B", "A", " ").kind, "written");
@@ -126,22 +125,23 @@ for (const [a, b] of [[2, 3], [3, 2]] as const) {
     split(writer, 2, child);
     split(peer, 6);
     sync(peer, writer);
-    assert.deepEqual(text(writer), ["Wi", "de", "<br>s", "hot", ""]);
+    const cut = ["Wi", ...byWriter(["de", "<br>shot"], ["hot"]).flat(), ""];
+    assert.deepEqual(text(writer), cut);
     reopens(peer);
     assert.equal(writer.commands.undo().kind, "written");
     sync(writer, peer);
-    assert.deepEqual(text(peer), ["Wi", "de<br>s", "hot", ""]);
+    assert.deepEqual(text(peer), ["Wi", ...byWriter("de<br>shot", "hot"), ""]);
     assert.equal(writer.commands.redo().kind, "written");
     sync(writer, peer);
-    assert.deepEqual(text(writer), ["Wi", "de", "<br>s", "hot", ""]);
+    assert.deepEqual(text(writer), cut);
   });
 
-  test(`rejoining a whole Visual after a zero cut preserves concurrent suffix ownership (${a}, ${b})`, t => {
+  test(`rejoining a whole Visual after a zero cut keeps each later cut's lower part whole (${a}, ${b})`, t => {
     const seedCopy = noticeCopy(seed("Wide", "shot"), 4);
     t.after(seedCopy.close);
     assert.equal(seedCopy.commands.joinRow("B", "A", " ").kind, "written");
     const child = split(seedCopy, 0);
-    assert.equal(seedCopy.commands.joinRow(child, "B", " ").kind, "written");
+    assert.equal(seedCopy.commands.joinRow(child, "A", " ").kind, "written");
     assert.deepEqual(text(seedCopy), ["Wide<br>shot", ""]);
     const bytes = seedCopy.encodeState(), left = noticeCopy(bytes, a), right = noticeCopy(bytes, b);
     t.after(left.close);
@@ -149,14 +149,15 @@ for (const [a, b] of [[2, 3], [3, 2]] as const) {
     split(left, 2);
     split(right, 1);
     sync(left, right);
-    assert.deepEqual(text(left), ["W", "i", "de<br>shot", ""]);
+    const cut = ["W", ...byWriter("de<br>shot", "ide<br>shot"), ""];
+    assert.deepEqual(text(left), cut);
     reopens(right);
     assert.equal(left.commands.undo().kind, "written");
     sync(left, right);
-    assert.deepEqual(text(left), ["W", "ide<br>shot", ""]);
+    assert.deepEqual(text(left), ["Wde<br>shot", "ide<br>shot", ""]);
     assert.equal(left.commands.redo().kind, "written");
     sync(left, right);
-    assert.deepEqual(text(left), ["W", "i", "de<br>shot", ""]);
+    assert.deepEqual(text(left), cut);
   });
 
   test(`two writers cut a joined Visual across three fields (${a}, ${b})`, t => {
@@ -171,12 +172,12 @@ for (const [a, b] of [[2, 3], [3, 2]] as const) {
         split(left, x);
         split(right, y);
         sync(left, right);
-        const words = "Wide\nshot\nnow", low = Math.min(x, y), high = Math.max(x, y);
+        const words = "Wide\nshot\nnow", upper = words.slice(0, Math.min(x, y));
         const html = (value: string) => value.replaceAll("\n", "<br>");
-        assert.deepEqual(text(left), [words.slice(0, low), words.slice(low, high), words.slice(high)].map(html));
+        assert.deepEqual(text(left), [upper, ...byWriter(words.slice(x), words.slice(y))].map(html));
         assert.equal(left.commands.undo().kind, "written");
         sync(left, right);
-        assert.deepEqual(text(right), [words.slice(0, y), words.slice(y)].map(html));
+        assert.deepEqual(text(right), [upper + words.slice(x), words.slice(y)].map(html));
       } finally { left.close(); right.close(); }
     }
   });
@@ -188,7 +189,7 @@ test("splitting rejoined sections keeps the new suffix together across three sou
   assert.equal(writer.commands.joinRow("C", "B", " ").kind, "written");
   assert.equal(writer.commands.joinRow("B", "A", " ").kind, "written");
   const child = split(writer, 2);
-  assert.equal(writer.commands.joinRow(child, "C", " ").kind, "written");
+  assert.equal(writer.commands.joinRow(child, "A", " ").kind, "written");
   assert.deepEqual(text(writer), ["Wi<br>de<br>shot<br>now"]);
   split(writer, 1);
   assert.deepEqual(text(writer), ["W", "i<br>de<br>shot<br>now"]);
@@ -227,36 +228,4 @@ test("closing and renaming a shot in a Visual section leaves the neighboring sec
   reopens(writer);
   assert.equal(writer.commands.undo().kind, "written");
   assert.match(text(writer)[1] ?? "", /Desk$/);
-});
-
-test("history can switch between versions before and after a Visual selection split", t => {
-  const writer = noticeCopy(seed(), 200000);
-  t.after(writer.close);
-  const before = Y.encodeSnapshotV2(Y.snapshot(writer.ydoc));
-  split(writer, 5, "A", 8);
-  const after = Y.encodeSnapshotV2(Y.snapshot(writer.ydoc));
-  const restore = (marker: Uint8Array) => {
-    const { update } = prepareNativeHistoryRestore(writer.encodeState(), marker);
-    assert.ok(update);
-    Y.applyUpdate(writer.ydoc, update, "peer");
-    reopens(writer);
-  };
-  restore(before);
-  assert.deepEqual(text(writer), ["Look at the lamp", "", ""]);
-  restore(after);
-  assert.deepEqual(text(writer), ["Look ", "the lamp", "", ""]);
-});
-
-test("the original Visual sequence retains every character identity without storing a second suffix", t => {
-  const writer = noticeCopy(seed("x".repeat(4096)), 2);
-  t.after(writer.close);
-  const roots = declareNativeRoots(writer.ydoc), original = roots.visuals.get("A");
-  assert.ok(original);
-  const point = Y.createRelativePositionFromTypeIndex(original, 3072);
-  const size = writer.encodeState().length;
-  const child = split(writer, 2048);
-  assert.equal(roots.visuals.get(child)?.length, 0);
-  assert.equal(original.length, 4097);
-  assert.deepEqual(Y.createRelativePositionFromTypeIndex(original, 3073), point);
-  assert.ok(writer.encodeState().length - size < 1024);
 });

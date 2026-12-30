@@ -13,7 +13,7 @@ import { decodeNativePendingEdits, encodeNativePendingEdits } from "../../../../
 import { prepareNativeHistoryRestore } from "../../../../src/adapters/collab/native/restore.ts";
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
 import { encodeNativeValue, nativeFieldKey } from "../../../../src/adapters/collab/native/values.ts";
-import { cells, convertedScript } from "../native/helpers.ts";
+import { cells } from "../native/helpers.ts";
 import { fixture } from "../native/local-store-fixture.ts";
 import { AT, BODY_PORTS } from "../native/record-harness.ts";
 import { openRelayFixture } from "../native/relay-harness.ts";
@@ -29,9 +29,6 @@ const SCRIPT = migrateRows({
   sections: [{ id: "H0", name: "Opening", firstSceneId: "A" }]
 });
 const START = documentToFormat4(SCRIPT, cells);
-const STARTS = { "Format 4": START, "Format 1": Y.encodeStateAsUpdate(convertedScript(SCRIPT, 7).doc) };
-type Format = keyof typeof STARTS;
-const FORMATS = Object.keys(STARTS) as Format[];
 
 const only = <T>(list: readonly T[] | null | undefined): T => {
   const [item] = list ?? [];
@@ -120,8 +117,8 @@ function open(state: Uint8Array, client: number, noticeJournal: NonNullable<Nati
   return session;
 }
 
-function people(t: TestContext, format: Format = "Format 4") {
-  const ben = open(STARTS[format], 11), version = Y.encodeSnapshotV2(Y.snapshot(ben.ydoc));
+function people(t: TestContext) {
+  const ben = open(START, 11), version = Y.encodeSnapshotV2(Y.snapshot(ben.ydoc));
   addRecords(ben);
   const ann = open(ben.encodeState(), 22);
   t.after(ben.close);
@@ -152,8 +149,8 @@ const wordsRow = ({ record: name, field, text }: OfflineWords) => ({ record: nam
 const told = (session: Session) => session.offlineNotice("returning").map(clash => clash.words ? wordsRow(clash.words) : clash.id);
 const row = ({ words: [name, field] }: Loss, text: string) => ({ record: name, field, text });
 
-for (const format of FORMATS) for (const loss of LOSSES) test(`${format}, ${loss.name}: words lost to a deletion are in the notice, in the same tab and after a restart`, t => {
-  const { ann, ben } = people(t, format);
+for (const loss of LOSSES) test(`${loss.name}: words lost to a deletion are in the notice, in the same tab and after a restart`, t => {
+  const { ann, ben } = people(t);
   loss.write(ann, "Ann's words");
   const restarted = reopen(t, ann, 33);
   loss.remove(ben);
@@ -169,8 +166,8 @@ for (const format of FORMATS) for (const loss of LOSSES) test(`${format}, ${loss
   assert.deepEqual(told(reopen(t, restarted, 44)), [row(loss, "Ann's words")]);
 });
 
-for (const format of FORMATS) for (const loss of LOSSES) test(`${format}, ${loss.name}: a version restored from before the record existed leaves the words in the notice`, t => {
-  const { ann, ben, version } = people(t, format);
+for (const loss of LOSSES) test(`${loss.name}: a version restored from before the record existed leaves the words in the notice`, t => {
+  const { ann, ben, version } = people(t);
   loss.write(ann, "Ann's words");
   const { update } = prepareNativeHistoryRestore(ben.encodeState(), version);
   assert.ok(update);
@@ -181,15 +178,15 @@ for (const format of FORMATS) for (const loss of LOSSES) test(`${format}, ${loss
   assert.deepEqual(told(ann), shown ? [] : [row(loss, "Ann's words")]);
 });
 
-for (const format of FORMATS) for (const loss of LOSSES) test(`${format}, ${loss.name}: no row when nothing was removed, Ann removed it, Ben undid it or the server had it`, t => {
+for (const loss of LOSSES) test(`${loss.name}: no row when nothing was removed, Ann removed it, Ben undid it or the server had it`, t => {
   {
-    const { ann, ben } = people(t, format);
+    const { ann, ben } = people(t);
     loss.write(ann, "Ann's words");
     meet(ann, ben);
     assert.deepEqual(told(ann), []);
   }
   {
-    const { ann, ben } = people(t, format);
+    const { ann, ben } = people(t);
     loss.write(ann, "Ann's words");
     loss.remove(ann);
     const restarted = reopen(t, ann, 33);
@@ -199,7 +196,7 @@ for (const format of FORMATS) for (const loss of LOSSES) test(`${format}, ${loss
     assert.deepEqual(restarted.offlineNotice("returning").filter(clash => clash.words), []);
   }
   {
-    const { ann, ben } = people(t, format);
+    const { ann, ben } = people(t);
     loss.write(ann, "Ann's words");
     loss.remove(ben);
     meet(ann, ben);
@@ -212,7 +209,7 @@ for (const format of FORMATS) for (const loss of LOSSES) test(`${format}, ${loss
     assert.equal(ann.pendingEdits?.readWords(lost.id, "Ann's words"), "Ann's words");
   }
   {
-    const { ann, ben } = people(t, format);
+    const { ann, ben } = people(t);
     loss.write(ann, "Ann's words");
     const { pendingEdits } = ann;
     assert.ok(pendingEdits);
@@ -225,9 +222,9 @@ for (const format of FORMATS) for (const loss of LOSSES) test(`${format}, ${loss
   }
 });
 
-for (const format of FORMATS) test(`${format}: a heading Ben renamed is not Ann's edit when she removes another beat`, t => {
+test(`a heading Ben renamed is not Ann's edit when she removes another beat`, t => {
   for (const restart of [false, true]) {
-    const { ann, ben } = people(t, format);
+    const { ann, ben } = people(t);
     rename(ben, "Ben's name");
     meet(ann, ben);
     const current = restart ? reopen(t, ann, 33) : ann;
@@ -238,8 +235,8 @@ for (const format of FORMATS) test(`${format}: a heading Ben renamed is not Ann'
   }
 });
 
-for (const format of FORMATS) for (const loss of [HEADING, COMMENT, ITEM_NOTES]) test(`${format}, ${loss.name}: a restore while writers are online and offline gives each one row, with nothing to put back`, t => {
-  const { ann, ben, version } = people(t, format), online = reopen(t, ann, 33);
+for (const loss of [HEADING, COMMENT, ITEM_NOTES]) test(`${loss.name}: a restore while writers are online and offline gives each one row, with nothing to put back`, t => {
+  const { ann, ben, version } = people(t), online = reopen(t, ann, 33);
   loss.write(ann, "Offline words");
   loss.write(online, "Online words");
   const { update } = prepareNativeHistoryRestore(ben.encodeState(), version);
@@ -294,9 +291,9 @@ const EMPTIED: readonly (readonly [string, (ben: Session) => void, ((ann: Sessio
 ];
 const names = (session: Session) => JSON.stringify([session.document().sections, session.document().archivedBeats]);
 
-for (const format of FORMATS) for (const [how, byBen, byAnn] of EMPTIED) test(`${format}: a renamed heading whose scene was emptied is listed, ${how}`, t => {
+for (const [how, byBen, byAnn] of EMPTIED) test(`a renamed heading whose scene was emptied is listed, ${how}`, t => {
   for (const restart of [false, true]) {
-    const { ann, ben } = people(t, format);
+    const { ann, ben } = people(t);
     rename(ann, "Ann's words");
     byAnn?.(ann);
     const current = restart ? reopen(t, ann, 33) : ann;
@@ -309,7 +306,7 @@ for (const format of FORMATS) for (const [how, byBen, byAnn] of EMPTIED) test(`$
   }
 });
 
-for (const format of FORMATS) test(`${format}: a renamed heading whose beats only changed place, or were archived, has no row`, t => {
+test(`a renamed heading whose beats only changed place, or were archived, has no row`, t => {
   const kept: readonly ((ben: Session) => void)[] = [
     ben => { written(ben.commands.insertAdjacentBeat("B", "above")); },
     ben => { move(ben, ["D"], "B"); },
@@ -319,14 +316,14 @@ for (const format of FORMATS) test(`${format}: a renamed heading whose beats onl
     ben => { archive(ben, ["B", "C"]); }
   ];
   for (const [at, change] of kept.entries()) {
-    const { ann, ben } = people(t, format);
+    const { ann, ben } = people(t);
     rename(ann, "Ann's words");
     change(ben);
     meet(ann, ben);
     assert.ok(names(ann).includes("Ann's words"), String(at));
     assert.deepEqual(ann.offlineNotice("returning").flatMap(clash => clash.words ? wordsRow(clash.words) : []), [], String(at));
   }
-  const { ann, ben } = people(t, format);
+  const { ann, ben } = people(t);
   rename(ann, "Ann's words");
   archive(ann, ["B", "C"]);
   removeScene(ben);
@@ -335,8 +332,8 @@ for (const format of FORMATS) test(`${format}: a renamed heading whose beats onl
 });
 
 const STORED = LOSSES.filter(loss => !loss.name.startsWith("new "));
-for (const format of FORMATS) for (const loss of STORED) test(`${format}, ${loss.name}: words added while a restore removes the record are listed, erased ones are not`, t => {
-  const { ann, ben, version } = people(t, format);
+for (const loss of STORED) test(`${loss.name}: words added while a restore removes the record are listed, erased ones are not`, t => {
+  const { ann, ben, version } = people(t);
   loss.write(ann, "Sent words");
   meet(ann, ben);
   ann.pendingEdits?.clearThrough(ann.pendingEdits.confirmationPoint());
@@ -354,9 +351,9 @@ for (const format of FORMATS) for (const loss of STORED) test(`${format}, ${loss
   assert.ok(listed.every(clash => clash.restore && clash.mine === null));
 });
 
-for (const format of FORMATS) for (const loss of STORED) test(`${format}, ${loss.name}: a restore that keeps the record keeps words still on their way`, t => {
+for (const loss of STORED) test(`${loss.name}: a restore that keeps the record keeps words still on their way`, t => {
   for (const client of [1024, 2 ** 32 - 1]) for (const restoreFirst of [true, false]) {
-    const { ann, ben } = people(t, format), version = Y.encodeSnapshotV2(Y.snapshot(ben.ydoc));
+    const { ann, ben } = people(t), version = Y.encodeSnapshotV2(Y.snapshot(ben.ydoc));
     ann.ydoc.clientID = client;
     loss.write(ben, "Newer text");
     receive(ann, ben.encodeState());
@@ -373,14 +370,14 @@ for (const format of FORMATS) for (const loss of STORED) test(`${format}, ${loss
   }
 });
 
-for (const format of FORMATS) test(`${format}: a short replacement is listed after a restore, one erased span or a format change is not`, t => {
+test("a short replacement is listed after a restore, one erased span or a format change is not", t => {
   const cases = [
     ["Ask the store whether it is not broken", "no", true], ["Can we cut this part? It feels slow", "cut it", true],
     ["aaa", "aaaa", true], ["one two three", "one three", false], ["one two three", "two three", false],
     ["one two three", "one", false], ["aaa", "aa", false], ["one two", "<strong>one</strong> two", false], ["one two", "<strong>one</strong>", false]
   ] as const;
   for (const [before, after, listed] of cases) {
-    const { ann, ben, version } = people(t, format);
+    const { ann, ben, version } = people(t);
     COMMENT.write(ann, before);
     meet(ann, ben);
     ann.pendingEdits?.clearThrough(ann.pendingEdits.confirmationPoint());
@@ -393,8 +390,8 @@ for (const format of FORMATS) test(`${format}: a short replacement is listed aft
   }
 });
 
-for (const format of FORMATS) test(`${format}: words typed into one item are listed when another item was shortened to the same text`, t => {
-  const { ann, ben, version } = people(t, format);
+test("words typed into one item are listed when another item was shortened to the same text", t => {
+  const { ann, ben, version } = people(t);
   set(ann, "tags", item(ann), { notes: "broken lamp" });
   const other = written(ann.commands.changeRegistry({ kind: "create", collection: "tags", fields: { name: "Mug", cat: "prop" } }));
   assert.ok("created" in other && typeof other.created === "string");
@@ -409,11 +406,11 @@ for (const format of FORMATS) test(`${format}: words typed into one item are lis
 });
 
 const label = (cat: string) => `<span class="tag-anchor" data-tag-cat="${cat}" data-tag-name="Lamp">Lamp</span>`;
-function lamp(t: TestContext, format: Format, tagged: boolean, cat = "prop") {
+function lamp(t: TestContext, tagged: boolean, cat = "prop") {
   const script = migrateRows({ schema: 5, title: "Script", docId: "tagged-item",
     rows: [{ id: "A", audioText: tagged ? `Hold the ${label(cat)} up` : "Hold it" }, { id: "B", audioText: "bravo" }],
     productionTags: [{ id: "t_lamp", cat, name: "Lamp" }] });
-  const state = format === "Format 4" ? documentToFormat4(script, cells) : Y.encodeStateAsUpdate(convertedScript(script, 7).doc);
+  const state = documentToFormat4(script, cells);
   const ann = open(state, 22), ben = open(state, 11);
   t.after(ann.close);
   t.after(ben.close);
@@ -428,9 +425,9 @@ const REMOVALS: readonly (readonly [string, (ben: Session, cat: string) => void]
 ];
 const itemNames = (session: Session) => session.document().productionTags.map(tag => tag?.name);
 
-for (const format of FORMATS) for (const [how, remove] of REMOVALS) test(`${format}: a renamed item whose tag keeps it in the list has no row, ${how}`, t => {
+for (const [how, remove] of REMOVALS) test(`a renamed item whose tag keeps it in the list has no row, ${how}`, t => {
   for (const cat of ["prop", "location", "cast", "gear"]) {
-    const { ann, ben } = lamp(t, format, true, cat);
+    const { ann, ben } = lamp(t, true, cat);
     set(ann, "tags", item(ann), { name: "Lantern", notes: "Ann's words" });
     const restarted = reopen(t, ann, 33);
     remove(ben, cat);
@@ -444,9 +441,9 @@ for (const format of FORMATS) for (const [how, remove] of REMOVALS) test(`${form
   }
 });
 
-for (const format of FORMATS) test(`${format}: a renamed item that left the list has a row, also beside an item of another category with that name`, t => {
+test(`a renamed item that left the list has a row, also beside an item of another category with that name`, t => {
   for (const twin of [false, true]) {
-    const { ann, ben } = lamp(t, format, false);
+    const { ann, ben } = lamp(t, false);
     if (twin) {
       written(ben.commands.changeRegistry({ kind: "create", collection: "tags", fields: { name: "Lantern", cat: "gear" } }));
       meet(ann, ben);
@@ -460,9 +457,9 @@ for (const format of FORMATS) test(`${format}: a renamed item that left the list
   }
 });
 
-for (const format of FORMATS) test(`${format}: after a restore a renamed item has a row only if its tag is gone too`, t => {
+test("after a restore a renamed item has a row only if its tag is gone too", t => {
   for (const tagged of [true, false]) {
-    const { ann, ben } = lamp(t, format, tagged);
+    const { ann, ben } = lamp(t, tagged);
     drop(ben, "tags", item(ben));
     const version = Y.encodeSnapshotV2(Y.snapshot(ben.ydoc));
     written(ben.commands.undo());
@@ -483,10 +480,10 @@ const DOUBLES = [
     find: (session: Session) => session.document().brollShots.find(entry => entry.name === "Mug"), collection: "shots" }
 ] as const;
 
-for (const format of FORMATS) for (const { name, add, find, collection } of DOUBLES) test(`${format}: one ${name} stored as two records is one row, and none while a record holds the words`, t => {
+for (const { name, add, find, collection } of DOUBLES) test(`one ${name} stored as two records is one row, and none while a record holds the words`, t => {
   const id = (session: Session) => { const found = find(session)?.id; assert.ok(found); return found; };
   function twice() {
-    const { ann, ben } = people(t, format);
+    const { ann, ben } = people(t);
     if (name === "shot") {
       written(ben.commands.typeText(anchor(ben, 0, 0, "A", "visual"), "B-roll: Mug", {}));
       meet(ann, ben);

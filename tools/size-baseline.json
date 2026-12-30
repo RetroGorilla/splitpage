@@ -15,7 +15,7 @@
     {"file":"desktop/drafts.ts","lines":841},
     {"file":"desktop/drafts.ts","function":"createDraftStore","lines":691},
 
-    {"file":"desktop/main.ts","lines":2649},
+    {"file":"desktop/main.ts","lines":2642},
 
     {"file":"desktop/prompter-share.ts","function":"createPrompterShare","lines":350},
 
@@ -24,23 +24,21 @@
 
     {"file":"src/adapters/collab/format4/live-reader.ts","function":"liveReader","lines":385},
 
-    {"file":"src/adapters/collab/native/editing-session.ts","function":"openEditingSession","lines":653},
+    {"file":"src/adapters/collab/native/editing-session.ts","function":"openEditingSession","lines":649},
 
     {"file":"src/adapters/collab/native/local-store.ts","function":"attachNativeLocalStore","lines":339},
 
-    {"file":"src/adapters/collab/native/reader.ts","lines":1841},
+    {"file":"src/adapters/collab/native/reader.ts","lines":1658},
 
-    {"file":"src/adapters/collab/native/registry-commands.ts","lines":1083},
+    {"file":"src/adapters/collab/native/registry-commands.ts","lines":1060},
 
-    {"file":"src/adapters/collab/native/relay.ts","function":"openEditingRelay","lines":515},
-    {"file":"src/adapters/collab/native/relay.ts","function":"openEditingRelay > attach","lines":375},
+    {"file":"src/adapters/collab/native/relay.ts","function":"openEditingRelay","lines":471},
+    {"file":"src/adapters/collab/native/relay.ts","function":"openEditingRelay > attach","lines":340},
 
     {"file":"src/adapters/collab/native/text-commands.ts","lines":1096},
 
     {"file":"src/adapters/collab/native/visual-prefix.ts","lines":1331},
     {"file":"src/adapters/collab/native/visual-prefix.ts","function":"orderVisualPrefixes","lines":615},
-
-    {"file":"src/adapters/collab/native/writer-edit.ts","function":"planFlow","lines":457},
 
     {"file":"src/adapters/formats/docx.ts","lines":1385},
 
@@ -57,13 +55,13 @@
 
     {"file":"src/bootstrap/wiring/editor.ts","lines":928},
 
-    {"file":"src/bootstrap/wiring/native-shared-input.ts","lines":3031},
-    {"file":"src/bootstrap/wiring/native-shared-input.ts","function":"mountNativeSharedInput","lines":2773},
-    {"file":"src/bootstrap/wiring/native-shared-input.ts","function":"mountNativeSharedInput > intercept","lines":466},
+    {"file":"src/bootstrap/wiring/native-shared-input.ts","lines":2919},
+    {"file":"src/bootstrap/wiring/native-shared-input.ts","function":"mountNativeSharedInput","lines":2664},
+    {"file":"src/bootstrap/wiring/native-shared-input.ts","function":"mountNativeSharedInput > intercept","lines":452},
 
-    {"file":"src/bootstrap/wiring/retained-shared-script.ts","lines":1112},
-    {"file":"src/bootstrap/wiring/retained-shared-script.ts","function":"enterRetainedSharedScript","lines":808},
-    {"file":"src/bootstrap/wiring/retained-shared-script.ts","function":"enterRetainedSharedScript > outcome > (callback of enterSharedSession)","lines":573},
+    {"file":"src/bootstrap/wiring/retained-shared-script.ts","lines":1094},
+    {"file":"src/bootstrap/wiring/retained-shared-script.ts","function":"enterRetainedSharedScript","lines":794},
+    {"file":"src/bootstrap/wiring/retained-shared-script.ts","function":"enterRetainedSharedScript > outcome > (callback of enterSharedSession)","lines":562},
 
     {"file":"src/core/document/gallery.ts","lines":1110},
 
@@ -79,7 +77,7 @@
 
     {"file":"src/features/collaboration/shared-popover.ts","function":"mountSharedPopover","lines":425},
 
-    {"file":"src/features/comments/comments.ts","lines":1308},
+    {"file":"src/features/comments/comments.ts","lines":1296},
 
     {"file":"src/features/common/mark-editor.ts","function":"createMarkEditor","lines":510},
 
@@ -93,7 +91,7 @@
 
     {"file":"src/features/packaging/board.ts","function":"createPackagingBoard","lines":306},
 
-    {"file":"src/features/prompter/prompter.ts","lines":1704},
+    {"file":"src/features/prompter/prompter.ts","lines":1674},
 
     {"file":"src/features/rows/render.ts","lines":1298},
 

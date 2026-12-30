@@ -37,7 +37,7 @@ function solo(t: TestContext, fields: Record<string, unknown> = {}) {
 }
 
 function reopened(t: TestContext, session: ReturnType<typeof solo>["session"]) {
-  const copy = openFormat4LiveSession({ kind: "state", state: session.encodeState() }, options);
+  const copy = openFormat4LiveSession({ kind: "state", state: session.encodeState() }, options, () => {});
   t.after(copy.close);
   return copy;
 }

@@ -1,6 +1,7 @@
 import { numberHtml } from "../common/number-html.ts";
 import { menuKeydown } from "../common/menu-keys.ts";
 import { commentAnchorQuotes } from "./anchor-quotes.ts";
+import { commentQuoteHtml } from "./quote-line.ts";
 import { groupItemsByScene } from "../../core/document/scene-items.ts";
 import type { IdSource } from "../../core/document/ports.ts";
 import type { DocumentComment } from "../../core/document/validated.ts";
@@ -1058,9 +1059,7 @@ function commentResolvedNoteHtml(c: CommentRenderRecord) {
 function commentCardHtml(c: CommentRenderRecord, num: number, liveText: string, place: { rowId: string; archived: boolean },
   assignees: ReturnType<typeof createCommentAssignees>) {
   if (c.kind === "conflict") return conflictCardHtml(c);
-  const orphaned = !liveText;
-  const jumpable = !orphaned && !place.archived;
-  const changed = !!liveText && liveText !== c.quotedText;
+  const jumpable = !!liveText && !place.archived;
   const entries = commentEntryHtml(c.author, c.createdAt, c.body, false, bodyControls(c.id, undefined, c.author)) +
     c.replies.map(function (r) { return commentEntryHtml(r.author, r.createdAt, r.body, true, bodyControls(c.id, r.id, r.author)); }).join("");
   return (
@@ -1074,18 +1073,7 @@ function commentCardHtml(c: CommentRenderRecord, num: number, liveText: string, 
             : '<button type="button" class="jump-link comment-loc" title="Go to these words in the script"><span>' +
                 commentLocationHtml(place.rowId, c.field) + '</span><svg aria-hidden="true"><use href="#i-arrow-right"/></svg></button>') +
         '</div>' +
-        (orphaned ?
-          '<div class="comment-quote orphaned">' +
-            (c.quotedText ? '“<span class="comment-quote-words">' + escapeHtml(c.quotedText) + '</span>” ' : '') +
-            '<span class="comment-state-tag" title="Text no longer found in the script">No longer in script</span>' +
-          '</div>' :
-        changed ?
-          '<div class="comment-quote changed" title="Originally: “' + escapeHtml(c.quotedText) + '”">' +
-            '“<span class="comment-quote-words">' + escapeHtml(liveText) + '</span>” ' +
-            '<span class="comment-state-tag" title="Text changed. Originally: “' + escapeHtml(c.quotedText) + '”">Changed</span>' +
-          '</div>' :
-          '<div class="comment-quote">“<span class="comment-quote-words">' + escapeHtml(c.quotedText) + '</span>”</div>'
-        ) +
+        commentQuoteHtml(c.quotedText, liveText, () => (ports as CommentsRuntimePorts).anchors.words(place.rowId, c.field)) +
         commentResolvedNoteHtml(c) +
       '</div>' +
       '<ol class="comment-thread" aria-label="Comments in this thread">' + entries + '</ol>' +

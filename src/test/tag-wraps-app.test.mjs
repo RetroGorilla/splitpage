@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { open, cellOf, type, typeChar, field, tag, records, writer, lastText, caretAt, key, wrapTags, appendStored, typeAt, mainWrapAt, approvedPlain } from "./_tag-wraps.mjs";
 import { soloUndo } from "./_solo-undo.mjs";
+import { isTagRepeatName } from "../core/document/tags.ts";
+import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 
 function beforeinput(cell, text) {
   for (const data of text) {
@@ -274,7 +276,9 @@ test("[dial |up|] with the closing bracket right after the pipe makes one prop t
 test("a |sfx| wrap typed after an existing sound tag inside an open bracket leaves the existing tag alone", async () => {
   await open([{ id: "r1", visualText: "[dial " + tag("sound", "up") + " now", audioText: "" }]);
   type(cellOf("r1", "visualText"), " then |up|]");
-  assert.equal(field("r1", "visualText"), "[dial " + tag("sound", "up") + " now then " + tag("sound", "up") + "]");
+  const own = currentDocument().productionTags.find(item => isTagRepeatName(item.name))?.name;
+  assert.ok(own, "the second sound has its own item");
+  assert.equal(field("r1", "visualText"), "[dial " + tag("sound", "up") + " now then " + tag("sound", "up").replace('name="up"', 'name="' + own + '"') + "]");
 });
 
 test("a bracket wrap closed around a tag made some other way leaves both as they are", async () => {

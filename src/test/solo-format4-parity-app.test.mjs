@@ -22,6 +22,7 @@ import { showFlowStep } from "../bootstrap/wiring/flow.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { pictures } from "../bootstrap/wiring/ports/pictures.ts";
 import { archiveBeat, handleImageFile, moveRow, removeImage, showArchive } from "../bootstrap/wiring/rows.ts";
+import { isTagRepeatName } from "../core/document/tags.ts";
 import { currentDocument, onRefresh, projectedSession, runCommand, sessionStamps } from "../bootstrap/wiring/session-owner.ts";
 import { settleBeforeCapture } from "../bootstrap/wiring/settle-document-input.ts";
 import { promptForTarget, promptForWpm } from "../bootstrap/wiring/title-chrome.ts";
@@ -945,11 +946,13 @@ test("solo Format 4 pastes a nested beat with both records and their owner from 
   assert.equal(pasteBeatsAt(clipboard({ [BEATS_MIME]: copied.json }), splitCell("r4")), true);
   const doc = currentDocument();
   assert.equal(doc.rows.at(-1).visualText, nested);
-  assert.equal(doc.rows.at(-1).audioText, nested);
+  const own = doc.productionTags.at(-1);
+  assert.ok(isTagRepeatName(own.name), "the second mention has its own item");
+  assert.equal(doc.rows.at(-1).audioText, nested.replace("Rain on umbrella", own.name));
   assert.deepEqual(doc.people.at(-1), other.people[0]);
   const metadata = records => records.map(({ cat, name, status, notes, owner }) => ({ cat, name, status, notes, owner }));
-  assert.deepEqual(metadata(doc.productionTags.slice(-2)),
-    metadata(other.productionTags.map(tag => tag.cat === "sound" ? { ...tag, status: "needed" } : tag)), "a pasted sound starts as Needed");
+  const pasted = other.productionTags.map(tag => tag.cat === "sound" ? { ...tag, status: "needed" } : tag);
+  assert.deepEqual(metadata(doc.productionTags.slice(-3)), metadata([...pasted, { ...pasted[0], name: own.name }]), "a pasted sound starts as Needed");
   assert.equal(sharedUndoRoute().actions.undo().ok, true);
   assert.deepEqual(shape(), before);
 });

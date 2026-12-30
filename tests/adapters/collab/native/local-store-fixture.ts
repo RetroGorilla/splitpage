@@ -6,9 +6,13 @@ import * as Y from "yjs";
 import { createBrowserNativeLocalStore } from "../../../../src/adapters/collab/native/browser-local-store.ts";
 import type { NativeLocalStoreOpen } from "../../../../src/adapters/collab/native/local-store.ts";
 import type { RetainedSharedScript } from "../../../../src/bootstrap/wiring/retained-shared-script.ts";
+import { documentToFormat4 } from "../../../../src/adapters/collab/format4/convert.ts";
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
-import { cells } from "./helpers.ts";
+import type { DocumentRow } from "../../../../src/core/document/validated.ts";
+import { cells, convertedScript } from "./helpers.ts";
 import { idbResult } from "./indexeddb-fixture.ts";
+import { sharedSeed } from "./shared-seed.ts";
+import { storedCopy } from "./stored-old-formats.ts";
 import { structureScript } from "./structure-harness.ts";
 
 globalThis.IDBKeyRange = IDBKeyRange;
@@ -27,19 +31,35 @@ export function fixture() {
 }
 
 export function seedSession(rows: Record<string, string>) {
-  return openNativeSession({
-    kind: "document", document: structureScript(rows), conversion: { cells, creation: "seed", at: "2026-01-01", by: "Editor" }
-  }, STORE_OPTIONS);
+  return openNativeSession({ kind: "state", state: documentToFormat4(structureScript(rows), cells) }, STORE_OPTIONS);
 }
 
-export function seedReplica(session: StoreSession, rows: Record<string, string> = { A: "start" }): void {
-  const source = seedSession(rows);
-  try { Y.applyUpdate(session.ydoc, source.encodeState(), "initial copy"); }
-  finally { source.close(); }
+export function seedOlderSession(rows: Record<string, string>, pictures: Record<string, DocumentRow["imageRef"]> = {}) {
+  const script = structureScript(rows);
+  for (const row of script.rows) row.imageRef = pictures[row.id] ?? null;
+  const { doc } = convertedScript(script);
+  try { return openNativeSession({ kind: "state", state: Y.encodeStateAsUpdate(doc) }, STORE_OPTIONS); }
+  finally { doc.destroy(); }
+}
+
+export const OLDER_FORMATS = [1, 2, 3] as const;
+export type OlderFormat = typeof OLDER_FORMATS[number];
+
+export const olderState = (format: OlderFormat, name: string): Uint8Array => storedCopy(name + " " + String(format));
+
+export function seedReplica(replica: OpenReplica, rows: Record<string, string> = { A: "start" }): StoreSession {
+  assert.ok(replica.seed(sharedSeed(structureScript(rows))));
+  return replica.session;
 }
 
 export function invitation() {
   const source = seedSession({ A: "Retained narration" });
+  try { return { token: randomBytes(32).toString("base64url"), state: source.encodeState() }; }
+  finally { source.close(); }
+}
+
+export function olderInvitation() {
+  const source = seedOlderSession({ A: "Retained narration" });
   try { return { token: randomBytes(32).toString("base64url"), state: source.encodeState() }; }
   finally { source.close(); }
 }

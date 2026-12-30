@@ -74,6 +74,7 @@ async function harness(directory: string, failure: "changed" | "unavailable" | "
   const invoke: NativeReplicaInvoke = async request => {
     if (request[0] === "note-shared") return noteFails ? { kind: "failed", reason: "io" } : { kind: "stored" };
     if (request[0] === "file-copy-status") return copies.status(name);
+    if (request[0] === "file-copy-read") return copies.read(name);
     if (request[0] === "file-copy-choice") {
       assert.equal(request[2], failure);
       assert.equal(request[3], departure);
@@ -92,7 +93,7 @@ async function harness(directory: string, failure: "changed" | "unavailable" | "
     if (request[0] === "file-copy-write") {
       modes.push(request[4]);
       if (fault) return { kind: "file-copy-problem", problem: "unavailable" };
-      return copies.write(name, request[2], request[3], request[4], request[5], async () => replacement);
+      return copies.write(name, request[2], request[3], request[4], request[5], async () => replacement, request[6]);
     }
     const result = await made.invoke(request);
     if (request[0] === "forget" && result.kind === "stored") {
@@ -127,6 +128,7 @@ async function harness(directory: string, failure: "changed" | "unavailable" | "
   return {
     enter, depart, original, replacement, outside, originalBytes, documentReader, currentHome, mergeBase, unsavedChanges, copies, name, modes,
     facts: () => ({ choices, deletes, erased }),
+    refuseDrafts: () => { Object.assign(desktop, { writeDraft: () => Promise.resolve({ ok: false, code: "ENOSPC" }) }); },
     async reopen() {
       await rewireRunningApp({});
       await finishStartup();
@@ -185,6 +187,31 @@ for (const departure of ["leave", "stop"] as const) {
         } finally { await h.close(); await rm(directory, { recursive: true, force: true }); }
       });
     }
+  }
+}
+
+for (const departure of ["leave", "stop"] as const) {
+  for (const choice of ["continue", "new"] as const) {
+    test(`${departure} with refused drafts ${choice === "new" ? "erases the shared copy once its file is written" : "keeps the shared copy"}`, { timeout: 20_000 }, async t => {
+      const { notices } = await import("../../../../src/bootstrap/wiring/ports/effects.ts");
+      const directory = await mkdtemp(join(tmpdir(), "splitpage-file-refused-draft-"));
+      const h = await harness(directory, "changed", choice, departure);
+      try {
+        assert.deepEqual(await h.enter(), { ok: true });
+        h.refuseDrafts();
+        const show = t.mock.method(notices, "show");
+        await h.depart();
+        assert.deepEqual(show.mock.calls.map(call => String(call.arguments[0])).filter(text => text.includes("shared copy")), choice === "new" ? []
+          : [`${departure === "stop" ? "Sharing ended." : "You left the shared script."} Its shared copy could not be removed and is still on this device.`]);
+        assert.deepEqual(h.facts(), { choices: 1, deletes: departure === "stop" ? 1 : 0, erased: choice === "new" ? 1 : 0 });
+        assert.match(h.documentReader.current()?.rows[0]?.audioText ?? "", /Current shared narration/);
+        if (choice === "new") assert.match(await readFile(h.replacement, "utf8"), /Current shared narration/);
+        else {
+          assert.deepEqual(await h.reopen(), { ok: true });
+          assert.match(h.documentReader.current()?.rows[0]?.audioText ?? "", /Current shared narration/);
+        }
+      } finally { await h.close(); await rm(directory, { recursive: true, force: true }); }
+    });
   }
 }
 

@@ -1,5 +1,4 @@
 import "./_legacy-solo.mjs";
-import { legacyNativeState } from "./_legacy-native-state.mjs";
 import assert from "node:assert/strict";
 import { after } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
@@ -24,14 +23,14 @@ export function adoptScript(visualText, extra) {
   adoptReplacement(migrateRows({ schema: 2, title: "Shared tags", paragraphsDecided: true,
     rows: [{ id: "r1", audioText: "Narration", visualText }], ...extra }));
 }
-export async function start(t, visualText, extra = {}, legacy = false) {
+export async function start(t, visualText, extra = {}) {
   const fixture = nativeEntrySwitchFixture();
   const { errors } = fixture;
   const ports = { ...fixture.ports, commandRefused: sharedCommandRefusalNotice(notices) };
   adoptScript(visualText, extra);
   undoOwner().flush();
   writerControls().openWriter();
-  const native = await enterNativeShared(ports, legacy ? legacyNativeState : undefined);
+  const native = await enterNativeShared(ports);
   writerControls().closeWriter();
   const peer = openNativeSession({ kind: "state", state: native.encodeState() }, { actor: "Peer" });
   t.after(() => { peer.close(); forceLeaveSharedSession(); assert.deepEqual(errors, []); });

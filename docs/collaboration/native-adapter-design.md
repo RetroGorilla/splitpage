@@ -15,8 +15,9 @@ accounts, invitations, pictures and screen design out of scope; later sections r
   [known differences](#known-differences-from-standalone-editing). For saving and **Saved to server**, read
   [saving.md](../architecture/saving.md#shared-scripts). To run a relay, read [relay-setup.md](relay-setup.md).
 - **Formats 1 to 3:** sections [1](#1-stored-shape) to [12](#12-what-changed-in-round-8) describe the segment, rank
-  and join design. New shares use Format 4. Scripts shared before it keep their older format until an operator
-  upgrades them, so that code still runs, in `src/adapters/collab/native/`. Format 4 is in
+  and join design. All sharing uses Format 4. A device copy left in an older format opens read-only and never
+  connects, and an invitation to such a script is refused. The code that reads these formats is in
+  `src/adapters/collab/native/`. The commands that edited them have been removed. Format 4 is in
   `src/adapters/collab/format4/`. Where these sections and the Format 4 section disagree, Format 4 wins for a
   Format 4 script.
 - **Records of their date:** [build status](#build-status), the [server-stop results](#server-stop-results-and-backup-runbook),
@@ -52,6 +53,13 @@ Decision 7 has two narrow exceptions. A join copies and deletes lower narration 
 are stored apart, and copies and deletes the lower Visual when it has content. Relative positions
 follow retained items through splits, moves and adjacent joins. A removed cell cannot supply a
 caret for a new copy.
+
+Every join stores one small field entry on the lower beat per cell (`comment-copy-narration`, and `comment-copy-visual`
+when the Visual had content): the upper beat's ID and which letters were copied where. A comment being written
+while the join arrives follows its words through it. A comment that has no mark left and whose stored beat is not
+shown is read as belonging to the beat that beat was joined into, through further joins, and its card says "No
+longer marked in script" while the quoted words are still there. "Deleted beat" is left for a beat that was deleted,
+or was joined into one deleted later.
 
 Local typing groups until an explicit word boundary or a structural command. For a copy join,
 Undo checks the copied destination and Redo checks the restored source. Relative bounds, length,
@@ -98,7 +106,8 @@ INV-51 still governs autosave. A shared session keeps both `autosave` and
 `saveDestinations` off. The file-copy owner watches shared revisions and
 picture availability, then captures and formats the current script after idle.
 The ordinary file keeps its original document ID. A fresh share leaves the
-source bytes alone until an edit.
+source bytes alone until an edit, unless the script held a place of a linked
+file that the saved file lacks.
 
 The desktop reserves the path and stores its SHA-256 fingerprint in desktop
 state. It checks the file before writing, uses the existing atomic writer and
@@ -106,6 +115,35 @@ checks the bytes after writing. Opening a reserved path routes to the retained
 replica. An external change requires a choice. Before Leave or Stop sharing,
 the owner requires a complete, checked write or an explicit decision to proceed
 without updating it. Close and quit keep the replica and path association.
+
+A new shared script holds no local place of a linked file. Versions up to 0.9.2
+stored those places in the shared data, and an older co-writer can still add
+one. Every reader of a shared script leaves them out (`showsPlaces` in
+`format4/session.ts`): the open script, its exports, versions and copies. They
+stay in the stored data. Each link is one value under one key, so taking a place
+out means writing the whole link again. If a co-writer removes that link at the
+same time, the write brings it back, and if they change it, one of the two
+writes is lost.
+
+The owner of the file copy therefore remembers the
+place of each link by beat ID, file name and size. Each write fills those places
+into its own copy of the script, and Leave and Stop sharing fill them into the
+script that opens. The shared document never receives a place. A link gets none
+when equal links in one beat had different places, or when the beat now has more
+equal links than before. A copy saved under a new name holds none.
+
+- **A new share** takes the places from the script being shared, which can be
+  newer than its file. The file is not read. When it lacks one of these places,
+  or holds fewer equal links, the first write starts at once instead of after an
+  edit and the idle delay.
+- **A shared script that is opened again** has them only in its file. The owner
+  reads it before the first write, and again after a refused one, and takes
+  nothing else from it. A failed read writes nothing and counts as
+  `unavailable`. A file that was read but is not a script is written without
+  places.
+- **The bytes read are the bytes replaced.** The write carries their fingerprint,
+  and the desktop refuses it as stale when the file holds other bytes. The owner
+  then reads and tries again, at most twice, before it reports `unavailable`.
 
 For Open #2, use a 2-second idle delay and at least 30 seconds between
 background writes. Close, quit and explicit actions bypass the interval.
@@ -319,14 +357,14 @@ that engine. Solo scripts now open on Format 4 in this same editor. Try a differ
 | Script title | Shared title edits write the title text without changing `titleOrigin` (local file-naming metadata). | [Shared editor fixes app tests](../../src/test/shared-native-editor-fixes-app.test.mjs) |
 | Target length and reading speed | The rundown target, the title panel target and the words-per-minute field write the script's `targetSeconds` and `wordsPerMinute` for everyone in one native write, so every copy shows the new target and recomputes durations. Concurrent sets end on one value. The author's Undo restores the previous value. | [Native meta tests](../../tests/adapters/collab/native/meta-commands.test.ts), [browser suite 1269](../../.claude/skills/run-splitpage-app/tests/1269-shared-target-wpm.txt) |
 | Saving | The header, File menu and Writer use the same status. **Saved to server** requires a written local copy, a confirmed durability barrier and positive relay evidence for every required picture. Other states use the device wording, such as **Saved on this device · syncing** or **Offline · saved on this device**. Autosave and **Create bundle…** are hidden. | [Shared save status tests](../../tests/features/title/shared-save-status.test.ts), [Shared scripts](../architecture/saving.md#shared-scripts) |
-| The original file | On the desktop that shared a saved file, the shared script writes itself into that file one way, after edits settle and on close. The file is never read back. Leave and Stop sharing first need a checked write or a choice. Other devices keep no file copy. | [File copy departure tests](../../tests/adapters/collab/native/file-copy-departure-app.test.ts), [the desktop file copy](#the-desktop-file-copy-stage-4-part-8) |
+| The original file | On the desktop that shared a saved file, the shared script writes itself into that file one way, after edits settle and on close. Only the local places of linked files are read back from it, when a shared script is opened again, and they never enter the shared document. Leave and Stop sharing first need a checked write or a choice. Other devices keep no file copy. | [File copy departure tests](../../tests/adapters/collab/native/file-copy-departure-app.test.ts), [the desktop file copy](#the-desktop-file-copy-stage-4-part-8) |
 | Version history | The History panel lists versions kept by the relay, not this device's snapshots, and needs a connection. A version opens read-only. **Save a copy…** makes a standalone file with a new `docId`, and **Put this beat back** adds a fresh beat as one undo step. It also brings back a deleted B-roll shot, Production item or owner the beat points to, as that version held it. A record that still exists keeps today's values, and a new record with the same name is used instead of a duplicate. **Show changes** marks up the words and names the other parts that differ, such as Production items, B-roll shots or comments. It says “No changes” only when nothing a person can see differs. **Restore for everyone** replaces the shared script with a version. The owner can do it, and so can account Editors when the owner allows it. The script from before the restore stays at the top of the list for 7 days, and Undo and Redo are cleared for everyone. A version names the people who edited since the previous version, by the names they typed. The source file's own versions appear only when it is opened as an ordinary document. | [Shared history app tests](../../tests/adapters/collab/native/shared-history-app.test.ts), [put-back record tests](../../tests/adapters/collab/format4/put-back-records.test.ts), [comparison tests](../../tests/adapters/collab/format4/history-other-changes.test.ts) |
 | Joined row removal | A joined row keeps its member beats. The row's Remove acts on its visible head. | [#1682](https://github.com/RetroGorilla/splitpage/pull/1682) |
 | Joining beats in Writer | **Join Back** and **Join Next** in the beat menu and Alt+Backspace join two beats in one transaction and one undo step, with the standalone result: the text with its formatting, tags and comment marks, both Visual texts with a line break between them, both galleries, B-roll and the higher status, the caret at the seam and “Joined the beats and kept both visuals.” when both had visuals. A join into or out of an already joined row with an empty beat at its head, middle or end gives the standalone text and spacing, and Undo puts back the selection held before the join, forward or backward. Across a scene heading the join is refused with the standalone notice. The join sets the existing join flag on the lower beat, so a co-writer typing in either beat at the same moment keeps every letter, and the author's Undo separates the beats and keeps that typing. If an unseen co-writer change put another beat between the two, the join is refused with “This is not available in a shared session yet.” Comments follow their highlighted words to the joined beat and back when the join is undone. The shared reader uses the first visible highlight in script order. If all highlights are deleted, the comment stays on the joined beat until the join is undone. | [Native Writer join tests](../../src/test/shared-native-writer-join-app.test.mjs), [Writer boundary cases](../../src/test/shared-native-undo-caret-mapped-app.test.mjs) |
 | Cue colon replacing a line break | If the second line still carries a cue mark from a deleted `Music:` prefix, replacing the break between `SFX` and `tone` with `:` creates the cue. The first shared Undo restores both lines. The first standalone Undo leaves plain `SFX:tone`. | [Native sound cue app tests](../../src/test/shared-native-audio-cues-app.test.mjs) |
 | Split Remove with an unseen peer change | The first click arms Remove while buffered typing and the held peer change can remain out of the projection. Confirmation settles the typing and then removes the intended beat. If a peer join hid that beat, confirmation clears the arm and warns once. | [Native caller tests](../../src/test/shared-native-callers-mapped-app.test.mjs) |
 | Moving past a heading | Scene headings have their own positions in the ranked outline. Moving a beat across a heading can change which beat follows that heading. | [#1682](https://github.com/RetroGorilla/splitpage/pull/1682) |
-| Moving a scene | **Move scene ↑**, **Move scene ↓** and dragging a scene header move the heading and all its beats in one transaction and one undo step, as in standalone. The beats are read from the live outline when the move is written, so a beat a co-writer added to the scene earlier moves with it. A beat a co-writer adds to the scene at the same moment stays at the scene's old place, under whatever comes before that place. A beat a co-writer moves out of the scene at the same moment ends up in one of the two places, the same on every copy. If an unseen co-writer change alters where the scene would land, the move is refused with “This is not available in a shared session yet.” and nothing changes. | [Native scene move tests](../../tests/adapters/collab/native/move-heading.test.ts), [native undo app tests](../../src/test/shared-native-undo-structure-app.test.mjs) |
+| Moving a scene | **Move scene ↑**, **Move scene ↓** and dragging a scene header move the heading and all its beats in one transaction and one undo step, as in standalone. The beats are read from the live outline when the move is written, so a beat a co-writer added to the scene earlier moves with it. A beat a co-writer adds to the scene at the same moment stays at the scene's old place, under whatever comes before that place. A beat a co-writer moves out of the scene at the same moment ends up in one of the two places, the same on every copy. If an unseen co-writer change alters where the scene would land, the move is refused with “This is not available in a shared session yet.” and nothing changes. | [Scene move tests](../../src/test/shared-native-scene-move-app.test.mjs), [native undo app tests](../../src/test/shared-native-undo-structure-app.test.mjs) |
 | Entering shared mode with Writer open | With the caret at offset 5 in the first beat, Writer stays open and the text stays intact. Focus moves to the page body and the visible caret disappears. Typing immediately inserts nothing. Returning focus to Writer without placing the caret puts it at offset 0 of the first beat, where typing inserts before the existing text. Entry through the old backend kept the caret at offset 5. | [#1694](https://github.com/RetroGorilla/splitpage/pull/1694) |
 | Writer move with stale paint | A cross-beat Alt+Arrow move refuses if a peer edit has invalidated the paint needed to resolve the selection. The selection and buffered typing stay in place. | [#1683](https://github.com/RetroGorilla/splitpage/pull/1683) |
 | Writer command with missing paint | Enter leaves the text and beats intact on both copies and shows “This is not available in a shared session yet.” ArrowRight on a line whose paint is out of step leaves both copies intact without a warning. The legacy editor showed “This line changed. Try writing again.” on ArrowRight. | [Native hook app tests](../../src/test/shared-native-hook-mapped-app.test.mjs) |
@@ -345,8 +383,8 @@ that engine. Solo scripts now open on Format 4 in this same editor. Try a differ
 | Concurrent Writer Markdown conversion | Two conversions of the same line can leave two stored headings and one visible title. Text that survives only in the other title is hidden. This can be the suffix after the earlier Enter position, or letters one writer added before converting. | [#1687](https://github.com/RetroGorilla/splitpage/pull/1687) |
 | Undo after typing and forward Deletes | In Writer and Split, start with `a\|bcd`, type `Z`, then forward-delete `b` and `c`. The first undo restores `aZ\|bcd` and the second restores `a\|bcd`. The legacy shared editor restored `abc\|d` in one undo. | [Native app tests](../../src/test/shared-native-measure-undo-mapped-app.test.mjs) |
 | Cross-beat text | In Writer, selections can span beats and headings for cut, paste, typing, deletion, formatting, and Enter. | [Writer edit comparisons](../../tests/adapters/collab/native/writer-edit.test.ts) |
-| Joined text | Split and Writer can edit inherited Visual text and ranges that cross a joined Narration or Visual separator. A local gesture is one undo step and concurrent unjoin stays effective. | [Mounted joined input tests](../../src/test/shared-native-join-delete-app.test.mjs), [separator tests](../../tests/adapters/collab/native/join-separators.test.ts) |
-| Visual split | In Split, Alt+Enter removes selected text and starts a new beat at a Visual boundary. Concurrent cuts share the original text. Identical cuts can leave an empty beat. Narration and the gallery stay on the original beat. Ctrl+Enter adds a blank beat. | [Split Visual tests](../../src/test/shared-native-split-visual-refusals-app.test.mjs), [browser suite 990](../../.claude/skills/run-splitpage-app/tests/990-shared-native-refusals.txt) |
+| Joined text | Joining merges the two beats into one, so the words around the old seam are edited like any other words. | [Mounted joined input tests](../../src/test/shared-native-join-delete-app.test.mjs), [separator tests](../../tests/adapters/collab/native/join-separators.test.ts) |
+| Visual split | In Split, Alt+Enter removes selected text and starts a new beat at a Visual boundary. Concurrent cuts share the original text. Identical cuts can leave an empty beat. Narration and the gallery stay on the original beat. Ctrl+Enter adds a blank beat. | [Visual race tests](../../tests/adapters/collab/format4/visual-races.test.ts), [Split Visual tests](../../src/test/shared-native-split-visual-refusals-app.test.mjs), [browser suite 990](../../.claude/skills/run-splitpage-app/tests/990-shared-native-refusals.txt) |
 | Person suggestions in Split Visual | Ordinary shared Split Visual typing opens and refreshes `@` person suggestions as in standalone. Collapsed-caret Tab cancels, closes the picker and warns once without writing. Selected Tab before `selectionchange` cancels silently, closes the picker and keeps Visual focus and selection; after `selectionchange` naturally closes the picker, Tab is uncanceled and moves focus. During CDP preedit, the picker stays refreshed until uncanceled composing Tab moves focus, closes the picker on blur and commits the preview once without warnings. Physical OS IME behavior remains unverified. | [Native picker app tests](../../src/test/shared-native-split-visual-person-picker-app.test.mjs), [native Visual refusal matrix](../../src/test/shared-native-split-visual-refusals-app.test.mjs), [native suite 1004](../../.claude/skills/run-splitpage-app/tests/1004-shared-native-split-visual-person-picker.txt), [Slice 8 test mapping](slice-8-test-mapping.md#split-visual-refusal-matrix) |
 | Formatting at a caret | A collapsed format toggle warns once and settles any buffered unformatted text immediately across shortcut (`Ctrl+B/I/U`) and input (`formatBold`/`formatItalic`/`formatUnderline`) forms. Plain inline formatting can be applied to an addressable selection (see [Slice 8 editor decisions](#slice-8-editor-decisions)). | [#1684](https://github.com/RetroGorilla/splitpage/pull/1684), [native Audio refusal matrix](../../src/test/shared-native-split-audio-refusals-app.test.mjs), [native suite 1005](../../.claude/skills/run-splitpage-app/tests/1005-shared-native-split-audio-refusals.txt), [Slice 8 test mapping](slice-8-test-mapping.md#split-audio-refusal-audit) |
 | Concurrent full-beat bold and typing | When one copy bolds a whole beat and another concurrently appends plain text before exchange, standard Yjs ordering decides whether the suffix inherits bold (`<strong>Hello!</strong>`) or stays plain (`<strong>Hello</strong>!`) across the two client ID orders. Every copy converges, peer Undo removes bold while keeping the typed suffix plain, and buffered delivery after the bold arrives keeps the suffix plain. | [Native hook app tests](../../src/test/shared-native-hook-mapped-app.test.mjs), [native formatting tests](../../tests/adapters/collab/native/format-commands.test.ts) |
@@ -1105,39 +1143,11 @@ Unconverted older scripts use format 1, with the single `gallery` value above.
 The editor selects the [item codec](../../src/adapters/collab/native/gallery-items.ts) for a converted
 script. Opening a script never converts it. Standalone files keep their existing fields.
 
-#### Rehearsing the gallery conversion
-
-Use an isolated copy of the stopped relay directory. Use matching builds of the relay and editor.
-Keep the original directory offline and intact. Run these commands from the repository root.
-
-1. Run `node tools/convert-gallery.mjs check <directory>` to decode and round-trip each head in memory.
-   The rehearsal also reconstructs each stored history snapshot against both heads and compares the
-   script and picture references. The reported cut count excludes legacy versions stored as separate bodies.
-   Resolve pending or quarantined updates with the current relay before retrying.
-2. Run `node tools/convert-gallery.mjs apply <directory>` on the copy. Record the printed backup name.
-   The command claims the relay writer lock, makes a verified backup with pictures and converts all heads
-   in one database transaction. It preserves Yjs history, script identities and access records.
-3. To check a returning format 1 copy, run
-   `node tools/convert-gallery.mjs check-device <directory> <backup-name> <script> <device-state>`.
-   Supply the relay script name and a full Yjs state update from a disposable device copy. The check reads
-   the pre-conversion backup because conversion itself deletes old gallery fields. It verifies the converted
-   heads still match the rehearsal. It never sends the device state to the relay.
-   - `covered` means the backup contains the supplied update, including deletions, and the reconstructed
-     snapshot matches the device projection. This says nothing about edits outside the supplied update.
-   - `recover` means the device may hold local changes. Keep the original device data and reconcile those
-     edits using format 1 before repeating the rehearsal. Preserve the copy on any error as well.
-4. Before allowing any clients to connect, run `node tools/convert-gallery.mjs rollback <directory> <backup-name>`
-   to rehearse rollback. It checks the converted heads, restores the original bytes and compares the database
-   with the backup before committing. A changed head or mismatched table aborts rollback.
-   Keep a separate copy of the backup outside automatic retention.
-
-After testing rollback, repeat the conversion on a fresh isolated copy. Start the updated relay on
-that copy and open it with a new device, a previously synced device and one holding local edits.
-Verify the script identity, invitations, picture bytes and earlier versions. Restore a pre-conversion
-version and then a newer one. Never point an older relay at converted data. Once writes have resumed,
-rolling back the directory could discard work. Preserve both states for reconciliation instead.
-
 #### Returning writers and old versions
+
+The app no longer connects a format 1, 2 or 3 copy or restores a version into one, and the code that did is
+removed. So are the converter and its rehearsal tool. The conversion, the upgrade of a returning writer and the
+restore across conversion below are history. The relay still names the upgrade to an older app.
 
 The converter saves the original snapshot in `meta.galleryBaseline` alongside the upgraded head.
 Conversion removes the old gallery keys, so comparing a returning copy only with the new head can
@@ -1174,7 +1184,7 @@ Locations stay local. The reader returns component sources separately from file 
 keeps all picture and link contributors and identifies which source supplied the name and annotation.
 A repeated poster can contribute a link to the video and a thumbnail to a different visible picture.
 
-The editor uses the [single-beat commands](../../src/adapters/collab/native/gallery-commands.ts)
+The editor used single-beat commands, since removed,
 to apply a gallery edit to item keys only when the resulting projection matches the requested edit.
 A joined beat uses the visible head as the edit target. Changes follow the contributing records.
 The returned view carries opaque targets for append, each tile and each link. A move takes the destination
@@ -1225,7 +1235,7 @@ removes an initial component, its peer overrides stay inactive until that compon
 
 ### Gallery ownership in format 2
 
-Converted sessions use [gallery ownership](../../src/adapters/collab/native/gallery-ownership.ts).
+Converted sessions kept gallery ownership as described here. The code that wrote it has been removed.
 The format 2 gallery reader looks across
 retained beat records when opening a gallery. The text reader does no new work on each keystroke.
 
@@ -1440,12 +1450,32 @@ the tracked origin (section 2).
 
 - Undo takes back only the presser's changes. A press can pass over spent steps (E11) or change only a removed
   row's hidden record (E14).
+- Undo and Redo only bring back the presser's own changes, and never override someone else's (Owner, 2026-12-30). A
+  single value (a length, a note, an owner, a shot's prop, a file path) comes back unless someone else has written or
+  cleared it since. Then it stays as it is, the rest of the step is still undone, and nothing is stored. When nothing is
+  left to undo, the press ends there with the notice for a used-up step, as it does for a kept shot.
+  - Exception (Owner, 2026-11-09): the same value set by two people at the same time is one change that either of them
+    can undo; the other's later Undo changes nothing and is used up. "At the same time" means that both replaced the same
+    stored value. An equal value set after seeing the other's, or a different one, belongs to its writer and stays. A
+    step that also wrote something nobody else has, such as putting back a beat, is not an identical change: each of the
+    two beats needs the shots and items it brought back.
+  - How: `ignoreRemoteMapChanges` lets Yjs bring back every value a step replaced. Before a press, `others-values.ts`
+    reads the values written after each one and takes it out of the step's `deletions` when someone else's change shows.
+    A cleared key does not name who cleared it, so the module remembers, in memory, which values one's own presses
+    removed; any other missing value was cleared by someone else. The memory lasts as long as the Undo history.
+    This departs from the documented Yjs API (AGENTS.md, rule 12), with the owner's decision of 2026-12-30.
+  - Limits. When someone else's Undo brings one's own value back, it is stored as theirs and one's own Undo may leave it.
+    When a step set a value where none stood and someone else has replaced or cleared it since, the press goes on to the
+    next older step. When one person undoes before the two copies have met, the other's identical change can still
+    arrive and stay.
+  - [Random histories](../../tests/adapters/collab/native/own-undo-histories.test.ts),
+    [identical changes](../../tests/adapters/collab/native/identical-changes-undo.test.ts).
 - An older redo that would replace someone else's later change returns false: the press is used up and nothing
   changes (E15 histories 9 and 10).
 - Undoing a removal brings back others' unseen visual text, status, fields, visual tags (40 of 40 generated
   histories each) and a single unseen move (80 of 80), but not an unseen narration tag (0 of 80). An unseen join or
   unjoin takes effect (E14).
-- After two writes at once to one field, the winner's undo leaves it empty: rank, status, join (E15) and beat extra fields.
+- After two different writes at once to one field, the winner's undo leaves it empty: rank, status, join (E15) and beat extra fields.
 - Undoing a creation removes everything written into it, seen or unseen (E11, E14); see section 10 for a row cut
   and restored meanwhile. B-roll shots are the exception (Owner, 2026-12-29): when the undoer has received a detail
   someone else put on the shot, the shot stays with all its details, and Redo links the line to it again. A detail
@@ -1484,6 +1514,24 @@ If a peer renames the orphaned entry before Redo, the restored mark shows its or
 **5b. A mark lost with a deleted letter.** A marks `pqr` and types a plain `X` inside it. B deletes `X`, and at the same time C removes the mark from `p`. Every copy then reads `opqr`, with the mark gone from `q` and `r` too. The test runs this with three copies, for a tag and for bold ([format-generated.test.ts](../../tests/adapters/collab/native/format-generated.test.ts), "found by the generated histories"). On raw Yjs with no observer, every copy reads `opqr` when it opened the text before the first updates arrived, and `op[qr|b]` when it opened the text after them (same test). Accepted with no repair writes (Owner). Generated counts: [appendix M](#m-accepted-losses-counted).
 
 **5b2. Formatting lost when a replace is undone.** A replaces a word while B bolds letters in it at the same time. When A undoes the replace, both copies end with those letters plain: on receiving the undo, B's own formatting clean-up deletes B's bold marker, and that deletion reaches A. Plain `Y.Text` with `Y.UndoManager` does the same on yjs 13.6.33 ([#2174](https://github.com/RetroGorilla/splitpage/issues/2174)). Accepted with no repair writes (Owner, 2026-12-21).
+
+**5b3. A mark lost when its word is undone and redone.** Ann types a word, Ben puts a comment or tag on just that word, and Ann undoes and redoes it. The word comes back without the mark, on every copy. Receiving the undo, Ben's formatting clean-up deletes the start of his own mark, and Redo inserts the word as new text. A mark that also covers a neighbouring word survives. Plain `Y.Text` with `Y.UndoManager` does the same on yjs 13.6.33 ([late-marks.test.ts](../../tests/adapters/collab/format4/late-marks.test.ts)). Accepted with no repair writes ([#2908](https://github.com/RetroGorilla/splitpage/issues/2908)).
+
+**5b4. A mark lost when its beat is joined at the same moment.** Ben marks a word in the lower beat, and Ann joins that beat to the one above before the mark reaches her. No words are lost and all copies agree. The same tests pin which marks survive, for a comment and a tag:
+
+| Where the word is | The mark |
+| --- | --- |
+| Narration stored right after the upper beat's | Kept, also when the join is undone |
+| Narration of a beat that was moved or added on its own, or at the edge of a 60-beat block | Lost |
+| Visual | Always lost |
+
+In the last two rows the join copies the words and deletes the originals, so the mark lands on deleted letters. Undoing the join does not bring it back. The comment's card keeps its quoted words, the tag keeps its Production entry, and tagging the word again reuses that entry.
+
+Accepted, because no small repair was found (#2908). The first way was judged from the code, the other two were tried on 2026-12-30 with two and three local copies:
+
+- **Joining without a copy.** Each Visual is its own `Y.Text`, and Yjs cannot move letters between two of them. One beat would have to be read from several texts in a stored order, which older versions cannot read.
+- **Writing the mark onto the copied words when it arrives.** A trial put it back for 36 bytes. Ben's Undo then no longer removed his mark, because he did not write the copy. Ann's Undo of her join was skipped, because the copied words had changed. When two people both wrote the repair, a mark one of them had already taken off came back. By its design it would also not be written when every copy that had the join first is closed.
+- **Reading the mark from the deleted letters, with no write.** The stored traces do not say enough. After a third copy received both changes, the clean-up had deleted one of the mark's two ends, which looks the same as a mark someone took off.
 
 **5c. Shot props.** The earlier candidate exposed 41 props in two of 144 histories and core reload kept 40. The keyed
 reader now caps the projection before reload. All 144 command histories keep the projected document through reload.
@@ -1743,7 +1791,7 @@ questions. Earlier rounds: [appendix K](#k-earlier-rounds).
 
 ## Rules the session keeps (slice 7)
 
-**(a) Apply peer updates only between local commands.** The provider or local store applies bytes directly to the exposed `Y.Doc` with a peer origin. Applying an update inside a transaction listener is unsupported. Applying one in `beforeTransaction` folds it into the local origin, so undo can take back the peer’s edit and a command can read stale layout. [Session tests](../../tests/adapters/collab/native/session.test.ts) pin direct peer delivery after typing, undo, redo, refusal and a throw. [Undo tests](../../tests/adapters/collab/native/undo-commands.test.ts), [move command tests](../../tests/adapters/collab/native/move-commands.test.ts).
+**(a) Apply peer updates only between local commands.** The provider or local store applies bytes directly to the exposed `Y.Doc` with a peer origin. Applying an update inside a transaction listener is unsupported. Applying one in `beforeTransaction` folds it into the local origin, so undo can take back the peer’s edit and a command can read stale layout. [Session tests](../../tests/adapters/collab/native/session.test.ts) pin direct peer delivery after typing, undo, redo, refusal and a throw. [Undo tests](../../tests/adapters/collab/native/undo-commands.test.ts).
 
 **(b) Keep transaction listeners from throwing.** The session registers no listener that can throw in `beforeTransaction`, `afterTransactionCleanup`, `update`, a late-registered `beforeAllTransactions` or an early-registered `afterAllTransactions`. A throw at any of these points can leave every later command refused as `busy`, as pinned in [undo tests](../../tests/adapters/collab/native/undo-commands.test.ts). The session owns one `Y.Doc` throughout its life. If the script stays busy, the session closes as failed and hands back its encoded bytes in `closed`. There may be no final `changed` if Yjs emitted no update. The bytes on `closed` are then the caller's source of truth. In the relay part the caller destroys its provider and opens a new session from those bytes with a new provider and fresh undo. With a local store attached, the store commits the recovery checkpoint and installs the replacement under the same writer lock. [Session tests](../../tests/adapters/collab/native/session.test.ts) pin the byte handoff and provider exchange.
 
@@ -1768,9 +1816,9 @@ questions. Earlier rounds: [appendix K](#k-earlier-rounds).
 - Text command selection anchors retain a state vector. A caret does not carry one. [Formatting tests](../../tests/adapters/collab/native/format-commands.test.ts) pin the caret and selection behaviour. The cost of that text-command state vector is not pinned. [Section 2](#2-what-each-command-writes), [slice 2 PR](https://github.com/RetroGorilla/splitpage/pull/1651).
 - Pinned. A picture change on a joined row is checked against the assembled gallery before the core's form is applied, so it can be refused for a link the reader hides. [Record race tests](../../tests/adapters/collab/native/record-races.test.ts).
 
-**(i) Accepted as built.** After two competing moves and an undo, E15 history 16 ends `A B N X C D` in the product. The experiment's option A gave `A B X N C D`. Slice 4 moves pin followers that have no rank. Undo removes that pin and the split-off follows its narration neighbour. [Move race tests](../../tests/adapters/collab/native/move-races.test.ts), [slice 6 PR](https://github.com/RetroGorilla/splitpage/pull/1659).
+**(i) Accepted as built.** After two competing moves and an undo, E15 history 16 ends `A B N X C D` in the product. The experiment's option A gave `A B X N C D`. Slice 4 moves pin followers that have no rank. Undo removes that pin and the split-off follows its narration neighbour. [slice 6 PR](https://github.com/RetroGorilla/splitpage/pull/1659).
 
-**(j) Open cold-read measurement.** The cold read has exceeded its limit on a busy machine and passed when measured alone. [`measure-structural.ts`](../../tests/adapters/collab/native/measure-structural.ts) enforces the 7.5 ms limit. The busy-machine effect is not pinned. The open options are to measure it alone in CI or for the owner to change the limit. [Slice 3a PR](https://github.com/RetroGorilla/splitpage/pull/1654), [slice 4 PR](https://github.com/RetroGorilla/splitpage/pull/1656), [slice 5 PR](https://github.com/RetroGorilla/splitpage/pull/1658).
+**(j) Open cold-read measurement.** The cold read has exceeded its limit on a busy machine and passed when measured alone. The script that enforced the 7.5 ms limit was removed with the commands it measured. [Slice 3a PR](https://github.com/RetroGorilla/splitpage/pull/1654), [slice 4 PR](https://github.com/RetroGorilla/splitpage/pull/1656), [slice 5 PR](https://github.com/RetroGorilla/splitpage/pull/1658).
 
 ## Where the older plan and this note disagree
 
@@ -1939,6 +1987,20 @@ second close of the same text claims the same line. The two labels and records f
 in ID order still has a field's default, the card shows the first non-default value, as for tags, and the default is
 listed under **Unmerged edit**. Lines closed in Format 4 before this mark was written do not have it.
 
+**Deleting a line two people closed** ([#2917](https://github.com/RetroGorilla/splitpage/issues/2917)). Deleting a
+line's label together with its words sets `brollLineRemoved` on the shot record of the deleted label, in the same undo
+step. The reader then hides every other label with the same `brollSource` in that cell, whichever arrived first, and
+reads the shot's name and description from the marked record. It hides none while the line's marker is still on words in
+that cell: a co-writer's Undo, or a split of the Visual, can leave a copy of the line that the deletion did not reach.
+For a line with no space after its marker, the name's whole first character carries it. A line that an older version
+linked without that space has no marker on its words, so when both people delete it, undo, and one presses Redo, its words
+can stay without a label. A rule that never hides such a label would show the empty second label again whenever a line is
+deleted letter by letter, because the marker then goes before the label does. A named label is not hidden by the deletion
+of an unnamed one. Words a co-writer typed on the line meanwhile stay as plain text. Undo sets the mark back to `false`, also on a
+record a co-writer marked, so the line returns with one label. Versions without this rule ignore the mark and show the
+second label. Deleting only the label and keeping its words sets no mark: the other label carries on.
+[Tests](../../tests/adapters/collab/native/removed-line-two-labels.test.ts).
+
 When only the second label is left, the document read from the shared script lists the joined shot under that label's
 ID, so the panel, a saved file, version history and a new share all find it. Nothing is written to do this. A label
 whose own record was removed does not take the joined shot. When two lines carry IDs of one shot, a note, status, prop
@@ -2027,7 +2089,7 @@ E5's checks are the template.
 | `names` | One name cell (`Y.Text`) per heading, written at conversion |
 | `comments`, `replies`, `people`, `tags` | The file's fields; bodies are whole strings. Tags keep field counters and per-field alternatives |
 | `tagKeys` | Original registry key of each created tag. The map gains one entry per tag creation and has no cleanup. |
-| `shots` | The shot's file fields and a nested `props` map. Each key is the tag ID, or `n:` followed by the JSON-encoded normalized name. Its record holds the encoded name, rank and optional `removed` mark |
+| `shots` | The shot's file fields and a nested `props` map. Each key is the tag ID, or `n:` followed by the JSON-encoded normalized name. Its record holds the encoded name, rank and optional `removed` mark. A shot made by closing a line also holds `brollSource`, and `brollLineRemoved` once its line was deleted (appendix B) |
 | `packaging` | One record per thumbnail (`thumb:<id>`: `imageRef`, `name`, `note`, `favourite`, and `layer:` or `cleared:` followed by the JSON-encoded person key for each layer and cleared value), title (`title:<id>`: `text`) and pair (`pair:<id>`: `thumb`, `title`, and `ready` when it is marked ready for approval). Each has a `rank` and an optional `removed` mark; values are JSON strings. The reader orders each kind by rank, then key, and passes the result through the core normaliser. Packaging lives only in this root: conversion never puts it in `meta.extra`, and the reader ignores a `packaging` key there. Only scripts shared between #2138 and the root could carry one; none was released and no UI could create packaging, so none is migrated. Added without a format version change; Undo covers it and restore treats it as a registry |
 | `edited` | Per beat, `{by, at}` of the last typing |
 

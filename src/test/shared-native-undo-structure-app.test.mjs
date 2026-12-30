@@ -7,7 +7,6 @@ import { migrateRows } from "../bootstrap/document-ports.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { cellSelection, setCellSelection } from "../features/common/cell-selection.ts";
 import { domToPos, posToDom } from "../features/common/cell-dom.ts";
-import { NativeScriptReader } from "../adapters/collab/native/reader.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { beforeInput, cleanSession, compose } from "./_native-input.mjs";
 import { documentReader } from "../bootstrap/wiring/ports/document.ts";
@@ -385,9 +384,9 @@ for (const [name, kind] of Object.entries(views)) {
     assert.deepEqual(hook.read().peer, hook.read().app);
   });
 
-  for (const action of ["Find", "paste", "composition"]) test(name + ": " + action + " inside an upgraded separator", async t => {
+  for (const action of ["Find", "paste", "composition"]) test(name + ": " + action + " inside a join's separator", async t => {
     const show = await enter(t, [{ id: "r1", audioText: "ab" }, { id: "r2", audioText: "cd" }],
-      native => assert.equal(native.commands.joinRow("r2", "r1", " / ").kind, "written"), undefined, true);
+      native => assert.equal(native.commands.joinRow("r2", "r1", " / ").kind, "written"));
     const view = kind.open(t);
     kind.caret(view, "r1", 3, 4);
     if (action === "Find") {
@@ -441,11 +440,11 @@ for (const [name, kind] of Object.entries(views)) {
         assert.deepEqual(hook.read().peer, hook.read().app);
         assert.equal(kind.host(id).textContent, audio);
       }
-      await check(conflict ? "abPc / dhereef" : outcome === "cancel" ? "Pabc / dhereef" : "Pa字reef");
-      assert.equal(show.mock.callCount(), conflict ? 1 : 0);
+      await check(conflict ? "a字reef" : outcome === "cancel" ? "Pabc / dhereef" : "Pa字reef");
+      assert.equal(show.mock.callCount(), 0);
       assert.equal(press(kind.surface(id), "z"), true);
       if (outcome !== "commit") {
-        await check(conflict ? "abPc / d ef" : "Pabc / d ef");
+        await check(conflict ? "abPc / dhereef" : "Pabc / d ef");
         return;
       }
       await check("Pabc / dhereef");
@@ -528,7 +527,7 @@ for (const [name, kind] of Object.entries(views)) {
       { id: "r1", audioText: "One", visualText: "A<strong>bc</strong>" },
       { id: "r2", audioText: "Two", visualText: "<em>de</em>F" },
       { id: "r3", audioText: "Three", visualText: "Look" }
-    ], joined, undefined, true);
+    ], joined);
     const { clipboard, transfer } = visualClipboard();
     function selectVisual(inWriter, id, from, to) {
       if (inWriter) writer(t).flow.openVisual(id);
@@ -712,7 +711,7 @@ for (const [name, kind] of Object.entries(views)) {
     const first = "A<strong><em>B</em></strong>", second = "<em><u>C</u></em>D";
     const show = await enter(t, [
       { id: "r1", audioText: "One", visualText: first }, { id: "r2", audioText: "Two", visualText: second }
-    ], joined, undefined, true);
+    ], joined);
     const view = kind.open(t);
     if (name === "Writer") view.flow.openVisual("r1");
     const visual = () => document.querySelector(name === "Writer" ? ".wr-flow-visual-text"
@@ -740,7 +739,7 @@ for (const [name, kind] of Object.entries(views)) {
     const first = "AB<br>", second = "<em><u>C</u></em>D";
     const show = await enter(t, [
       { id: "r1", audioText: "One", visualText: "AB" }, { id: "r2", audioText: "Two", visualText: second }
-    ], joined, undefined, true);
+    ], joined);
     const view = kind.open(t);
     if (name === "Writer") view.flow.openVisual("r1");
     const visual = () => document.querySelector(name === "Writer" ? ".wr-flow-visual-text"
@@ -749,7 +748,7 @@ for (const [name, kind] of Object.entries(views)) {
     setCellSelection(visual(), 3);
     assert.equal(press(visual(), "i"), true);
     const other = hook.nativePeer;
-    assert.equal(other.format({ beat: "r2", cell: "visual" }, 0, 1, { kind: "plain", mark: "b", on: true }).kind, "written");
+    assert.equal(other.format({ beat: "r1", cell: "visual" }, 3, 4, { kind: "plain", mark: "b", on: true }).kind, "written");
     const bold = "<strong><em><u>C</u></em></strong>D";
     const typed = name === "Writer" ? "<strong><u>X</u><em><u>C</u></em></strong>D" : "<em>X</em>" + bold;
     async function check(text, at) {
@@ -1415,38 +1414,6 @@ test("Writer: a cross-beat move with untracked peer paint leaves the selection a
   assert.deepEqual(show.mock.calls.map(call => call.arguments), [STALE]);
 });
 
-function selectAcrossWriter(view) {
-  view.flow.place({ anchor: { kind: "beat", rowId: "r1", offset: 2 }, head: { kind: "beat", rowId: "r2", offset: 2 } });
-  document.dispatchEvent(new window.Event("selectionchange"));
-}
-
-test("Writer: a cross-beat selection without a draft retains no narration paint", async t => {
-  await enter(t, threeBeats());
-  const view = writer(t), paint = t.mock.method(NativeScriptReader.prototype, "narrationPaint");
-  selectAcrossWriter(view);
-  assert.equal(hook.nativePeer.type("r3", 0, "x").kind, "written");
-  assert.deepEqual(paint.mock.calls.filter(call => call.arguments[1]).map(call => call.arguments[0]), []);
-  await Promise.resolve();
-  assert.equal(press(root(), "ArrowDown", { altKey: true, ctrlKey: false }), true);
-  assert.deepEqual(rowOrder(), ["r1", "r3", "r2"]);
-  assert.deepEqual(paint.mock.calls.filter(call => call.arguments[1]).map(call => call.arguments[0]), []);
-});
-
-test("Writer: focusing Close drops the cross-beat paint before the draft settles", async t => {
-  await enter(t, threeBeats(), undefined, undefined, false, { legacy: true });
-  const view = writer(t), paint = t.mock.method(NativeScriptReader.prototype, "narrationPaint");
-  view.caret("r1", 1);
-  typeKeys(root(), "X");
-  selectAcrossWriter(view);
-  const close = document.getElementById("wr-close");
-  close.focus();
-  assert.equal(document.activeElement, close);
-  assert.equal(hook.nativePeer.type("r3", 0, "x").kind, "written");
-  assert.deepEqual(paint.mock.calls.filter(call => call.arguments[1]).map(call => call.arguments[0]), ["r1"]);
-  await Promise.resolve();
-  assert.equal(app(), "HXello");
-});
-
 test("Native Split attaches no move paint listener and Writer removes its listener on close", async t => {
   const added = t.mock.method(document, "addEventListener"), removed = t.mock.method(document, "removeEventListener");
   const moveListeners = spy => spy.mock.calls.filter(call => call.arguments[0] === "selectionchange"
@@ -1618,11 +1585,11 @@ test("Writer: a co-writer's text in the next beat survives starting and undoing 
   assert.equal(show.mock.callCount(), 0);
 });
 
-for (const backward of [true, false]) for (const upgraded of [true, false]) {
+for (const backward of [true, false]) for (const pressed of [true, false]) {
   const key = backward ? "Backspace" : "Delete";
-  test("Writer: " + key + " clears a paragraph break without joining the beats" + (upgraded ? " after upgrade" : ""), async t => {
+  test("Writer: " + key + " clears a paragraph break without joining the beats" + (pressed ? " from the key" : ""), async t => {
     const rows = [{ id: "r1", audioText: "Hello" }, { id: "r2", audioText: "World", paragraphStart: true, visualText: "Lamp" }];
-    const show = await enter(t, rows, undefined, undefined, upgraded), view = writer(t);
+    const show = await enter(t, rows), view = writer(t);
     const id = backward ? "r2" : "r1", offset = backward ? 0 : 5;
     const check = async (paragraph, text) => {
       await Promise.resolve();
@@ -1634,7 +1601,7 @@ for (const backward of [true, false]) for (const upgraded of [true, false]) {
     };
     view.caret(id, offset);
     await check(true, "World");
-    if (upgraded) assert.equal(press(root(), key, { ctrlKey: false }), true);
+    if (pressed) assert.equal(press(root(), key, { ctrlKey: false }), true);
     else assert.equal(beforeInput(root(), backward ? "deleteContentBackward" : "deleteContentForward"), true);
     await check(false, "World");
     assert.equal(hook.nativePeer.type("r2", 5, "!").kind, "written");

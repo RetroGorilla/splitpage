@@ -31,6 +31,8 @@ Names are plain text, limited to 200 code points. See
     // "location": { "kind": "path", "path": "C:\\Videos\\clip.mp4" }; an older build drops it
     // or, for a copy in the "<script name> files" folder beside the script,
     // "location": { "kind": "bundled", "name": "clip (2).mp4" }
+    // a shared script is given no "location": sharing, a pasted beat and a beat put back leave it out.
+    // One stored by an older version stays in the shared data and is never shown
     // a poster link's item's imageRef is its still: a file's first frame, or
     // a YouTube/Vimeo link's fetched thumbnail (#141) — an ordinary blob
     "moreImages": [{ "imageRef": { /* as above */ }, "name": "…", "links": [ /* as imageLinks */ ] }],
@@ -55,6 +57,37 @@ Names are plain text, limited to 200 code points. See
   "personColors": { "Adam": "#CBA1FA" }  // #194 — ABSENT until somebody picks; see below
 }
 ```
+
+**A VFX or Music/SFX effect is done once for each place it is tagged, so each repeat has its own item from the start
+([#2932](https://github.com/RetroGorilla/splitpage/issues/2932)).** The first mention in the script uses the item with
+the plain name. Every later one, whether tagged, typed, labelled with "Tag all" or pasted, gets an item named
+`<words> ~<16 characters>` (`tagRepeatName` in `src/core/document/tags.ts`), with the first item's owner, notes and path
+and the status `needed`. A mention that is cut and pasted, or moved with its beat, keeps its item. In a shared script the
+16 characters come from the first tagged letter's own id, so two people tagging the same words name one item. Two people
+who tag a new effect for the first time at the same moment in different places still share its item. A mention in an
+archived beat still counts as one, because the beat can come back.
+
+Scripts from before this rule can hold mentions that share one item. Opening them writes nothing. The first change to
+one of those places gives it an item of its own, as before. So does a change after a beat was split through a tag.
+
+In a shared script, Undo of a tagging takes the label and leaves the item, because a co-writer may have changed it, or
+changed it in an update that has not arrived yet. Tagging the same words again returns to that item, as it does after
+its label is removed. In a script with one writer, Undo removes both.
+
+So an item can be left over after Undo, when its words are deleted or its label is removed. The lists hide it
+(`withoutSpentPlaces` in `src/core/production/places.ts`) while it is `needed`, holds no unmerged edit, and says nothing
+in owner, notes or path that another item of the same words does not say too. Only a repeat's item is ever hidden. An
+item with a plain name stays under "Not in the script", since a person may have added it by hand. A repeat's name keeps
+60 characters of the words, so an item whose words may have been cut is never hidden either.
+
+Deleting an item from a list deletes only that item, because a co-writer may be working on one hidden behind it. So after
+"Tag all" and removing every label, one row shows, and deleting it shows the next leftover: Delete may be needed once for
+each.
+
+A leftover keeps the details it had. After the other item's file or note changes it no longer says the same, so it shows
+under "Not in the script", and tagging its words again returns to the old details. Tests:
+`tests/adapters/collab/format4/repeat-own-item.test.ts`, `tests/core/production/places.test.ts`,
+`src/test/post-places-app.test.mjs`.
 
 **Plain text is literal from schema 3.** Names, notes, paths, Packaging words
 and comment authors, assignees and quotes are kept as typed, angle brackets

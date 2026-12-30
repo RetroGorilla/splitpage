@@ -1,8 +1,8 @@
 # Offline upgrade for joined narration
 
-> **Historical record.** This describes the upgrade tool as it was built for saved format 3. New shares now use [Format 4](native-adapter-design.md#format-4-and-the-f1-hybrid-schema).
+> **Historical record.** This describes the upgrade tool as it was built for saved format 3. New shares now use [Format 4](native-adapter-design.md#format-4-and-the-f1-hybrid-schema). The app no longer connects a format 3 copy, checks a returning device against an upgraded script or restores a version into one. That code, the converter and the tool in the commands below are removed; what remains reads a copy or a version saved in format 3.
 
-This is an implementation and test path for native saved format 3. Opening an older script does not upgrade it. Deployment and live conversion are outside this change.
+This was an implementation and test path for native saved format 3. Opening an older script did not upgrade it. Deployment and live conversion were outside that change.
 
 ## Rehearsal on disposable files
 
@@ -71,4 +71,4 @@ Moving one of these rows carries its joined words and Visuals together. The read
 
 Regenerate earlier format 3 rehearsal copies from the preserved original before testing. Earlier trials lack the registered beat starts and cannot reliably rejoin beats.
 
-Run `node --test tests/adapters/collab/native/join-upgrade.test.ts tests/adapters/collab/native/visual-prefix.test.ts tests/adapters/collab/native/join-relay.test.ts tests/adapters/collab/native/shared-save-status-app.test.ts src/test/shared-native-undo*-app.test.mjs` for conversion, recovery, concurrent assignments, reopen and mounted Writer checks. The relay tests use a temporary database and loopback connections. They exercise admission, local recovery, invitation entry, restart and refusal against the old script.
+What still reads format 3 is held by `tests/adapters/collab/native/stored-old-formats.test.ts` (stored scripts), `tests/adapters/collab/native/older-format-copy-app.test.ts` (a device copy in the app), `tests/adapters/collab/native/join-relay.test.ts` (which clients the relay admits to a script it still stores in an older format) and `tests/adapters/collab/format4/upgrade.test.ts` (the upgrade to format 4).

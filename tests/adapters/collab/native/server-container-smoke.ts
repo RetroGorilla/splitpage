@@ -12,10 +12,11 @@ import { HocuspocusProvider, MessageType } from "@hocuspocus/provider";
 import { createEncoder, toUint8Array, writeVarString, writeVarUint } from "lib0/encoding";
 import { WebSocket } from "ws";
 import type { RelayStatusSnapshot } from "../../../../collab-server/status.ts";
-import { openNativeRelay } from "../../../../src/adapters/collab/native/relay.ts";
+import { openFormat4Relay } from "../../../../src/adapters/collab/format4/relay.ts";
 import type { NativeRelayEvent } from "../../../../src/adapters/collab/native/relay.ts";
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
 import { clientSocketFrom, seedRelaySession } from "./relay-harness.ts";
+import { EMPTY_COPY } from "./shared-seed.ts";
 import { RELAY_MAX_PAYLOAD_BYTES } from "../../../../shared/collaboration-transfer.ts";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
@@ -67,7 +68,7 @@ async function main(): Promise<void> {
   const wrongSecret = randomBytes(32).toString("base64url");
   const deployment = randomUUID();
   const envFile = join(temp, "relay.env");
-  const relays: ReturnType<typeof openNativeRelay>[] = [];
+  const relays: ReturnType<typeof openFormat4Relay>[] = [];
   const sockets: WebSocket[] = [];
   const WebSocketBefore = globalThis.WebSocket;
   Object.defineProperty(globalThis, "WebSocket", {
@@ -235,10 +236,10 @@ async function main(): Promise<void> {
 
     const changed = new EventEmitter();
     function openCopy(wsUrl: string, name: string, token: string) {
-      const session = openNativeSession({ kind: "empty" }, SESSION_OPTIONS);
+      const session = openNativeSession(EMPTY_COPY, SESSION_OPTIONS);
       const events: NativeRelayEvent[] = [];
       session.subscribe(() => changed.emit("change"));
-      const relay = openNativeRelay(session, {
+      const relay = openFormat4Relay(session, {
         url: wsUrl, name, token, sessionOptions: SESSION_OPTIONS,
         onEvent(event) { events.push(event); changed.emit("change"); }
       });

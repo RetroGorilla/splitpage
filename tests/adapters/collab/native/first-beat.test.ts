@@ -1,18 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import * as Y from "yjs";
-import { declareNativeRoots } from "../../../../src/adapters/collab/native/roots.ts";
-import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
 import type { NativeUndoSelectionInput } from "../../../../src/adapters/collab/native/text-commands.ts";
-import { compoundSeed, settleCompound } from "./compound-harness.ts";
+import { compoundSeed, settleCompound, shownDuring } from "./compound-harness.ts";
 import { noticeCopy, noticeDeliver, noticeRange } from "./notice-harness.ts";
 
-test("first beat without narration uses one update and one undo step", t => {
-  const copy = openNativeSession({ kind: "empty" }, { actor: "writer", sanitize: String });
+test("first beat without narration shows as one change and is one undo step", t => {
+  const copy = noticeCopy(compoundSeed({}), 2);
   t.after(copy.close);
   const { commands } = copy, before = copy.encodeState();
-  let updates = 0;
-  copy.ydoc.on("update", () => { updates++; });
   for (const invalid of [null, 1, [], { toString() { assert.fail("unexpected coercion"); } }, "\u0000"]) {
     assert.deepEqual(commands.createFirstBeat(invalid as string), { kind: "refused", reason: "text" });
     assert.deepEqual(copy.encodeState(), before);
@@ -21,12 +16,15 @@ test("first beat without narration uses one update and one undo step", t => {
   assert.deepEqual(commands.createFirstBeat.withSelection(oddSelection as unknown as NativeUndoSelectionInput).result,
     { kind: "refused", reason: "range" });
   assert.deepEqual(copy.encodeState(), before);
-  const first = commands.createFirstBeat();
-  assert.equal(first.kind, "written");
-  assert.equal(updates, 1);
+  const empty = copy.document();
+  let first: ReturnType<typeof commands.createFirstBeat> | undefined;
+  const shown = shownDuring(copy, () => { first = commands.createFirstBeat(); });
+  assert.ok(first?.kind === "written");
+  assert.deepEqual(shown, [empty, copy.document()]);
+  const made = copy.encodeState();
   assert.deepEqual(copy.document().rows.map(row => [row.id, row.audioText]), [[first.created, ""]]);
   assert.deepEqual(commands.createFirstBeat("ignored"), { kind: "unchanged" });
-  assert.equal(updates, 1);
+  assert.deepEqual(copy.encodeState(), made);
   assert.equal(commands.undo().kind, "written");
   assert.deepEqual(copy.document().rows, []);
   assert.deepEqual(commands.undo(), { kind: "unchanged" });
@@ -34,25 +32,14 @@ test("first beat without narration uses one update and one undo step", t => {
   assert.equal(copy.document().rows[0]?.id, first.created);
 });
 
-test("first beat adopts rule (b) narration without moving the stored letters", t => {
+test("words typed in a beat a peer removes keep that beat, so a first beat is not made", t => {
   const seed = compoundSeed({ A: "old" }), writer = noticeCopy(seed, 2), peer = noticeCopy(seed, 3);
   t.after(() => { writer.close(); peer.close(); });
   assert.equal(writer.commands.removeRows(["A"]).kind, "written");
   assert.equal(peer.commands.typeText(noticeRange(peer, "A", "narration", 1), "stray", {}).kind, "written");
   settleCompound(writer, peer, ["stray"]);
-  const roots = declareNativeRoots(writer.ydoc), segment = roots.order.get(0);
-  const original = roots.segments.get(segment)?.get("text");
-  assert.ok(original instanceof Y.Text);
-  const first = writer.commands.createFirstBeat("new");
-  assert.equal(first.kind, "written");
-  settleCompound(peer, writer, ["straynew"]);
-  assert.equal(writer.document().rows[0]?.id, first.created);
-  assert.equal(roots.segments.get(segment)?.get("text"), original);
-  assert.equal(original.toString(), "stray");
-  assert.equal(writer.commands.undo().kind, "written");
-  settleCompound(writer, peer, ["stray"]);
-  assert.equal(writer.commands.redo().kind, "written");
-  settleCompound(peer, writer, ["straynew"]);
+  assert.deepEqual(writer.commands.createFirstBeat("new"), { kind: "unchanged" });
+  settleCompound(peer, writer, ["stray"]);
 });
 
 function history(seed: number, mute = false): void {

@@ -7,7 +7,6 @@ import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { NativeReplicaInvoke } from "../../../../shared/native-replica.d.ts";
-import { applyNativePeerUpdate } from "../../../../src/adapters/collab/native/peer-update.ts";
 import { desktopFixture } from "./desktop-local-store-fixture.ts";
 import { eventResult } from "./indexeddb-fixture.ts";
 import { STORE_OPTIONS, STORED, seedSession, stored, typeAt } from "./local-store-fixture.ts";
@@ -364,8 +363,7 @@ test("store flush retries cleanly after journal.new rename fails mid-write", asy
   const opened = await fixture.first.store.open(name, { ...STORE_OPTIONS, noticeJournal: true });
   assert.equal(opened.kind, "opened");
   try {
-    const initial = commands(t).initial;
-    assert.equal(applyNativePeerUpdate(opened.session, initial), true);
+    assert.equal(opened.seed(commands(t).initial), true);
     assert.deepEqual(await opened.flush(), stored(1));
 
     let failedOnce = false;

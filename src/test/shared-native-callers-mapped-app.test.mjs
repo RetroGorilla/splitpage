@@ -1,4 +1,3 @@
-import { legacyNativeState } from "./_legacy-native-state.mjs";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { trackGlobalListeners } from "./_global-listener-inventory.mjs";
@@ -11,6 +10,7 @@ import { SHARED_ADMISSION_ANNOUNCED } from "../application/session/shared-sessio
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { sanitizeHtml } from "../bootstrap/richtext.ts";
 import { createNativeEditorFind } from "../bootstrap/wiring/native-shared-find.ts";
+import { isTagRepeatName, tagPlaceStem } from "../core/document/tags.ts";
 import { beatPos } from "../core/flow/flow.ts";
 import { openNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
 import { appActions } from "../bootstrap/wiring/ports/actions.ts";
@@ -116,7 +116,7 @@ function selectionSnapshot(node) {
   return [node.innerHTML, document.activeElement, anchorNode, anchorOffset, focusNode, focusOffset];
 }
 
-async function enter(t, { rows = source, people = [], sections = [], comments = [], brollShots = [], wordsPerMinute, targetSeconds, view = "Split", renderNotices = false, legacy = false } = {}) {
+async function enter(t, { rows = source, people = [], sections = [], comments = [], brollShots = [], wordsPerMinute, targetSeconds, view = "Split", renderNotices = false } = {}) {
   const fixture = entrySwitchFixture();
   const doc = migrateRows({ schema: 2, title: "Shared callers", paragraphsDecided: true, people, sections, comments, brollShots, wordsPerMinute, targetSeconds, rows });
   adoptReplacement(doc);
@@ -144,7 +144,7 @@ async function enter(t, { rows = source, people = [], sections = [], comments = 
   };
   const baseline = listenerInventory();
   assert.deepEqual(await enterSharedSession(ports, (script, failed) => {
-    const opened = openNativeEditor(ports, script, failed, legacy ? legacyNativeState(script) : undefined);
+    const opened = openNativeEditor(ports, script, failed);
     native = opened.native;
     return { ...opened.backend, bind: session => {
       commandSession = session;
@@ -981,7 +981,11 @@ for (const owned of [false, true]) test("Split: whole beat paste imports Product
   assert.deepEqual(app(), pasted);
   pasteClippedBeats(f.place("r3", 1), payload);
   assert.equal(app().rows.length, 5);
-  assert.deepEqual(app().productionTags, pasted.productionTags);
+  const own = app().productionTags.filter(item => isTagRepeatName(item.name));
+  assert.deepEqual(own.map(item => [tagPlaceStem(item.name), item.cat, item.notes, item.status, item.owner]),
+    [["rain", "sound", "Evening", "needed", person]], "the second paste's sound has its own item");
+  assert.equal(app().rows[4].audioText, tag("sound", own[0].name, "drizzle"));
+  assert.deepEqual(app().productionTags.filter(item => item.id !== own[0].id), pasted.productionTags);
   assert.deepEqual(app().people, pasted.people);
 });
 
@@ -1723,26 +1727,6 @@ for (const route of ["keyboard", "menu"]) {
     assert.deepEqual(f.notices(), []);
   });
 }
-
-test("Split: async Cut keeps a peer's newly joined empty beat even when the clipboard text is unchanged", async t => {
-  const f = await enter(t, { legacy: true, rows: [...source, { id: "r4", audioText: "", visualText: "" }] });
-  written(f.peer.commands.joinRow("r3", "r2", " "));
-  send(f.peer, f.native);
-  await Promise.resolve();
-  const clip = asyncClipboard(t);
-  document.activeElement?.blur();
-  selectBeats("r2");
-  cutBeats(f, "keyboard");
-  delivery(f.native, "forward", ...packets(f.peer, () => written(f.peer.commands.joinRow("r4", "r3", ""))));
-  await clip.finish();
-  assert.match(clip.texts[0], /Other/);
-  assert.deepEqual(f.notices(), [["1 beat copied but not cut, because someone changed them meanwhile.", "warn"]]);
-  assert.deepEqual(f.actions(), []);
-  assert.deepEqual(selectedIds(), ["r2"]);
-  agree(f, ["abcdef", "Other Third"]);
-  assert.deepEqual(f.native.readRow("r2").members, ["r2", "r3", "r4"]);
-  assert.deepEqual(f.native.commands.undo(), { kind: "unchanged" });
-});
 
 test("Split: an async clipboard cut leaves the beats when a peer changes one before the write finishes", async t => {
   const f = await enter(t);

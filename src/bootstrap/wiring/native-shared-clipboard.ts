@@ -7,7 +7,7 @@ import type { DocumentView } from "../../application/session/document-session.ts
 import { copyFlowClipboard, pasteFlowClipboard } from "../../features/clipboard/flow-clip.ts";
 import { migrateRows } from "../document-ports.ts";
 import { isPlaceCategory } from "../../core/production/places.ts";
-import { mentionedTagKeys, separatePlaces } from "../../core/production/separate-places.ts";
+import { archivedTagKeys, mentionedTagKeys, separatePlaces } from "../../core/production/separate-places.ts";
 import { pastedTagRemovalNotice, pastedTagWords } from "../../core/production/tag-rename.ts";
 import type { PastedTagRemoval } from "../../core/production/tag-rename.ts";
 import { newBrollShot } from "../../core/document/broll.ts";
@@ -25,7 +25,7 @@ import { cellFromClipboard, clipboardOfCell, readCellPaste, unnumberedCell } fro
 import { readSelection } from "../../features/common/cell-dom.ts";
 import { emojiPicturesToText } from "../../features/common/clipboard-html.ts";
 import { inheritOpenedTags } from "../../features/common/clipboard-tags.ts";
-import type { NativeWriterEdit } from "../../adapters/collab/native/writer-edit.ts";
+import type { NativeWriterEdit } from "../../adapters/collab/native/session-edits.ts";
 import type { NativeEditorRecords } from "./native-shared-records.ts";
 import { inertBody, scriptCellOf } from "../richtext.ts";
 import { losesPlainWords, withoutWordNotes } from "../../features/clipboard/plain-words.ts";
@@ -200,7 +200,7 @@ export function writeSharedTextCopy(data: DataTransfer, piece: readonly Run[]): 
 
 function separatePastedPlaces(doc: DocumentShape, rest: readonly Run[], from: number, pasted: readonly Run[], brought?: ReadonlySet<string>) {
   const places = separatePlaces(doc.productionTags,
-    () => mentionedTagKeys(doc.rows.flatMap(row => [scriptCellOf(row.visualText), scriptCellOf(row.audioText)])), () => randomIds.id("t"));
+    () => new Set([...archivedTagKeys(doc), ...mentionedTagKeys(doc.rows.flatMap(row => [scriptCellOf(row.visualText), scriptCellOf(row.audioText)]))]), () => randomIds.id("t"));
   const after = [...sliceCell(rest, 0, from), ...pasted, ...sliceCell(rest, from)];
   const to = from + cellLength(pasted);
   const runs = sliceCell(places.separate(rest, after, brought?.size ? { from, to, keys: brought } : undefined), from, to);
@@ -242,9 +242,9 @@ function readSharedCellPaste({ html, plain, cell, from, to, rest, field, beat, l
   });
   // why: words that only the plain text holds must reach the script, even without their formatting
   const compared = () => unnumberedCell(html, plain, { extractMedia: false, cleanLinks: false }, pasted.linked);
-  const noted = writer && html.includes("#_msocom_") ? inertBody(html) : null, script = noted ? withoutWordNotes(noted, plain) : plain;
-  if (writer && pasted.text === null && losesPlainWords(() => noted ?? inertBody(html), script, compared())) {
-    pasted = readCellPaste("", plain, null, target, { extractMedia: false, cleanLinks: false });
+  const noted = writer && html.includes("#_msocom_") ? inertBody(html) : null, { script, byAddress } = noted ? withoutWordNotes(noted, plain) : { script: plain, byAddress: false };
+  if (writer && pasted.text === null && losesPlainWords(() => noted ?? inertBody(html), script, compared(), byAddress)) {
+    pasted = readCellPaste("", byAddress ? script : plain, null, target, { extractMedia: false, cleanLinks: false });
   }
   const videos = pasted.attach.flatMap(item => item.kind === "video" ? [item.href] : []);
   if (pasted.media || pasted.attach.length) {

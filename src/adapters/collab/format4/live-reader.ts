@@ -5,7 +5,7 @@ import { archivedBeats, projectArchive } from "../../../core/document/archive.ts
 import { keepTitleBrackets, sharedSchema } from "../../../core/document/fields.ts";
 import type { DocumentRow, DocumentShape } from "../../../core/document/validated.ts";
 import { commentIds } from "../../../core/text/runs.ts";
-import { nativeBrollClaimField, nativeBrollClaims } from "../native/broll-claims.ts";
+import { nativeBrollBeatsToReread, nativeBrollClaimField, nativeBrollClaims } from "../native/broll-claims.ts";
 import { nativeCellView, removedNativeCommentAnchors } from "../native/inline.ts";
 import type { NativeDeltaItem } from "../native/inline.ts";
 import { readNativeOnce } from "../native/reader.ts";
@@ -14,6 +14,7 @@ import { NativeRegistryLabels } from "../native/registry-labels.ts";
 import { foldNativeBrollRecords, nativeShotLinePlan, nativeShotLinesChanged, projectNativeRegistries, projectNativeTags } from "../native/registry-projection.ts";
 import type { StrandEditingScript } from "../native/script.ts";
 import { deepFrozen, nativeFieldKey, sameNativeValue } from "../native/values.ts";
+import { joinedPlace } from "./comment-copies.ts";
 import { projectBeat } from "./convert.ts";
 import { beatKey, headingKey } from "./order.ts";
 import { get, readBeat, runs, visible } from "./reader.ts";
@@ -101,7 +102,7 @@ export function liveReader(s: Format4Session, isClosed: () => boolean, source?: 
   const readRows = new Map<string, NativeReadRow>(), docRows = new Map<string, DocumentRow>();
   const narrationDeltas = new Map<string, readonly NativeDeltaItem[]>();
   const strandMembers = new Map<Y.Text, readonly string[]>();
-  const beatAnchors = new Map<string, readonly Anchor[]>(), multiBrollBeats = new Set<string>();
+  const beatAnchors = new Map<string, readonly Anchor[]>(), labelledBeats = new Map<string, number>();
   const dirtyStrands = new Set<Y.Text>(), dirtyBeats = new Set<string>(), noticeChanged = new Set<string>();
   let layoutDirty = true, allBeatsDirty = true, noticeLayout = true;
   let layoutCache: ReturnType<typeof readLayout> | undefined;
@@ -188,8 +189,8 @@ export function liveReader(s: Format4Session, isClosed: () => boolean, source?: 
   roots.shots.observeDeep(events => {
     registryCache = shotFold = shotLines = undefined;
     if (!events.some(event => event.path.length === 0 || event.path.length === 1 && [...event.keys.keys()].some(nativeBrollClaimField))) return;
-    claimsCache = undefined;
-    for (const id of multiBrollBeats) dirty(id);
+    const before = claimsCache, now = claimsCache = nativeBrollClaims(roots.shots);
+    for (const id of nativeBrollBeatsToReread(labelledBeats, before, now)) dirty(id);
   });
   s.doc.on("afterTransaction", transaction => {
     if (transaction.changed.size) documentCache = undefined;
@@ -223,9 +224,9 @@ export function liveReader(s: Format4Session, isClosed: () => boolean, source?: 
   }
 
   function rebuildBeat(id: string, layout: ReturnType<typeof readLayout>) {
-    multiBrollBeats.delete(id);
+    labelledBeats.delete(id);
     const removed = removedCommentAnchors ??= removedNativeCommentAnchors(roots.comments);
-    const block = readBeat(s, id, true, brollClaims(), beat => multiBrollBeats.add(beat), removed);
+    const block = readBeat(s, id, true, brollClaims(), (beat, labels) => labelledBeats.set(beat, labels), removed);
     if (!block) return;
     const docRow = projectBeat(s, block);
     const { id: rowId, audioText, visualText, ...fields } = docRow;
@@ -271,7 +272,7 @@ export function liveReader(s: Format4Session, isClosed: () => boolean, source?: 
         if (layoutCache.beatArchived.has(id)) continue;
         docRows.delete(id);
         readRows.delete(id);
-        multiBrollBeats.delete(id);
+        labelledBeats.delete(id);
         beatAnchors.delete(id);
       }
       for (const [id, archived] of layoutCache.beatArchived) {
@@ -310,7 +311,7 @@ export function liveReader(s: Format4Session, isClosed: () => boolean, source?: 
     const raw = rawCommentsCache ??= readCommentRecords(roots);
     return anchoredCommentsCache ??= deepFrozen(raw.map(comment => {
       if (comment.kind === "conflict" || comment.field === "title") return inFileOrder(comment, commentKeys?.get(comment.id));
-      const at = commentAnchors().get(comment.anchorId || comment.id);
+      const at = commentAnchors().get(comment.anchorId || comment.id) ?? joinedPlace(s, comment);
       return inFileOrder(at ? { ...comment, ...at } : comment, commentKeys?.get(comment.id));
     }));
   }

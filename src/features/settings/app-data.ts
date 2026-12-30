@@ -16,7 +16,7 @@ import { warnOfImport } from "./import-warnings.ts";
 import { plural } from "../../../shared/text.ts";
 
 const PROMPTER_SWITCHES: readonly (readonly [PrompterFlag, keyof AppDataPorts["prompter"]])[] = [
-  ["prompterMirror", "mirror"], ["prompterFlip", "flip"], ["prompterSceneMode", "beatMode"]
+  ["prompterMirror", "mirror"], ["prompterFlip", "flip"], ["prompterSceneMode", "beatMode"], ["prompterUnderlines", "underlines"]
 ];
 const REPAINTED_PREFS: readonly PreferenceName[] = ["autosave", "clock", "personColor", "commentAuthor"];
 

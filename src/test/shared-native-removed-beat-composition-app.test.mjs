@@ -1,4 +1,3 @@
-import { legacyNativeState } from "./_legacy-native-state.mjs";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
@@ -32,12 +31,12 @@ const written = outcome => { assert.equal(outcome.kind, "written"); };
 const send = (from, to) => { assert.equal(applyNativePeerUpdate(to, from.encodeState()), true); };
 const flush = () => window.dispatchEvent(new window.Event("pagehide"));
 
-async function enter(t, view, legacy = false, rows = source) {
+async function enter(t, view, rows = source) {
   const fixture = entrySwitchFixture(), show = t.mock.method(notices, "show", () => {});
   const ports = { ...fixture.ports, commandRefused: sharedCommandRefusalNotice(notices) }, writer = writerControls();
   adoptReplacement(migrateRows({ schema: 2, title: "Title", paragraphsDecided: true,
     rows: rows.map(([id, audioText, visualText]) => ({ id, audioText, visualText })) }));
-  const local = await enterNativeShared(ports, legacy ? legacyNativeState : undefined);
+  const local = await enterNativeShared(ports);
   const peer = openNativeSession({ kind: "state", state: local.encodeState() }, { actor: "Peer", sanitize: sanitizeHtml });
   t.after(() => {
     leaveToStandby();
@@ -147,7 +146,7 @@ for (const view of ["Split", "Writer"]) {
   }
 
   test(`${view}: typing goes on after a word composed in an empty beat the co-writer removes`, async t => {
-    const f = await enter(t, view, false, [source[0], ["r2", "", ""], source[2]]), word = f.compose("r2", 0, 0, "Zebra");
+    const f = await enter(t, view, [source[0], ["r2", "", ""], source[2]]), word = f.compose("r2", 0, 0, "Zebra");
     remove(f);
     await tick();
     word.end();
@@ -236,14 +235,6 @@ for (const view of ["Split", "Writer"]) {
       assert.deepEqual(f.said(), [REMOVED]);
     });
   }
-
-  test(`${view}: a script without stray beats discards the composed word with one notice`, async t => {
-    const f = await enter(t, view, true), word = f.compose("r2", 4, 4, "Zebra");
-    f.receive(f.peer.commands.removeRows(["r2", "r3"]));
-    word.end();
-    await f.carriesOn([source[0]]);
-    assert.deepEqual(f.said(), [REMOVED]);
-  });
 
   test(`${view}: a phone keyboard that goes on from the last word keeps the words added to it`, async t => {
     const f = await enter(t, view), word = f.compose("r2", 10, 10, "words", { back: "words" });

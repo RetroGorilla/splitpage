@@ -11,6 +11,8 @@ const { TAB_OR_WINDOW_ID_RE, mintTabOrWindowId }: {
   mintTabOrWindowId: typeof MintDesktopStateId;
 } = require("./desktop-state.ts");
 
+type SharedTab = Pick<DesktopMainTab, "id" | "source" | "sharedAttached" | "unstoredDeparture">;
+
 function createTabRegistry({ pathKey, fileKeys, sharedScriptKey, sourceChanged }: Pick<DesktopFileService, "pathKey"> & {
   fileKeys: Pick<FileKeys, "known">;
   sharedScriptKey: typeof SharedScriptKey;
@@ -78,7 +80,31 @@ function createTabRegistry({ pathKey, fileKeys, sharedScriptKey, sourceChanged }
     for (const [key, id] of sharedToTabId) if (id === tab.id) sharedToTabId.delete(key);
   }
 
+  async function storeDeparture(tab: SharedTab, persist: () => Promise<boolean>) {
+    const left = tab.unstoredDeparture;
+    const stored = await persist();
+    if (stored && tab.unstoredDeparture === left) delete tab.unstoredDeparture;
+    return stored;
+  }
+
+  function leaveShared(tab: SharedTab, source: DesktopMainTab["source"], persist: () => Promise<boolean>) {
+    if (tab.sharedAttached && tab.source.kind === "shared") tab.unstoredDeparture = sharedScriptKey(tab.source);
+    unindexTabSource(tab);
+    tab.source = source;
+    tab.sharedAttached = false;
+    indexTabSource(tab);
+    return storeDeparture(tab, persist);
+  }
+
+  function departureStored(tab: SharedTab, key: string, leave: () => Promise<boolean>, persist: () => Promise<boolean>) {
+    if (tab.sharedAttached && tab.source.kind === "shared" && sharedScriptKey(tab.source) === key) return leave();
+    // why: a tab that never held this script has no departure to store, and its failed join must still clean up
+    return tab.unstoredDeparture === key ? storeDeparture(tab, persist) : Promise.resolve(true);
+  }
+
   return {
+    leaveShared,
+    departureStored,
     tabs,
     windowsById,
     webContentsIdToTabId,

@@ -19,7 +19,14 @@ function byRank(a: { rank: number; key: string }, b: { rank: number; key: string
   return a.rank - b.rank || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
 }
 
-export function galleryIndex(fields: Format4Map<unknown>) {
+function withoutPlace(link: VideoLink): VideoLink {
+  if (!link.location) return link;
+  const shown = { ...link };
+  delete shown.location;
+  return shown;
+}
+
+export function galleryIndex(fields: Format4Map<unknown>, showsPlaces: () => boolean) {
   const keys = new Map<string, Set<string>>();
   const links = new Map<string, Set<string>>();
   function update(key: string, old?: unknown) {
@@ -61,7 +68,7 @@ export function galleryIndex(fields: Format4Map<unknown>) {
       const item: Slot = {
         name: fields.get(key + "/name") as string,
         ref: fields.get(key + "/ref") as Slot["ref"],
-        links: ranked.sort(byRank).map(entry => entry.link),
+        links: ranked.sort(byRank).map(({ link }) => showsPlaces() ? link : withoutPlace(link)),
       };
       if (fields.has(key + "/annotation")) item.annotation = fields.get(key + "/annotation") as Slot["annotation"];
       if (fields.has(key + "/dataUrl")) item.dataUrl = fields.get(key + "/dataUrl") as Slot["dataUrl"];

@@ -14,8 +14,7 @@ import { setTimeout as delayFor } from "node:timers/promises";
 import { fileURLToPath, URL } from "node:url";
 import { promisify } from "node:util";
 import { build } from "../../../build.mjs";
-import { appendText, ORIGIN, serverHarness } from "../../../tests/adapters/collab/native/server-harness.ts";
-import { seedRelaySession } from "../../../tests/adapters/collab/native/relay-harness.ts";
+import { appendText, ORIGIN, seedFormat4Session, serverHarness } from "../../../tests/adapters/collab/native/server-harness.ts";
 import { imageRecordOf } from "../../../src/core/document/media.ts";
 
 const exec = promisify(execFile);
@@ -45,7 +44,7 @@ test("two signed-in browsers claim and transfer ownership, then use the editor r
 
   const sender = await enrol("First Host", "first-host.html");
   const recipient = await enrol("Second Host", "second-host.html");
-  const { scriptId, owner, guest } = await relay.createScriptWithCredentials(randomUUID(), kit.seed());
+  const { scriptId, owner, guest } = await relay.createScriptWithCredentials(randomUUID(), kit.seedFormat4());
   kit.redact(owner.token, guest.token);
   const phases = new Set();
   const waiting = new Map();
@@ -198,7 +197,7 @@ test("browser enrolment strips the link fragment before confirmation and stores 
 test("a guest approval shows no preview until the owner approves the device", { timeout: 45_000 }, async t => {
   const kit = serverHarness(t, 40_000);
   const origin = "http://127.0.0.1:" + await freePort();
-  const state = kit.seed();
+  const state = kit.seedFormat4();
   await writeShell(kit.directory);
   const relay = kit.launch({
     SPLITPAGE_PORT: new URL(origin).port, SPLITPAGE_ALLOWED_ORIGINS: origin,
@@ -263,7 +262,8 @@ for (const [scenario, title] of [
     SPLITPAGE_PORT: new URL(origin).port, SPLITPAGE_ALLOWED_ORIGINS: [origin, ORIGIN].join(","),
     SPLITPAGE_DEPLOYMENT_ID: randomUUID(), SPLITPAGE_APP_DIR: kit.directory
   });
-  const { scriptId, owner, guest } = await relay.createScriptWithCredentials(randomUUID(), kit.seed());
+  const state = kit.seedFormat4();
+  const { scriptId, owner, guest } = await relay.createScriptWithCredentials(randomUUID(), state);
   assert.ok(owner && guest);
   const scope = `scripts/${scriptId}/sharing-people`;
   const change = value => relay.owner(scope, { method: "PATCH", body: JSON.stringify(value) }, owner.token);
@@ -350,8 +350,8 @@ for (const [scenario, title] of [
   }]] : []), ["approve", () => approve(scenario === "viewer" ? "viewer" : "editor")],
   ...(scenario === "storage" ? [["check-queue", async () => assert.equal((await pendingRequests()).length, 0)]] : []),
   ...(scenario === "viewer" ? [["owner-edit", async () => {
-    const editor = kit.copy(port, undefined, scriptId, owner.token);
-    await kit.until(() => editor.text() === "word" || undefined);
+    const editor = kit.copy(port, { kind: "state", state }, scriptId, owner.token);
+    await kit.until(() => editor.relay.status().firstSyncDone || undefined);
     appendText(editor.session, " owner", 4);
   }]] : [])];
   const running = exec(process.execPath, [driver, "--script", suite, "--port", "0", "--cdp-port", String(await freePort()),
@@ -388,7 +388,7 @@ test("Link policy prefers a signed-in viewer's role and still admits a signed-in
   const kit = serverHarness(t, 40_000);
   const origin = "http://127.0.0.1:" + await freePort();
   const deployment = randomUUID();
-  const state = kit.seed();
+  const state = kit.seedFormat4();
   await writeShell(kit.directory);
   const relay = kit.launch({
     SPLITPAGE_PORT: new URL(origin).port, SPLITPAGE_ALLOWED_ORIGINS: origin,
@@ -707,10 +707,10 @@ for (const variant of ["accepted", "phone", "refused", "deleted", "pictures", "r
   const shell = join(kit.directory, "shell");
   const fixture = join(kit.directory, "browser");
   await Promise.all([mkdir(shell), mkdir(fixture)]);
-  await writeShell(shell);
-  let state = kit.seed();
+  await Promise.all([writeShell(shell), writeFile(join(fixture, "index.html"), "<!doctype html>")]);
+  let state = kit.seedFormat4();
   if (pictures.length) {
-    const source = seedRelaySession();
+    const source = seedFormat4Session();
     try {
       const id = source.document().rows[0].id;
       assert.equal(source.commands.setField({ kind: "gallery", id }, { imageRef: pictures[0].ref }).kind, "written");
@@ -725,8 +725,8 @@ for (const variant of ["accepted", "phone", "refused", "deleted", "pictures", "r
   if (variant === "accepted" || variant === "phone") kit.seedLegacyVersion(script, state, 1);
   if (variant === "phone") {
     assert.ok(owner);
-    const editor = kit.copy(relayPort, undefined, script, owner.token);
-    await kit.until(() => editor.text() === "word" || undefined);
+    const editor = kit.copy(relayPort, { kind: "state", state }, script, owner.token);
+    await kit.until(() => editor.relay.status().firstSyncDone || undefined);
     appendText(editor.session, " updated", 4);
     await kit.until(() => run.messages.includes(`stored:${script}`) || undefined);
     const named = await run.owner(`scripts/${script}/history/v1/2/name`, {
@@ -898,7 +898,7 @@ for (const variant of ["accepted", "phone", "refused", "deleted", "pictures", "r
   await writeFile(suite, steps.join("\n"));
   let peer;
   const writeRef = async index => {
-    peer ??= kit.copy(relayPort, undefined, script, token);
+    peer ??= kit.copy(relayPort, { kind: "state", state }, script, token);
     await kit.until(() => peer.relay.status().firstSyncDone || undefined);
     const id = peer.session.document().rows[0].id;
     assert.equal(peer.session.commands.setField({ kind: "gallery", id }, { imageRef: pictures[index].ref }).kind, "written");
@@ -978,7 +978,7 @@ test("a browser joins a passworded relay, re-enters after a live change and a re
     SPLITPAGE_PORT: String(port), SPLITPAGE_ALLOWED_ORIGINS: origin, SPLITPAGE_DEPLOYMENT_ID: deployment,
     SPLITPAGE_APP_DIR: kit.directory, SPLITPAGE_TEST_REPORT_AUTH: "1"
   });
-  const { scriptId: script, owner, guest } = await run.createScriptWithCredentials(randomUUID(), kit.seed(), undefined, initial);
+  const { scriptId: script, owner, guest } = await run.createScriptWithCredentials(randomUUID(), kit.seedFormat4(), undefined, initial);
   const target = origin + "/?join=" + script;
   await writeFile(join(kit.directory, "invite.html"), `<!doctype html><a id="invite" href="${target}#${guest.token}">Open invitation</a>`);
   const banner = "document.getElementById('collab-access-banner')";

@@ -1,5 +1,5 @@
 import type { openNativeSession } from "../../adapters/collab/native/session.ts";
-import type { NativeWriterEdit } from "../../adapters/collab/native/writer-edit.ts";
+import type { NativeWriterEdit } from "../../adapters/collab/native/session-edits.ts";
 import type { DocumentView } from "../../application/session/document-session.ts";
 import type { ReportPort } from "../../application/session/ports.ts";
 import { orderedRange, pasteText } from "../../core/flow/flow.ts";
@@ -77,7 +77,7 @@ export function createWriterPaste(ports: WriterPastePorts) {
     }
     // why: a heading holds only words, so a copied link must give it the title and not the address in the plain text
     const linked = !beats && /<a\s/i.test(html) && !/<li[\s>]/i.test(html) && /https?:|mailto:/i.test(text);
-    if (!structured && !spansBlocks && !linked && !text.includes("\n") && (text || !html || !beats)) return false;
+    if (!structured && !spansBlocks && !linked && !text.includes("\n") && (cleanText(text) || !html || !beats)) return false;
     if (html) { pasteHtml(range, text, html); return true; }
     let commitPaste: (() => void) | undefined;
     const applied = applyFlow(range, (doc, flow, shown) => {

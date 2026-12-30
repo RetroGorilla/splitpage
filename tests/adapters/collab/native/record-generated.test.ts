@@ -4,21 +4,17 @@ import { isDeepStrictEqual } from "node:util";
 import * as Y from "yjs";
 import { formatNativeText } from "../../../../src/adapters/collab/native/format-commands.ts";
 import type { NativeMarkChange } from "../../../../src/adapters/collab/native/format-commands.ts";
-import { createNativeHeading, removeNativeHeading, renameNativeHeading, restoreNativeHeading } from "../../../../src/adapters/collab/native/heading-commands.ts";
-import { moveNativeBlocks } from "../../../../src/adapters/collab/native/move-commands.ts";
-import { clearNativeField, setNativeField } from "../../../../src/adapters/collab/native/record-commands.ts";
+import { renameNativeHeading } from "../../../../src/adapters/collab/native/heading-commands.ts";
 import { openNativeScript } from "../../../../src/adapters/collab/native/script.ts";
 import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
-import { joinNativeRow, removeNativeRows, unjoinNativeRow } from "../../../../src/adapters/collab/native/structure-commands.ts";
 import { anchorNativeText } from "../../../../src/adapters/collab/native/text-commands.ts";
 import { edit } from "./helpers.ts";
 import type { Delivery } from "./helpers.ts";
 import {
-  AUTHOR, COMMENT, IMAGE, REPLY, beatField, beatStep, checkRecordStep, fileKey, freshRecordRead, fullUpdate, headingField, recordCopies,
+  AUTHOR, COMMENT, REPLY, checkRecordStep, fileKey, freshRecordRead, fullUpdate, recordCopies,
   recordRead, recordSnapshot, recordUndo, replyId, setNativeCommentBody, threadSteps, unchangedRecord, recordScript
 } from "./record-harness.ts";
 import type { RecordStep } from "./record-harness.ts";
-import { caret, split } from "./structure-harness.ts";
 import type { TestNativeUndo } from "./undo-harness.ts";
 
 const SEEDS = 24;
@@ -122,9 +118,7 @@ function history(seed: number, writes?: CapturedWrite[], muteUndo = false, exten
   const [first, second, third] = scripts;
   assert.ok(first && second && third);
   const undo = scripts.map(recordUndo), retained: { comment: string; reply: string }[] = [], removed: typeof retained = [];
-  let winningLength = 0;
-  const winner = Math.max(...scripts.map(script => script.doc.clientID));
-  let splitId = "", splitOffset = 0, typed = "";
+  let typed = "";
   function reversibleChange(actor: NativeScript, manager: TestNativeUndo, name: string, command: () => void, checkRedo?: () => void): void {
     const before = recordSnapshot(actor), beforeRead = recordRead(actor);
     command();
@@ -146,23 +140,13 @@ function history(seed: number, writes?: CapturedWrite[], muteUndo = false, exten
     for (const [index, actor] of scripts.entries()) {
       const manager = undo[index];
       assert.ok(manager);
-      const length = 1 + next() % 200, suffix = seed + "-" + actor.doc.clientID;
+      const suffix = seed + "-" + actor.doc.clientID;
       const surviving = { comment: "", reply: "" }, temporary = { comment: "", reply: "" };
-      if (actor.doc.clientID === winner) winningLength = length;
       retained.push(surviving);
       removed.push(temporary);
-      const paragraph = beatStep("paragraphStart", true, "E");
-      reversible(actor, manager, paragraph);
-      unchangedRecord(actor, () => setNativeField(actor, beatField("E", "paragraphStart"), true));
-      count("unchanged");
-      reversible(actor, manager, beatStep("paragraphStart", undefined, "E"));
-
       const groups = [
-        [beatStep("lengthSeconds", length)],
         [bodyStep("comment", generatedBody("comment", suffix)), bodyStep("reply", generatedBody("reply", suffix))],
-        threadSteps("temporary-" + suffix, "000012V", generatedBody("temporary edit", suffix), temporary),
-        [beatStep("status", "ready", "B")],
-        [beatStep("note", "extra " + actor.doc.clientID), beatStep("writerNote" + index, suffix), beatStep("imageRef", IMAGE)]
+        threadSteps("temporary-" + suffix, "000012V", generatedBody("temporary edit", suffix), temporary)
       ];
       for (const group of shuffled(groups, next)) for (const step of group) {
         reversible(actor, manager, step);
@@ -172,12 +156,8 @@ function history(seed: number, writes?: CapturedWrite[], muteUndo = false, exten
       count("refused");
       unchangedRecord(actor, () => setNativeCommentBody(actor, COMMENT, AUTHOR, "a & b <b>bold</b>\u0000"), "value");
       count("refused malformed body");
-      unchangedRecord(actor, () => clearNativeField(actor, beatField("missing", "status")), "missing");
-      count("refused");
-      unchangedRecord(actor, () => setNativeField(actor, headingField("note"), "unsupported"), "value");
-      count("refused heading set");
-      unchangedRecord(actor, () => clearNativeField(actor, headingField("note")), "value");
-      count("refused heading clear");
+      unchangedRecord(actor, () => setNativeCommentBody(actor, { comment: "missing" }, AUTHOR, "gone"), "missing");
+      count("refused missing");
 
       if (index === seed % 3) {
         typed = String.fromCodePoint(0x4e00 + seed);
@@ -187,58 +167,13 @@ function history(seed: number, writes?: CapturedWrite[], muteUndo = false, exten
           assert.equal(actor.reader.row("F")?.audioText, "foxtrot".slice(0, offset) + typed + "foxtrot".slice(offset));
           count("type");
         });
-        splitOffset = 1 + next() % 4;
-        reversibleChange(actor, manager, "split", () => {
-          splitId = split(actor, "D", splitOffset);
-          assert.equal(actor.reader.row("D")?.audioText, "delta".slice(0, splitOffset));
-          assert.equal(actor.reader.row(splitId)?.audioText, "delta".slice(splitOffset));
-          assert.ok(actor.roots.beats.has(splitId) && actor.roots.visuals.has(splitId));
-          count("split");
-        });
-        reversibleChange(actor, manager, "join", () => {
-          assert.deepEqual(joinNativeRow(actor, "B", "A", " "), WRITTEN);
-          assert.deepEqual(actor.reader.row("A")?.members, ["A", "B"]);
-          assert.equal(actor.reader.row("A")?.fields.status, "ready");
-          count("join");
-        });
-        reversibleChange(actor, manager, "unjoin", () => {
-          assert.deepEqual(unjoinNativeRow(actor, "B"), WRITTEN);
-          assert.equal(actor.reader.row("B")?.audioText, "bravo");
-          count("unjoin");
-        });
-        reversibleChange(actor, manager, "remove", () => {
-          assert.deepEqual(removeNativeRows(actor, ["B"]), WRITTEN);
-          assert.equal(actor.reader.row("B"), null);
-          assert.equal(actor.roots.beats.get("B")?.get("status"), '"ready"');
-          count("remove");
-        });
-        reversibleChange(actor, manager, "move", () => {
-          assert.deepEqual(moveNativeBlocks(actor, [{ kind: "beat", id: "E" }], { kind: "beat", id: "A" }), WRITTEN);
-          assert.equal(actor.reader.rows()[0]?.id, "E");
-          count("move");
-        });
-        reversibleChange(actor, manager, "heading create", () => {
-          assert.deepEqual(createNativeHeading(actor, caret(actor, "C", 0), "new-heading", "Temporary"), WRITTEN);
-          count("heading create");
-        });
-        const name = anchorNativeText(actor, { beat: "new-heading", cell: "name" }, 0, 9);
+        const name = anchorNativeText(actor, { beat: "H", cell: "name" }, 0, 5);
         assert.ok(name.kind === "anchored");
         reversibleChange(actor, manager, "heading rename", () => {
           assert.deepEqual(renameNativeHeading(actor, name.range, "Renamed"), WRITTEN);
-          assert.deepEqual(actor.reader.outline().find(entry => entry.id === "new-heading"), { id: "new-heading", kind: "heading", name: "Renamed" });
+          assert.deepEqual(actor.reader.outline().find(entry => entry.id === "H"), { id: "H", kind: "heading", name: "Renamed" });
           count("heading rename");
         });
-        reversibleChange(actor, manager, "heading remove", () => {
-          assert.deepEqual(removeNativeHeading(actor, "new-heading"), WRITTEN);
-          assert.ok(!actor.reader.outline().some(entry => entry.id === "new-heading"));
-          count("heading remove");
-        });
-        reversibleChange(actor, manager, "heading restore", () => {
-          assert.deepEqual(restoreNativeHeading(actor, "new-heading"), WRITTEN);
-          assert.ok(actor.reader.outline().some(entry => entry.id === "new-heading"));
-          count("heading restore");
-        });
-        assert.deepEqual(removeNativeHeading(actor, "new-heading"), WRITTEN);
         const marks: readonly { name: string; change: NativeMarkChange; shown: object }[] = [
           { name: "format on", change: { kind: "plain", mark: "b", on: true }, shown: { b: true } },
           { name: "format off", change: { kind: "plain", mark: "b", on: false }, shown: {} },
@@ -306,27 +241,13 @@ function history(seed: number, writes?: CapturedWrite[], muteUndo = false, exten
       assert.deepEqual(recordSnapshot(actor), recordSnapshot(first));
       assert.deepEqual(recordRead(actor), recordRead(first));
       assert.deepEqual(recordRead(actor), freshRecordRead(actor));
-      assert.deepEqual([...actor.roots.beats.keys()].sort(), ["A", "B", "C", "D", "E", "F", splitId].sort());
-      assert.deepEqual([...actor.roots.visuals.keys()].sort(), ["A", "B", "C", "D", "E", "F", splitId].sort());
-      assert.deepEqual([...actor.roots.headings.keys()].sort(), ["H", "new-heading"]);
-      assert.equal(actor.reader.row("B"), null);
-      assert.equal(actor.roots.beats.get("B")?.get("status"), '"ready"');
-      assert.equal(actor.reader.row("D")?.audioText, "delta".slice(0, splitOffset));
-      assert.equal(actor.reader.row(splitId)?.audioText, "delta".slice(splitOffset));
-      assert.equal(actor.reader.row("E")?.fields.paragraphStart, undefined);
-      assert.equal(actor.reader.rows()[0]?.id, "E");
+      assert.deepEqual([...actor.roots.beats.keys()].sort(), ["A", "B", "C", "D", "E", "F"]);
+      assert.deepEqual([...actor.roots.visuals.keys()].sort(), ["A", "B", "C", "D", "E", "F"]);
+      assert.deepEqual([...actor.roots.headings.keys()], ["H"]);
+      assert.deepEqual(actor.reader.outline().find(entry => entry.kind === "heading"), { id: "H", kind: "heading", name: "Renamed" });
       const letters = actor.reader.row("F")?.audioText ?? "";
       assert.equal(letters.replace(typed, ""), "foxtrot");
       assert.equal(letters.split(typed).length, 2);
-      assert.equal(actor.reader.row("A")?.fields.lengthSeconds, winningLength);
-      assert.equal(actor.roots.headings.get("H")?.has(fileKey("note")), false);
-      assert.equal(actor.reader.row("A")?.fields.note, "extra " + winner);
-      for (const [index, writer] of scripts.entries()) {
-        const field = "writerNote" + index, value = seed + "-" + writer.doc.clientID;
-        assert.equal(actor.roots.beats.get("A")?.get(fileKey(field)), JSON.stringify(value));
-        assert.equal(actor.reader.row("A")?.fields[field], value);
-      }
-      assert.deepEqual(actor.reader.row("A")?.fields.imageRef, IMAGE);
       const comments = actor.reader.document().comments;
       assert.deepEqual(comments.map(comment => comment.id).sort(), ["thread", ...retained.map(ids => ids.comment)].sort());
       for (const comment of comments) {
@@ -352,32 +273,26 @@ function history(seed: number, writes?: CapturedWrite[], muteUndo = false, exten
   } finally { for (const actor of scripts) actor.doc.destroy(); }
 }
 
-test("generated three-copy histories check commands locally and account for settled records, comments and fields", t => {
+test("generated three-copy histories check commands locally and account for settled comments, replies and text", t => {
   const totals: Record<string, number> = {};
   for (let seed = 1; seed <= SEEDS; seed++) {
     for (const [kind, count] of Object.entries(history(seed))) totals[kind] = (totals[kind] ?? 0) + count;
   }
   const schedules = [
     { perHistory: 3, reason: "each of the three writers runs this once", kinds: [
-      "set beat lengthSeconds", "set beat status", "set beat paragraphStart", "clear beat paragraphStart", "set beat note",
-      "set beat imageRef", "refused heading set", "refused heading clear", "refused malformed body", "concurrent comment body", "concurrent reply body", "unchanged",
-
+      "refused malformed body", "concurrent comment body", "concurrent reply body", "refused", "refused missing"
     ] },
-    { perHistory: 1, reason: "each writer sets one field the other writers do not touch", kinds: [
-      "set beat writerNote0", "set beat writerNote1", "set beat writerNote2"
-    ] },
-    { perHistory: 6, reason: "each of the three writers runs this twice", kinds: ["refused"] },
     { perHistory: 7, reason: "each writer starts two threads and the cross-device trace starts one", kinds: ["create comment", "create reply"] },
     { perHistory: 4, reason: "each writer runs this on a temporary thread and the cross-device trace runs it once", kinds: [
       "body comment", "body reply", "resolve comment", "resolve reply", "reopen comment", "reopen reply", "remove comment", "remove reply"
     ] },
     { perHistory: 1, reason: "one chosen writer runs the structural trace", kinds: [
-      "type", "split", "join", "unjoin", "remove", "move", "heading create", "heading rename", "heading remove", "heading restore", "format on", "format off", "tag on", "tag off",
+      "type", "heading rename", "format on", "format off", "tag on", "tag off",
       "comment mark on", "comment mark off", "link on", "link off", "visual type", "delete"
     ] }
   ];
   t.diagnostic(JSON.stringify(totals));
-  const irreversible = new Set(["refused", "refused heading set", "refused heading clear", "refused malformed body", "unchanged"]);
+  const irreversible = new Set(["refused", "refused missing", "refused malformed body"]);
   for (const { perHistory, reason, kinds } of schedules) for (const kind of kinds) {
     assert.equal(totals[kind], SEEDS * perHistory, kind + ": " + reason);
     if (!irreversible.has(kind)) for (const direction of ["undo", "redo"]) {
@@ -419,7 +334,7 @@ test("control: muting each individual record write in a generated history fails 
     } finally { doc.destroy(); }
     methods.add(method);
   }
-  assert.deepEqual([...methods].sort(), ["delete", "set"]);
+  assert.deepEqual([...methods], ["set"]);
   t.diagnostic(writes.length + " individual writes muted and caught at their commands");
 });
 

@@ -1,4 +1,3 @@
-import { COLLABORATION_SCHEMA } from "../../../../shared/collaboration-schema.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { TestContext } from "node:test";
@@ -10,7 +9,7 @@ import * as Y from "yjs";
 import { scriptAccess } from "../../../../collab-server/access.ts";
 import { openWriter } from "../../../../collab-server/storage.ts";
 import { DURABILITY_BARRIER, DURABLE_ACK, DURABLE_ACKS, STORAGE_UNAVAILABLE } from "../../../../shared/collaboration-durability.ts";
-import { openNativeRelay } from "../../../../src/adapters/collab/native/relay.ts";
+import { openFormat4Relay } from "../../../../src/adapters/collab/format4/relay.ts";
 import type { NativeRelayEvent, NativeRelayOptions } from "../../../../src/adapters/collab/native/relay.ts";
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
 import { StateFirstProvider } from "../../../../src/adapters/collab/native/state-first-provider.ts";
@@ -18,11 +17,14 @@ import { sharedPictureHttp } from "../../../../src/adapters/collab/native/pictur
 import { startSharedPictures } from "../../../../src/adapters/collab/native/shared-pictures.ts";
 import { createBlobStore, createMemoryBlobBackend } from "../../../../src/adapters/storage/blob-store.ts";
 import { imageRecordOf } from "../../../../src/core/document/media.ts";
+import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
 import { createCollaborationState } from "../../../../src/application/collaboration/state.ts";
 import { RelayBridge, RelaySignals, relayFrameType } from "./relay-harness.ts";
-import { NAME, ORIGIN, serverHarness } from "./server-harness.ts";
+import { makePng, NAME, ORIGIN, serverHarness } from "./server-harness.ts";
 import { journalProbe } from "./server-journal-probe.ts";
-import { seedSession, STORE_OPTIONS, typeAt } from "./local-store-fixture.ts";
+import { STORE_OPTIONS, typeAt } from "./local-store-fixture.ts";
+import { EMPTY_COPY, RELAY_QUERY, sharedSeed } from "./shared-seed.ts";
+import { structureScript } from "./structure-harness.ts";
 import { png } from "./helpers.ts";
 
 function frameType(frame: Buffer) {
@@ -71,10 +73,10 @@ async function fixture(t: TestContext, prepare?: (directory: string) => void) {
   function copy(pictureEvidence?: NativeRelayOptions["pictureEvidence"], onEvent?: NativeRelayOptions["onEvent"],
     onPresence?: NativeRelayOptions["onPresence"]) {
     const sessionOptions = { actor: "writer", sanitize: (text: unknown) => typeof text === "string" ? text : "" };
-    const session = openNativeSession({ kind: "empty" }, sessionOptions);
+    const session = openNativeSession(EMPTY_COPY, sessionOptions);
     session.subscribe(() => signals.notify());
     const events: NativeRelayEvent[] = [];
-    const relay = openNativeRelay(session, {
+    const relay = openFormat4Relay(session, {
       url, name: NAME, token, sessionOptions, ...pictureEvidence && { pictureEvidence }, ...onPresence && { onPresence },
       onEvent(event) { events.push(event); onEvent?.(event); signals.notify(); }
     });
@@ -402,9 +404,7 @@ test("a storage refusal keeps the socket open and requires a fresh connection an
 
 for (const mode of ["live", "reopened"] as const) {
   test(`a refused ${mode} write resyncs before a later confirmation can retire pending edits`, { timeout: 15_000 }, async t => {
-    const seed = seedSession({ A: "alpha", B: "beta", C: "gamma" });
-    const state = seed.encodeState();
-    seed.close();
+    const state = sharedSeed(structureScript({ A: "alpha", B: "beta", C: "gamma" }));
     const { kit, token, signals, bridge, copy, url } = await fixture(t, directory => {
       using db = openWriter(directory);
       db.prepare("UPDATE documents SET state = ? WHERE name = ?").run(state, NAME);
@@ -443,7 +443,7 @@ for (const mode of ["live", "reopened"] as const) {
     using db = openWriter(kit.directory);
     const fail = () => db.exec("CREATE TRIGGER refuse BEFORE INSERT ON update_journal BEGIN SELECT RAISE(ABORT, 'test'); END");
     if (mode === "reopened") fail();
-    const relay = openNativeRelay(writer, {
+    const relay = openFormat4Relay(writer, {
       url, name: NAME, token, sessionOptions,
       onEvent(event) {
         if (event.kind === "synced") {
@@ -586,7 +586,7 @@ test("clients and relays can sync across the capability announcement boundary", 
   };
   const { session, relay } = copy();
   const legacy = new HocuspocusProvider({
-    url: `ws://127.0.0.1:${port}?wire=1&schema=${COLLABORATION_SCHEMA}`, name: NAME, token,
+    url: `ws://127.0.0.1:${port}?${RELAY_QUERY}`, name: NAME, token,
     onSynced() { signals.notify(); }
   });
   t.after(() => { legacy.destroy(); legacy.document.destroy(); });
@@ -604,10 +604,20 @@ test("clients and relays can sync across the capability announcement boundary", 
 });
 
 test("a required picture refused with HTTP 413 blocks serverSaved after the document receipt and after reconnect", { timeout: 15_000 }, async t => {
+  const used = makePng("already in the script");
+  const usedPicture = imageRecordOf(used.bytes);
+  assert.ok(usedPicture);
   const { kit, port, token, bridge, signals, copy } = await fixture(t, directory => {
     using db = openWriter(directory);
-    db.prepare("INSERT INTO script_pictures VALUES (?, ?, ?, ?)").run(NAME, "0".repeat(64), 200 * 1024 * 1024, "image/png");
+    db.prepare("UPDATE documents SET state = ? WHERE name = ?").run(sharedSeed(migrateRows({
+      schema: 2, title: "Pictures", rows: [{ id: "R", audioText: "word" }, { id: "P", audioText: "full", imageRef: usedPicture }]
+    })), NAME);
   });
+  const recordUsedSize = (size: number) => {
+    using db = openWriter(kit.directory);
+    const changed = db.prepare("UPDATE script_pictures SET bytes = ? WHERE script = ? AND sha = ?").run(size, NAME, used.sha);
+    assert.equal(changed.changes, 1);
+  };
   const bytes = png;
   const picture = imageRecordOf(bytes);
   assert.ok(picture);
@@ -617,11 +627,12 @@ test("a required picture refused with HTTP 413 blocks serverSaved after the docu
   });
   store.setBackend({ ...createMemoryBlobBackend(), persistent: true });
   store.intern(bytes);
-  assert.deepEqual(await store.persist([picture.sha256]), []);
+  store.intern(used.bytes);
+  assert.deepEqual(await store.persist([picture.sha256, used.sha]), []);
   const uploads: number[] = [];
   const http = sharedPictureHttp(`http://127.0.0.1:${port}`, NAME, token, async (url, init) => {
     const response = await fetch(url, init);
-    if (init?.method === "PUT") uploads.push(response.status);
+    if (init?.method === "PUT" && String(url).endsWith(picture.sha256)) uploads.push(response.status);
     signals.notify();
     return response;
   });
@@ -647,12 +658,15 @@ test("a required picture refused with HTTP 413 blocks serverSaved after the docu
     confirmed: target => pictures?.confirmedOnRelay(target.pictureReferences().required) === true
   });
   refresh = relay.refreshPictures;
+  await signals.until(() => relay.status().firstSyncDone && session.pictureReferences().required.includes(used.sha) || undefined);
+  pictures?.track(session.pictureReferences().tracked);
   await signals.until(() => events.some(event => event.kind === "status" && event.status.serverSaved) || undefined);
+  recordUsedSize(200 * 1024 * 1024);
   const eventStart = events.length;
   const row = session.document().rows[0];
   assert.ok(row);
   assert.equal(session.commands.setField({ kind: "gallery", id: row.id }, { imageRef: picture }).kind, "written");
-  assert.deepEqual(session.pictureReferences().required, [picture.sha256]);
+  assert.deepEqual(session.pictureReferences().required.sort(), [picture.sha256, used.sha].sort());
   pictures?.track(session.pictureReferences().tracked);
   const settled = (attempt: number) => signals.until(() =>
     uploads.length === attempt && receipts === attempt + 1 && pictures?.counts().uploading === 0 || undefined);
@@ -666,8 +680,7 @@ test("a required picture refused with HTTP 413 blocks serverSaved after the docu
   const published = events.slice(eventStart).filter(event => event.kind === "status").map(event => event.status);
   assert.equal(published.some(status => status.serverSaved), false, JSON.stringify(published));
 
-  using db = openWriter(kit.directory);
-  db.prepare("DELETE FROM script_pictures WHERE script = ?").run(NAME);
+  recordUsedSize(used.bytes.length);
   bridge.links[1]?.cut();
   await settled(3);
   await signals.until(() => relay.status().serverSaved || undefined);

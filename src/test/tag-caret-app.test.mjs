@@ -10,6 +10,7 @@ import { beatPos } from "../core/flow/flow.ts";
 import { cellSelection, setCellSelection } from "../features/common/cell-selection.ts";
 import { render } from "../features/rows/render.ts";
 import { press, settled, type } from "./_solo-undo.mjs";
+import { isTagRepeatName, sameTagPlaceStem } from "../core/document/tags.ts";
 
 window.Range.prototype.getClientRects = () => [{ left: 0, right: 4, top: 0, bottom: 10, width: 4, height: 10 }];
 await bootApp(undefined, { onboarded: true });
@@ -87,6 +88,12 @@ function fillName(name) {
   const input = document.querySelector(".tag-field-input");
   input.value = name;
   input.dispatchEvent(new window.Event("input", { bubbles: true }));
+}
+
+function repeatOf(cat, words) {
+  const own = currentDocument().productionTags.filter(tag => tag.cat === cat && isTagRepeatName(tag.name) && sameTagPlaceStem(tag.name, words));
+  assert.equal(own.length, 1, "the second mention has its own item");
+  return own[0].name;
 }
 
 for (const mode of MODES) for (const surface of SURFACES) {
@@ -390,7 +397,7 @@ for (const surface of ["Split Audio", "Writer"]) {
       if (all) useAll();
       rowOf("vfx").click();
       await settled();
-      assert.equal(stored(surface), `Now One ${all ? "{vfx:glow|glow}" : "glow"} two {vfx:glow|glow} here`);
+      assert.equal(stored(surface), `Now One ${all ? "{vfx:glow|glow}" : "glow"} two {vfx:${all ? repeatOf("vfx", "glow") : "glow"}|glow} here`);
       caretAt(surface, 21, "after tagging");
     });
   }
@@ -427,7 +434,7 @@ for (const surface of SURFACES) {
       if (all) useAll();
       rowOf("vfx").click();
       await settled();
-      const tagged = `Now One ${all ? "{vfx:glow|glow}" : "glow"} two {vfx:glow|glow}`;
+      const tagged = `Now One ${all ? "{vfx:glow|glow}" : "glow"} two {vfx:${all ? repeatOf("vfx", "glow") : "glow"}|glow}`;
       assert.equal(stored(surface), tagged);
       caretAt(surface, 21, "after tagging");
       await type("xy");

@@ -6,12 +6,13 @@ import { scriptCellOf } from "../../../../src/bootstrap/richtext.ts";
 import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
 import type { DocumentShape, ValidatedDocument } from "../../../../src/core/document/validated.ts";
 import type { Run } from "../../../../src/core/text/runs.ts";
-import { convertToNativeScript } from "../../../../src/adapters/collab/native/convert.ts";
+import { documentToFormat4 } from "../../../../src/adapters/collab/format4/convert.ts";
 import { readNativeOnce } from "../../../../src/adapters/collab/native/reader.ts";
 import { openNativeScript } from "../../../../src/adapters/collab/native/script.ts";
 import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
 import { anchorNativeText, replaceNativeText } from "../../../../src/adapters/collab/native/text-commands.ts";
 import type { NativeCommitOutcome, NativeEditStamp, NativeTextTarget, NativeTextRange } from "../../../../src/adapters/collab/native/text-commands.ts";
+import { format1Script } from "./old-format-writer.ts";
 
 export type Delivery = "forward" | "reverse" | "twice" | "shuffled" | "state";
 
@@ -45,11 +46,11 @@ export function range(script: NativeScript, target: NativeTextTarget, from: numb
 }
 
 export function convertedScript(document: ValidatedDocument, clientID = 1): NativeScript {
-  const doc = new Y.Doc();
-  doc.clientID = clientID;
-  const script = openNativeScript(doc);
-  convertToNativeScript(script, document, { cells, creation: "creation-1", at: "2026-11-19T00:00:00Z", by: "converter" });
-  return script;
+  return format1Script(document, { cells, creation: "creation-1", at: "2026-11-19T00:00:00Z", by: "converter" }, clientID);
+}
+
+export function sharedState(document: DocumentShape): Uint8Array {
+  return documentToFormat4(document, cells);
 }
 
 export function joinedScript(from: NativeScript, clientID: number): NativeScript {

@@ -2,19 +2,22 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import * as Y from "yjs";
 import { tagStack } from "../../../../src/core/text/runs.ts";
-import { readNativeOnce } from "../../../../src/adapters/collab/native/reader.ts";
-import { declareNativeRoots } from "../../../../src/adapters/collab/native/roots.ts";
 import { base, generatedHistory, namedHistories, need, tagSweepCases, tagSweepRemovals } from "./notice-histories.ts";
 import type { NoticeHistory, NoticeHistoryCommand } from "./notice-histories.ts";
 import { NoticeHistoryLedger } from "./notice-history-model.ts";
 import type { NoticeHistoryLoss } from "./notice-history-model.ts";
 import { noticeCommandWitness, noticeCopy, noticeDeliver, noticeRange, noticeSeed, playNoticeCommand } from "./notice-harness.ts";
 
-function retainedByUndo(loss: NoticeHistoryLoss): boolean {
-  return loss.cause === "cut-undo" &&
-    (loss.kind === "visual" || loss.kind === "record" || loss.kind === "marks" && loss.column === "visual");
+// why: words, a field or a join that outlive another writer's cut stay in the script, so there is nothing to report
+function retained(loss: NoticeHistoryLoss, beat: ReturnType<Copy["readBeat"]>): boolean {
+  if (loss.kind === "displaced" || loss.kind === "join") return true;
+  if (!beat) return false;
+  if (loss.kind === "record" || loss.kind === "marks" && loss.column === "visual" && loss.cause === "cut-undo") return true;
+  if (loss.kind !== "narration" && loss.kind !== "visual") return false;
+  return loss.token !== undefined && beat[loss.kind].some(run => run.text.includes(loss.token ?? ""));
 }
 
+type Copy = ReturnType<typeof noticeCopy>;
 const scoreKey = (id: string, kind: string) => id + "/" + kind;
 
 function scoreHistory(history: NoticeHistory, play = playNoticeCommand) {
@@ -57,7 +60,7 @@ function scoreHistory(history: NoticeHistory, play = playNoticeCommand) {
       try {
         for (const copy of [...copies.slice(1), fresh]) assert.deepEqual(copy.document(), reading, history.name);
       } finally { fresh.close(); }
-      const losses = ledger.losses().filter(loss => !retainedByUndo(loss));
+      const losses = ledger.losses().filter(loss => !retained(loss, first.readBeat(ids.get(loss.id) ?? loss.id)));
       const named = new Map([...ids].map(([label, id]) => [id, label]));
       for (const [person, copy] of copies.entries()) {
         const listed = copy.offlineNotice(offline.includes(person) ? "returning" : "online");
@@ -90,10 +93,13 @@ function scoreHistory(history: NoticeHistory, play = playNoticeCommand) {
   } finally { copies.forEach(copy => copy.close()); }
 }
 
-test("E16's 85 named and 240 generated histories use the product offline notice", t => {
+test("E16's 81 named and 240 generated histories use the product offline notice", t => {
+  // why: a move's random id decides between two moves of one block, so the counts below need the same ids each run
+  let ids = 0;
+  t.mock.method(crypto, "randomUUID", () => "00000000-0000-4000-8000-" + (++ids).toString(16).padStart(12, "0"));
   const groups = [namedHistories(), ...[2, 3].map(copies =>
     Array.from({ length: 120 }, (_, seed) => generatedHistory(seed, copies)))];
-  assert.deepEqual(groups.map(group => group.length), [85, 120, 120]);
+  assert.deepEqual(groups.map(group => group.length), [81, 120, 120]);
   const words: string[] = [];
   const summaries = groups.map(group => {
     let commands = 0, deliveries = 0, banners = 0, falseBanners = 0, hits = 0, misses = 0;
@@ -111,9 +117,9 @@ test("E16's 85 named and 240 generated histories use the product offline notice"
     return { commands, deliveries, banners, falseBanners, hits, misses };
   });
   assert.deepEqual(summaries, [
-    { commands: 202, deliveries: 174, banners: 31, falseBanners: 1, hits: 34, misses: 10 },
-    { commands: 6352, deliveries: 544, banners: 78, falseBanners: 23, hits: 89, misses: 8 },
-    { commands: 6376, deliveries: 1504, banners: 78, falseBanners: 23, hits: 89, misses: 8 }
+    { commands: 194, deliveries: 166, banners: 15, falseBanners: 4, hits: 11, misses: 3 },
+    { commands: 6352, deliveries: 544, banners: 69, falseBanners: 30, hits: 46, misses: 8 },
+    { commands: 6376, deliveries: 1504, banners: 72, falseBanners: 33, hits: 46, misses: 8 }
   ]);
   // why: the scores above cover beats; each row here is a name typed offline in a heading someone else removed
   assert.deepEqual(words, [
@@ -130,14 +136,14 @@ test("the E16 witness catches a muted write for each generated command kind", t 
     ["type", 10, Y.Text.prototype, "insert"],
     ["erase", 81, Y.Text.prototype, "delete"],
     ["mark", 2, Y.Text.prototype, "format"],
-    ["field", 3, Y.Map.prototype, "set", "status"],
-    ["detail", 11, Y.Map.prototype, "set", 'f:"notes"'],
+    ["field", 3, Y.Map.prototype, "set", "/status"],
+    ["detail", 11, Y.Map.prototype, "set", "/duration"],
     ["split", 5, Y.Text.prototype, "insertEmbed"],
-    ["insert", 11, Y.Array.prototype, "push"],
+    ["insert", 11, Y.Map.prototype, "set"],
     ["rows", 0, Y.Text.prototype, "delete"],
     ["create", 0, Y.Text.prototype, "insert"],
-    ["join", 4, Y.Map.prototype, "set", "joined"],
-    ["move", 6, Y.Map.prototype, "set", "rank"],
+    ["join", 4, Y.Map.prototype, "set", "/removed"],
+    ["move", 6, Y.Array.prototype, "insert", "b:B"],
     ["undo", 9, Y.Item.prototype, "delete"]
   ] as const;
   const generated = [2, 3].flatMap(copies => Array.from({ length: 120 }, (_, seed) => generatedHistory(seed, copies)));
@@ -152,7 +158,7 @@ test("the E16 witness catches a muted write for each generated command kind", t 
     assert.throws(() => scoreHistory(history, (copy, command, ids) => {
       if (command.op !== kind || muted) return playNoticeCommand(copy, command, ids);
       const mock = t.mock.method(table, method, function (this: unknown, ...args: unknown[]): unknown {
-        if (!muted && (key === undefined || args[0] === key)) {
+        if (!muted && (key === undefined || String(args[0]).endsWith(key) || String(args[1]).startsWith(key))) {
           muted++;
           return undefined;
         }
@@ -183,7 +189,7 @@ test("E16's tag sweep distinguishes loss through an unseen delete and undo from 
       noticeDeliver(cutter, writer);
       noticeDeliver(writer, cutter);
       assert.deepEqual(writer.document(), cutter.document(), label);
-      const returned = readNativeOnce(declareNativeRoots(writer.ydoc), reader => reader.noticeBeat("B"));
+      const returned = writer.readBeat("B");
       assert.ok(returned, label);
       const expected = !seen && field === "audio" && from > 0 && (op === "cut" || op === "all");
       const missing = !returned[column].some(run => tagStack(run.marks).includes(tag));

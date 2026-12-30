@@ -29,6 +29,20 @@ export function leftOutColumns(header: readonly string[], used: (column: number)
   });
 }
 
+const ASIDE = /^(?:#|no\.?|number|time|status|notes?|comments?)$/i;
+const COUNT = /^~?\d[\d.,\s]*(?:words?)?$/i;
+
+// why: "Words" may hold a word count, and any other column may hold the narration, so both keep the old reading
+export function pictureAndWords(header: readonly string[], cells: ColumnCells, rows: readonly (readonly unknown[])[]): readonly [number, number] | null {
+  const width = rows.reduce((most, row) => Math.max(most, row.length), 0);
+  const names = Array.from({ length: width }, (_, column) => plain(header[column] ?? ""));
+  const picture = names.findIndex(name => /^pictures?$/i.test(name)), words = names.findIndex(name => /^words$/i.test(name));
+  if (picture === -1 || words === -1 || cells(words).every(cell => NOTHING.test(plain(cell)) || COUNT.test(plain(cell)))) return null;
+  const complete = names.every((name, column) => column === picture || column === words || ASIDE.test(name) ||
+    !name && cells(column).every(cell => !plain(cell)));
+  return complete ? [picture, words] : null;
+}
+
 function scriptColumn(header: readonly string[], label: "visual" | "audio", alias: Alias): number {
   const exact = header.findIndex(cell => cell.trim().toLowerCase() === label);
   return exact === -1 ? header.findIndex(alias) : exact;

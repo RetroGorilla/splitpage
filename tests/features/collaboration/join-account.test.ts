@@ -60,6 +60,7 @@ for (const [reason, notice] of [
   ["access-removed", "Your relay account has no access to this script. Paste an invitation link to join."],
   ["script-unknown", "This shared script is no longer available."],
   ["quota", "This device is out of storage space — free some space and try again."],
+  ["older-format", "This shared script uses an older format and cannot be joined. Ask the owner to share it again."],
   ["pictures-stalled", "Could not join with your relay account. Paste an invitation link to join."],
   ["opening-pending", "Could not join with your relay account. Paste an invitation link to join."]
 ] as const) {
@@ -87,6 +88,15 @@ test("after an account fallback, a pasted link is checked exactly as on a Join s
   await settle();
   assert.deepEqual(checks, [request, { kind: "paste", link: "invalid" }]);
   assertEmptyJoin("This invitation link is invalid. Check the whole link or ask for a new one.");
+});
+
+test("a pasted link to a script in an older format is refused before joining", async t => {
+  mount(t, async invite => ({ kind: "failed", reason: invite.kind === "account" ? "not-member" : "older-format" }));
+  await settle();
+  linkInput().value = "link";
+  submitButton().click();
+  await settle();
+  assertEmptyJoin("This shared script uses an older format and cannot be joined. Ask the owner to share it again.");
 });
 
 test("an account preview waits for a name before joining when the writer has none", async t => {

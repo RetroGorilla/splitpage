@@ -1,4 +1,3 @@
-import { COLLABORATION_SCHEMA } from "../../../../shared/collaboration-schema.ts";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import type { TestContext } from "node:test";
@@ -13,11 +12,12 @@ import { COLLABORATION_ROLES_QUERY } from "../../../../shared/collaboration-role
 import { DURABILITY_BARRIER, DURABLE_ACK } from "../../../../shared/collaboration-durability.ts";
 import { RelaySignals } from "./relay-harness.ts";
 import { NAME, ORIGIN } from "./server-harness.ts";
+import { RELAY_QUERY } from "./shared-seed.ts";
 
 export async function journalProbe(t: TestContext, port: number, token: string, script = NAME) {
   const doc = new Y.Doc({ gc: false });
   const signals = new RelaySignals(t.signal);
-  const socket = new WebSocket(`ws://127.0.0.1:${port}?wire=1&schema=${COLLABORATION_SCHEMA}&${COLLABORATION_ROLES_QUERY}=1`, { origin: ORIGIN });
+  const socket = new WebSocket(`ws://127.0.0.1:${port}?${RELAY_QUERY}&${COLLABORATION_ROLES_QUERY}=1`, { origin: ORIGIN });
   t.after(() => { socket.terminate(); doc.destroy(); });
   const statuses: boolean[] = [];
   const stateless: string[] = [];

@@ -266,6 +266,32 @@ test("a write whose stat fails after the rename still answers that it landed, wi
   assert.deepEqual(fs.readdirSync(dir), ["doc.splitpage"]);
 });
 
+test("a recorded file whose number cannot be read counts as unanswered, and a deleted one as answered", async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "splitpage-number-")), fsp = fs.promises, stat = fsp.stat;
+  t.after(() => { fsp.stat = stat; fs.rmSync(root, { recursive: true, force: true }); });
+  const given = path.join(root, "Doc.md"), keys = createFileKeys();
+  fs.writeFileSync(given, "Doc");
+  for (const [code, answered] of [["EIO", false], ["ENOENT", true]]) {
+    fsp.stat = async (file, options) => {
+      if (options?.bigint) throw Object.assign(new Error(code), { code });
+      return stat(file, options);
+    };
+    assert.equal((await keys.readAnswered(given)).answered, answered, code);
+  }
+});
+
+test("asking again for a file number that never comes joins the request still open", async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "splitpage-number-")), fsp = fs.promises, stat = fsp.stat;
+  t.after(() => { fsp.stat = stat; fs.rmSync(root, { recursive: true, force: true }); });
+  const given = path.join(root, "Doc.md"), keys = createFileKeys();
+  fs.writeFileSync(given, "Doc");
+  let asked = 0;
+  fsp.stat = (file, options) => options?.bigint ? (asked++, new Promise(() => {})) : stat(file, options);
+  const checks = await Promise.all([1, 2, 3, 4].map(() => keys.readAnswered(given)));
+  assert.deepEqual(checks.map(check => check.answered), [false, false, false, false]);
+  assert.equal(asked, 1);
+});
+
 test("asking again about a recorded file on a silent drive joins the read still open, and never reuses a finished one", async t => {
   const given = path.join(root, "silent", "Doc.md"), keys = createFileKeys();
   const reads = [];

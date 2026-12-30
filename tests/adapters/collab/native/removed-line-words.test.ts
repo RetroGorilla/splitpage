@@ -8,8 +8,8 @@ import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
 import { scriptCellOf } from "../../../../src/bootstrap/richtext.ts";
 import { brollInCell, brollMarkerLines } from "../../../../src/core/production/broll.ts";
 import { cellLength } from "../../../../src/core/text/runs.ts";
-import type { NativeWriterEdit } from "../../../../src/adapters/collab/native/writer-edit.ts";
-import { open as openStored, receive, seed, written } from "./restore-harness.ts";
+import type { NativeWriterEdit } from "../../../../src/adapters/collab/native/session-edits.ts";
+import { open as openStored, receive, written } from "./restore-harness.ts";
 import type { RestoreTestSession } from "./restore-harness.ts";
 
 after(() => { dom.window.close(); });
@@ -31,12 +31,12 @@ const LISTED = { ...source, brollShots: [{ ...STORED, origin: "list" }, { ...OTH
 const KEY = "Wide\n".length, NAME = KEY + " drone".length + 1, END = NAME + "\nold words".length;
 
 type Session = RestoreTestSession;
-type Mode = "solo" | "shared" | "shared, older storage";
-const MODES: readonly Mode[] = ["solo", "shared", "shared, older storage"];
+type Mode = "solo" | "shared";
+const MODES: readonly Mode[] = ["solo", "shared"];
 
 function start(t: TestContext, mode: Mode, fields: Record<string, unknown> = source): Session {
   const document = migrateRows({ schema: 2, title: "Shots", docId: "d" + "a".repeat(32), ...fields });
-  const session = mode === "shared, older storage" ? openStored(seed(fields), 5001) : openFormat4LiveSession({ kind: "document", document,
+  const session = openFormat4LiveSession({ kind: "document", document,
     conversion: { cells: scriptCellOf, creation: mode, at, by: "Ann" } }, options, mode === "solo" ? () => undefined : undefined);
   t.after(session.close);
   return session;
@@ -179,10 +179,9 @@ test("putting a beat in the archive keeps its shot's last words, and taking it o
   }
 });
 
-const SHARED: readonly Mode[] = ["shared", "shared, older storage"];
 
-function pair(t: TestContext, mode: Mode, clients: readonly [number, number], fields?: Record<string, unknown>) {
-  const base = start(t, mode, fields);
+function pair(t: TestContext, clients: readonly [number, number], fields?: Record<string, unknown>) {
+  const base = start(t, "shared", fields);
   describe(base);
   return [join(t, base, clients[0]), join(t, base, clients[1])] as const;
 }
@@ -194,11 +193,11 @@ function settle(first: Session, second: Session, firstLast: boolean) {
   assert.deepEqual(first.document(), second.document(), "both copies are equal");
 }
 
-for (const mode of SHARED) for (const clients of [[5101, 5202], [5202, 5101]] as const) for (const order of [false, true]) {
-  const name = `${mode}, remover ${clients[0] < clients[1] ? "sorts first" : "sorts last"}, ${order ? "remover" : "co-writer"} hears first`;
+for (const clients of [[5101, 5202], [5202, 5101]] as const) for (const order of [false, true]) {
+  const name = `shared, remover ${clients[0] < clients[1] ? "sorts first" : "sorts last"}, ${order ? "remover" : "co-writer"} hears first`;
 
   test(`${name}: a removal crosses a co-writer's words, notes, status and owner`, t => {
-    const [remover, other] = pair(t, mode, clients);
+    const [remover, other] = pair(t, clients);
     written(other.commands.typeText(range(other, NEW_END), " and more", {}, stamp));
     written(other.commands.changeRegistry({ kind: "set", collection: "shots", ids: ["bs1"], fields: { notes: "Noon", status: "unshot", owner: "" } }));
     written(remover.commands.deleteText(range(remover, KEY, NEW_END), stamp));
@@ -212,7 +211,7 @@ for (const mode of SHARED) for (const clients of [[5101, 5202], [5202, 5101]] as
   });
 
   test(`${name}: a line a co-writer puts back keeps its words`, t => {
-    const [remover, other] = pair(t, mode, clients);
+    const [remover, other] = pair(t, clients);
     const cut = visual(other).slice();
     written(other.commands.deleteText(range(other, 0, NEW_END), stamp));
     written(other.commands.replaceText(range(other, 0, 0, "C"), cut, stamp));
@@ -224,7 +223,7 @@ for (const mode of SHARED) for (const clients of [[5101, 5202], [5202, 5101]] as
   });
 
   test(`${name}: a description typed after the removal arrived stays, through Undo and Redo of the removal`, t => {
-    const [remover, other] = pair(t, mode, clients);
+    const [remover, other] = pair(t, clients);
     written(remover.commands.deleteText(range(remover, KEY, NEW_END), stamp));
     settle(remover, other, order);
     written(other.commands.changeRegistry({ kind: "set", collection: "shots", ids: ["bs1"], fields: { desc: "better" } }));
@@ -238,7 +237,7 @@ for (const mode of SHARED) for (const clients of [[5101, 5202], [5202, 5101]] as
 
   // why: two writes of one stored field made apart cannot both stay; the stored format has one value for each field
   test(`${name}: two people who removed the line apart agree on one description, and other details stay`, t => {
-    const [remover, other] = pair(t, mode, clients);
+    const [remover, other] = pair(t, clients);
     written(remover.commands.deleteText(range(remover, KEY, NEW_END), stamp));
     written(other.commands.deleteText(range(other, KEY, NEW_END), stamp));
     written(other.commands.changeRegistry({ kind: "set", collection: "shots", ids: ["bs1"], fields: { desc: "better", notes: "Noon" } }));
@@ -247,7 +246,7 @@ for (const mode of SHARED) for (const clients of [[5101, 5202], [5202, 5101]] as
   });
 
   test(`${name}: Redo of a removal takes the words a co-writer gave the line since`, t => {
-    const [remover, other] = pair(t, mode, clients);
+    const [remover, other] = pair(t, clients);
     written(remover.commands.removeRows(["A"]));
     written(remover.commands.undo());
     settle(remover, other, order);
@@ -318,7 +317,7 @@ for (const mode of MODES) test(`${mode}: generated edits leave every removed lin
 
 test("generated edits by two people end equal, and no note or status is lost", t => {
   for (let run = 0; run < 40; run++) {
-    const pick = numbers(run * 104729 + 5), copies = pair(t, "shared", run % 2 ? [5101, 5202] : [5202, 5101], run % 4 < 2 ? source : LISTED);
+    const pick = numbers(run * 104729 + 5), copies = pair(t, run % 2 ? [5101, 5202] : [5202, 5101], run % 4 < 2 ? source : LISTED);
     for (let round = 0; round < 4; round++) {
       for (const session of copies) for (let step = 0; step < 2; step++) {
         const rows = session.document().rows, row = rows[pick(rows.length)];

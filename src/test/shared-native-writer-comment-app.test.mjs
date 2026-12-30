@@ -1,5 +1,4 @@
 import "./_legacy-solo.mjs";
-import { legacyNativeState } from "./_legacy-native-state.mjs";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
@@ -7,6 +6,7 @@ import { adoptReplacement, currentDocument, sharedSession } from "../bootstrap/w
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
+import { renderComments } from "../features/comments/comments.ts";
 
 await bootApp(undefined, { onboarded: true });
 after(closeApp);
@@ -51,10 +51,10 @@ function post(body) {
   find("#comment-post").click();
 }
 
-async function enter(t, legacy = false) {
+async function enter(t) {
   adoptReplacement(script());
   const show = t.mock.method(notices, "show", () => {});
-  assert.deepEqual(await (legacy ? hook.enterFrom(legacyNativeState()) : hook.enter()), { ok: true });
+  assert.deepEqual(await hook.enter(), { ok: true });
   t.after(() => { if (sharedSession()) hook.leave(); });
   return show;
 }
@@ -114,6 +114,30 @@ test("a pending Split Visual comment follows its words when a co-writer joins th
   assert.match(currentDocument().rows[0].visualText, /class="cmt-anchor"[^>]*>Closer<\/span>/);
   assert.deepEqual(threads(currentDocument()).map(({ rowId, field, quotedText }) => [rowId, field, quotedText]),
     [["r1", "visualText", "Closer"]]);
+});
+
+for (const [edit, peer, where, state] of [
+  ["joined the beat", p => p.join("r2", "r1"), /^Beat \D*1 · Visual$/, "No longer marked in script"],
+  ["deleted the beat", p => p.removeBeat("r2"), /^Deleted beat · Visual$/, "No longer in script"]
+]) test("the card of a comment posted while a co-writer " + edit + " says what happened to its words", async t => {
+  await enter(t);
+  assert.equal(hook.nativePeer.type("r2", 0, "Closer", "visualText").kind, "written");
+  const cell = '#rows .cell-editable[data-id="r2"][data-field="visualText"]';
+  await until(() => find(cell)?.textContent === "Closer" && agreed());
+  hook.nativePeer.hold();
+  assert.equal(peer(hook.nativePeer).kind, "written");
+  find(cell).focus();
+  window.getSelection().selectAllChildren(find(cell));
+  find(cell).parentElement.querySelector('button[data-cmd="comment"]').click();
+  post("Check this shot");
+  await until(() => currentDocument().comments.length === 1);
+  hook.nativePeer.deliver();
+  await until(agreed);
+  renderComments();
+  assert.match(find("#comments-list .comment-loc").textContent, where);
+  assert.equal(find("#comments-list .comment-quote-words").textContent, "Closer");
+  assert.equal(find("#comments-list .comment-state-tag").textContent, state);
+  assert.equal(find("#comments-list .jump-link"), null);
 });
 
 test("a Writer selection comment in a shared script anchors the words standalone anchors, for everyone, and Undo removes it whole", async t => {
@@ -233,21 +257,6 @@ for (const visual of [false, true]) {
     assert.deepEqual(hook.read().app, app);
   });
 }
-
-test("a peer unjoining the selected words before posting leaves both beats untouched", async t => {
-  const show = await enter(t, true);
-  assert.equal(hook.nativePeer.join("r2", "r1").kind, "written");
-  await until(() => agreed() && hook.read().app.rows.length === 1);
-  openWriter(t)(["r1", 13], ["r1", 25]).comment();
-  assert.equal(find("#comment-modal")?.hidden, false);
-  assert.equal(hook.nativePeer.unjoin("r2").kind, "written");
-  await until(() => agreed() && hook.read().app.rows.length === 2);
-  const before = hook.read();
-  post("Brighter?");
-  await settle();
-  assert.deepEqual(hook.read(), before);
-  assert.equal(show.mock.calls.at(-1)?.arguments[1], "warn");
-});
 
 test("a co-writer typing in the beat while the Writer comment is open keeps every letter, and the comment lands on the chosen words", async t => {
   await enter(t);

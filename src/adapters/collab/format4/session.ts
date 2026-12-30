@@ -15,6 +15,8 @@ export interface Format4Session {
   visualId: (text: Y.Text) => string | undefined;
   order: ReturnType<typeof orderIndex>;
   gallery: ReturnType<typeof galleryIndex>;
+  // why: scripts shared by older versions still store where a linked file is, which only a solo script may show
+  showsPlaces: boolean;
   undoManager: Y.UndoManager;
   untouched: Map<string, { raw: string; canonical: string; keepForUndo?: boolean }>;
   rescueCounter: number;
@@ -62,7 +64,8 @@ export function attachFormat4Session(
     spans,
     visualId: text => visualIds.get(text),
     order: orderIndex(roots.order, spans),
-    gallery: galleryIndex(roots.fields),
+    gallery: galleryIndex(roots.fields, () => s.showsPlaces),
+    showsPlaces: false,
     undoManager,
     untouched: new Map(),
     rescueCounter: 0,

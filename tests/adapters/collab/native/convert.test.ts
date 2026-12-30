@@ -1,24 +1,20 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
+import { isDeepStrictEqual } from "node:util";
 import * as Y from "yjs";
 import { dom } from "../../../../src/test/_dom.mjs";
 import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
 import type { DocumentShape, ValidatedDocument } from "../../../../src/core/document/validated.ts";
-import { convertToNativeScript, NATIVE_SEGMENT_BEATS, nativeInitialRank } from "../../../../src/adapters/collab/native/convert.ts";
+import { nativeInitialRank } from "../../../../src/adapters/collab/native/convert.ts";
 import { nativeBlockOf } from "../../../../src/adapters/collab/native/inline.ts";
 import type { NativeDeltaItem } from "../../../../src/adapters/collab/native/inline.ts";
 import { nativeSegmentSpans } from "../../../../src/adapters/collab/native/reader.ts";
 import { changeNativeRegistry } from "../../../../src/adapters/collab/native/registry-commands.ts";
 import { mergeProductionTags } from "../../../../src/core/merge/lists.ts";
-import { openNativeScript } from "../../../../src/adapters/collab/native/script.ts";
 import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
-import { removeNativeRows } from "../../../../src/adapters/collab/native/structure-commands.ts";
-import { openNativeUndo } from "../../../../src/adapters/collab/native/undo-commands.ts";
 import { cells, convertedScript, fixture, fixtures, freshlyShown, joinedScript, shown } from "./helpers.ts";
 
 after(() => { dom.window.close(); });
-
-const ports = { cells, creation: "creation-1", at: "2026-11-19T00:00:00Z", by: "converter" };
 
 function readBack(document: ValidatedDocument): ValidatedDocument {
   const script = convertedScript(document), late = joinedScript(script, 2);
@@ -124,7 +120,7 @@ test("conversion lays segments at each heading and after 30 beats, keyed by thei
   for (const key of heads) assert.equal(nativeBlockOf(script.roots.segments.get(key)?.get("head")), key);
   const first = segmentItems(script, "h:sec-0");
   assert.equal(nativeBlockOf(first[0]?.insert), "b:" + rows[0]?.id);
-  assert.equal(first.filter(item => nativeBlockOf(item.insert)?.startsWith("b:")).length, NATIVE_SEGMENT_BEATS);
+  assert.equal(first.filter(item => nativeBlockOf(item.insert)?.startsWith("b:")).length, 30);
   assert.deepEqual(migrateRows(structuredClone(script.reader.document())).rows, source.rows);
 });
 
@@ -174,29 +170,6 @@ test("a tag folded by a file merge keeps its unmerged values in a shared script,
   } finally {
     late.doc.destroy();
     script.doc.destroy();
-  }
-});
-
-test("conversion refuses before writing: a used script, a missing or repeated id", () => {
-  const demo = fixture("src/starters/interview.json");
-  const used = new Y.Doc(); used.getMap("other").set("x", 1);
-  const repeated = migrateRows(structuredClone(demo)); repeated.rows[1] = { ...repeated.rows[1], id: String(repeated.rows[0]?.id) };
-  const missing = migrateRows(structuredClone(demo)); (missing.people as unknown[]).push({ name: "No id" });
-  for (const [doc, source] of [[used, demo], [new Y.Doc(), repeated], [new Y.Doc(), missing]] as const) {
-    const before = Y.encodeStateAsUpdate(doc), script = openNativeScript(doc);
-    assert.throws(() => { convertToNativeScript(script, source, ports); });
-    assert.deepEqual(Y.encodeStateAsUpdate(doc), before);
-  }
-});
-
-test("conversion records the creation and each row's last edit", () => {
-  const source = fixture("src/starters/long-demo.json"), script = convertedScript(source);
-  assert.deepEqual(script.roots.births.toJSON(), { "creation-1": { at: ports.at, by: ports.by } });
-  for (const row of source.rows) {
-    const edited = script.roots.edited.get(row.id) as Record<string, unknown> | undefined;
-    const stamp = [["at", row.updatedAt], ["by", row.updatedBy]].filter(([, value]) => value !== undefined).map(([key, value]) => [key, JSON.stringify(value)]);
-    if (stamp.length) assert.deepEqual(edited, Object.fromEntries(stamp));
-    else assert.equal(edited, undefined);
   }
 });
 
@@ -253,16 +226,6 @@ test("conversion omits undefined gallery members and a gallery with no members",
   script.doc.destroy();
 });
 
-test("conversion refuses an extra too deeply nested for the reader before writing", () => {
-  let nested: unknown = 0;
-  for (let depth = 0; depth < 1_500; depth++) nested = [nested];
-  const source = base(), doc = new Y.Doc(), script = openNativeScript(doc);
-  Object.assign(source.rows[0] ?? {}, { nested });
-  assert.throws(() => convertToNativeScript(script, source, ports), /too deeply nested/);
-  assert.equal(Y.encodeStateVector(doc).length, 1);
-  doc.destroy();
-});
-
 test("beat extras serialize in raw name order, omitting an own undefined field", () => {
   const source = base({}, [{ id: "R1", audioText: "a", visualText: "", ["\u0000"]: "null byte", ['"']: "quote" }]);
   const row = source.rows[0];
@@ -284,17 +247,9 @@ test("conversion and document projection preserve a wide beat record", () => {
   Object.assign(row, fields);
   const script = convertedScript(source);
   try {
-    assert.deepEqual(script.reader.document().rows[0], row);
+    // why: a failing deepEqual on this many fields builds a difference report that needs over 100 GB of memory
+    assert.ok(isDeepStrictEqual(script.reader.document().rows[0], row));
   } finally { script.doc.destroy(); }
-});
-
-test("finding 2: a value with no JSON form stops conversion before anything is written", () => {
-  for (const source of [base({ people: [{ id: "p1", name: "P", payload: 10n }] }), base({}, [{ id: "R1", audioText: "a", visualText: "", big: 10n }]), Object.assign(base(), { wordsPerMinute: 10n })]) {
-    const doc = new Y.Doc(), script = openNativeScript(doc);
-    doc.on("update", () => undefined);
-    assert.throws(() => { convertToNativeScript(script, source, ports); }, /BigInt/);
-    assert.equal(Y.encodeStateVector(doc).length, 1);
-  }
 });
 
 const TAG_ANCHOR = (name: string): string => `<span class="tag-anchor" data-tag-cat="prop" data-tag-name="${name}" contenteditable="false">`;
@@ -316,22 +271,6 @@ test("finding 3: nested production tags keep their nesting and their application
       assert.deepEqual(row?.narration, cells(html), html);
       assert.deepEqual(row?.visual, cells(html), html);
     }
-  }
-});
-
-test("finding 7: an orphan heading and two headings on one row are refused before writing", () => {
-  for (const sections of [[{ id: "h1", name: "H", firstSceneId: "nope" }], [{ id: "h1", name: "H1", firstSceneId: "R1" }, { id: "h2", name: "H2", firstSceneId: "R1" }]]) {
-    const doc = new Y.Doc(), script = openNativeScript(doc);
-    assert.throws(() => { convertToNativeScript(script, Object.assign(base(), { sections }), ports); }, /heading/i);
-    assert.equal(Y.encodeStateVector(doc).length, 1);
-  }
-});
-
-test("finding 7: a lone surrogate in the title or a heading name is stored as U+FFFD on every copy", () => {
-  const source = Object.assign(base(), { title: "x\ud800y", sections: [{ id: "h1", name: "a\udc00b", firstSceneId: "R1" }] }), script = convertedScript(source), late = joinedScript(script, 2);
-  for (const copy of [script, late]) {
-    assert.equal(copy.reader.document().title, "x�y");
-    assert.deepEqual(copy.reader.outline()[0], { kind: "heading", id: "h1", name: "a�b" });
   }
 });
 
@@ -366,20 +305,6 @@ test("closing round, item 1: a tag repeated inside itself keeps its own applicat
   }
 });
 
-test("closing round, item 3: conversion reads each port once and writes what it checked", () => {
-  const reads = { creation: 0, at: 0, by: 0, cells: 0 }, answers = ["creation-1", "c\ud800"];
-  const counted = {
-    get creation(): string { return answers[reads.creation++] ?? "late"; },
-    get at(): string { reads.at++; return "2026-11-19T00:00:00Z"; },
-    get by(): string { reads.by++; return "converter"; },
-    get cells(): typeof cells { reads.cells++; return cells; }
-  };
-  const doc = new Y.Doc(), script = openNativeScript(doc);
-  convertToNativeScript(script, base(), counted);
-  assert.deepEqual(reads, { creation: 1, at: 1, by: 1, cells: 1 });
-  assert.deepEqual([...script.roots.births.keys()], ["creation-1"]);
-});
-
 test("round 3, fix 2: file field names the string codec would change keep apart on a late joiner", () => {
   const source = base({ people: [{ id: "p1", name: "P" }] });
   Object.assign(source.people[0] as object, { "\ud800": 1, "\ufffd": 2 });
@@ -388,61 +313,6 @@ test("round 3, fix 2: file field names the string codec would change keep apart 
     assert.deepEqual(copy.reader.document().people, [{ id: "p1", name: "P", "\ud800": 1, "\ufffd": 2 }]);
     assert.deepEqual(copy.reader.problems(), []);
   }
-});
-
-test("round 3, fix 2: an id that is not well formed is refused before anything is written", () => {
-  const raw = (extra: Record<string, unknown>, rows: Record<string, unknown>[] = [{ id: "R1", audioText: "a", visualText: "" }]): ValidatedDocument =>
-    Object.assign(base(), { rows }, extra);
-  for (const source of [
-    raw({}, [{ id: "R\ud800", audioText: "a", visualText: "" }]), raw({ people: [{ id: "p\udc00", name: "P" }] }),
-    raw({ comments: [{ id: "c\ud800", replies: [] }] }), raw({ comments: [{ id: "c1", replies: [{ id: "r\ud800" }] }] }),
-    raw({ productionTags: [{ id: "t:\ud800", cat: "prop", name: "x" }] }), raw({ brollShots: [{ id: "s\ud800" }] })
-  ]) {
-    const doc = new Y.Doc(), script = openNativeScript(doc);
-    assert.throws(() => { convertToNativeScript(script, source, ports); }, /identity/);
-    assert.equal(Y.encodeStateVector(doc).length, 1);
-  }
-  const doc = new Y.Doc(), script = openNativeScript(doc);
-  assert.throws(() => { convertToNativeScript(script, base(), { ...ports, by: "w\ud800" }); }, /writer/);
-  assert.equal(Y.encodeStateVector(doc).length, 1);
-});
-
-test("round 3, fix 3: a conversion started while another one prepares cannot write the script twice", () => {
-  const doc = new Y.Doc(), script = openNativeScript(doc), source = base(), inner: string[] = [];
-  convertToNativeScript(script, source, { ...ports, cells: html => {
-    if (!inner.length) try { convertToNativeScript(script, source, ports); inner.push("written"); } catch (error) { inner.push((error as Error).message); }
-    return cells(html);
-  } });
-  assert.deepEqual(inner, ["Conversion needs an empty shared script"]);
-  assert.deepEqual(script.roots.order.toArray(), ["b:R1"]);
-  const other = new Y.Doc(), second = openNativeScript(other);
-  let wrote = false;
-  assert.throws(() => {
-    convertToNativeScript(second, source, { ...ports, cells: html => { if (!wrote) { wrote = true; other.getMap("meta").set("format", 1); } return cells(html); } });
-  }, /empty/);
-  assert.deepEqual([second.roots.order.toArray(), second.roots.beats.size], [[], 0]);
-});
-
-test("initial conversion refuses a press and an edit from a pre-registered beforeAllTransactions listener", () => {
-  const doc = new Y.Doc();
-  let called = 0, armed = false;
-  doc.on("beforeAllTransactions", () => {
-    if (!armed) return;
-    const before = Y.encodeStateAsUpdate(doc);
-    assert.deepEqual(history.undo(), { kind: "refused", reason: "busy" });
-    assert.deepEqual(removeNativeRows(script, ["A"]), { kind: "refused", reason: "busy" });
-    assert.deepEqual(Y.encodeStateAsUpdate(doc), before);
-    called++;
-  });
-  const script = openNativeScript(doc), history = openNativeUndo(script);
-  try {
-    armed = true;
-    convertToNativeScript(script, fixture("migrate-golden.json/scenarios/media in cells/output"), ports);
-    armed = false;
-    assert.equal(called, 1);
-    assert.ok(script.reader.rows().length);
-    assert.deepEqual(history.undo(), { kind: "unchanged" });
-  } finally { history.destroy(); doc.destroy(); }
 });
 
 test("conversion writes each packaging item as its own ranked record, each layer and cleared value under its own key", () => {

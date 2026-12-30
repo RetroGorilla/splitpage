@@ -5,8 +5,6 @@ import { replacementInsert } from "../../../../src/core/text/edits.ts";
 import { withoutCues } from "../../../../src/core/text/cues.ts";
 import { projection } from "../../../../src/core/text/runs.ts";
 import { scriptCellOf } from "../../../../src/bootstrap/richtext.ts";
-import { nativeSegmentSpans } from "../../../../src/adapters/collab/native/reader.ts";
-import { declareNativeRoots } from "../../../../src/adapters/collab/native/roots.ts";
 import type { NativeUndoSelectionInput } from "../../../../src/adapters/collab/native/text-commands.ts";
 import type { NativeReplaceAllRange } from "../../../../src/adapters/collab/native/replace-all-input.ts";
 import { compoundSeed, settleCompound } from "./compound-harness.ts";
@@ -26,10 +24,7 @@ function single(copy: Copy, hit: NativeReplaceAllRange, text: string): void {
 }
 
 function narrationItems(copy: Copy, row: string) {
-  const { order, segments } = declareNativeRoots(copy.ydoc);
-  const span = order.toArray().flatMap(key => nativeSegmentSpans(segments.get(key)) ?? []).find(span => span.key === "b:" + row);
-  assert.ok(span);
-  return span.items;
+  return scriptCellOf(copy.readRow(row)?.audioText);
 }
 
 test("replace all handles unsorted ranges, adjacent matches and separate cells in one transaction and undo step", t => {
@@ -115,7 +110,7 @@ test("replacing a whole cue with non-cue text cannot hide a later replacement fr
   single(manual, second, "SFX:");
   assert.deepEqual(
     { spoken: spoken(batch), afterFirst, afterSecond: narrationItems(batch, "A") },
-    { spoken: "SFX: mug", afterFirst: [{ insert: ": mug" }], afterSecond: [{ insert: "SFX: mug" }] }
+    { spoken: "SFX: mug", afterFirst: [{ text: ": mug", marks: {} }], afterSecond: [{ text: "SFX: mug", marks: {} }] }
   );
   assert.deepEqual(narrationItems(batch, "A"), narrationItems(manual, "A"));
 });
@@ -131,7 +126,7 @@ test("replace all writes the same cue attributes as single Replace for whole lin
   assert.equal(batch.commands.replaceAll(hits, "Music: mug").kind, "written");
   for (const hit of hits) single(manual, hit, "Music: mug");
   for (const row of ["A", "B"]) assert.deepEqual(narrationItems(batch, row), narrationItems(manual, row));
-  assert.deepEqual(narrationItems(batch, "B"), [{ insert: "Music: mug", attributes: { cue: true } }]);
+  assert.deepEqual(narrationItems(batch, "B"), [{ text: "Music: mug", marks: { cue: true } }]);
   assert.deepEqual(batch.document(), manual.document());
 });
 
@@ -227,18 +222,18 @@ for (const growing of [true, false]) {
   });
 }
 
-test("a batch uses shown offsets inside an assembled cell and refuses a split surrogate", t => {
+test("a batch uses shown offsets inside a joined cell and refuses a split surrogate", t => {
   const source = compoundSeed({ A: "abc", B: "def", C: "g😀hi" });
   const writer = noticeCopy(source, 2), peer = noticeCopy(source, 3);
   t.after(() => { writer.close(); peer.close(); });
-  assert.equal(writer.commands.removeRows(["A"]).kind, "written");
-  assert.equal(peer.commands.typeText(noticeRange(peer, "A", "narration", 1), "uvw", {}).kind, "written");
-  settleCompound(writer, peer, ["uvwdef", "g😀hi"]);
+  assert.equal(writer.commands.joinRow("B", "A", "").kind, "written");
+  assert.equal(peer.commands.typeText(noticeRange(peer, "A", "narration", 3), "uvw", {}).kind, "written");
+  settleCompound(writer, peer, ["abcuvwdef", "g😀hi"]);
   const before = writer.encodeState();
-  assert.deepEqual(writer.commands.replaceAll([range("B", 2, 4), range("C", 2, 3)], "X"), { kind: "refused", reason: "range" });
+  assert.deepEqual(writer.commands.replaceAll([range("A", 5, 7), range("C", 2, 3)], "X"), { kind: "refused", reason: "range" });
   assert.deepEqual(writer.encodeState(), before);
-  assert.deepEqual(writer.commands.replaceAll([range("B", 2, 4), range("B", 5, 6)], "X"), { kind: "written" });
-  settleCompound(peer, writer, ["uvXeX", "g😀hi"]);
+  assert.deepEqual(writer.commands.replaceAll([range("A", 5, 7), range("A", 8, 9)], "X"), { kind: "written" });
+  settleCompound(peer, writer, ["abcuvXeX", "g😀hi"]);
 });
 
 for (const reverse of [false, true]) {
@@ -294,8 +289,8 @@ for (const reverse of [false, true]) {
         : peer.commands.removeRows(["A"]);
       assert.equal(other.kind, "written");
       const order = reverse ? [peer, writer] as const : [writer, peer] as const;
-      const merged = peerEdit === "type" ? ["aXyefghi", "jklXo"] : ["XjklXo"];
-      const undone = peerEdit === "type" ? ["abycdefghi", "jklmno"] : ["bcdjklmno"];
+      const merged = peerEdit === "type" ? ["aXyefghi", "jklXo"] : ["X", "jklXo"];
+      const undone = peerEdit === "type" ? ["abycdefghi", "jklmno"] : ["bcd", "jklmno"];
       settleCompound(...order, [...merged, "pqrst"]);
       assert.equal(writer.commands.undo().kind, "written");
       settleCompound(...order, [...undone, "pqrst"]);

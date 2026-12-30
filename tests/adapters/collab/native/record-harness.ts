@@ -7,8 +7,6 @@ import {
   resolveNativeComment, setNativeCommentBody as setBody
 } from "../../../../src/adapters/collab/native/comment-commands.ts";
 import type { NativeCommentTarget, NativeNewComment, NativeNewReply } from "../../../../src/adapters/collab/native/comment-commands.ts";
-import { clearNativeField, setNativeField } from "../../../../src/adapters/collab/native/record-commands.ts";
-import type { NativeFieldTarget } from "../../../../src/adapters/collab/native/record-commands.ts";
 import type { NativeRecordOutcome } from "../../../../src/adapters/collab/native/record-values.ts";
 import { openNativeScript } from "../../../../src/adapters/collab/native/script.ts";
 import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
@@ -29,7 +27,6 @@ export const createNativeReply = (script: NativeScript, comment: string, input: 
 export const setNativeCommentBody = (script: NativeScript, target: NativeCommentTarget, actor: string, body: string) => setBody(script, target, actor, body, BODY_PORTS);
 
 export const beatField = (id: string, field: string) => ({ kind: "beat", id, field }) as const;
-export const headingField = (field: string): NativeFieldTarget => ({ kind: "heading", id: "H", field });
 export const fileKey = (field: string): string => "f:" + JSON.stringify(field);
 export const replyId = (comment: string, reply: string): string => JSON.stringify([comment, reply]);
 export function expectedMint(script: NativeScript, prefix: string): string {
@@ -137,36 +134,6 @@ function item(snapshot: RecordSnapshot, root: string, id: string): Fields {
   const entry = collection(snapshot, root)[id];
   assert.ok(entry && typeof entry === "object", root + "/" + id);
   return entry as Fields;
-}
-
-export function beatStep(field: string, value: unknown, id = "A"): RecordStep {
-  const clear = value === undefined, target = beatField(id, field);
-  return {
-    name: (clear ? "clear beat " : "set beat ") + field,
-    run: script => clear ? clearNativeField(script, target) : setNativeField(script, target, value),
-    expect(snapshot, read) {
-      const record = item(snapshot, "beats", id);
-      const key = ["status", "lengthSeconds", "paragraphStart"].includes(field) ? field : fileKey(field);
-      const galleryFields = ["imageRef", "imageName", "imageAnnotation", "imageLinks", "moreImages"];
-      const galleryField = galleryFields.includes(field);
-      const cleared = clear && field === "imageRef" ? null : value;
-      if (galleryField) {
-        const gallery = JSON.parse(String(record.gallery ?? '{"imageRef":null}')) as Fields;
-        if (cleared === undefined) Reflect.deleteProperty(gallery, field);
-        else gallery[field] = cleared;
-        record.gallery = JSON.stringify(Object.fromEntries(galleryFields.filter(name => Object.hasOwn(gallery, name)).map(name => [name, gallery[name]])));
-      } else if (clear) Reflect.deleteProperty(record, key);
-      else record[key] = JSON.stringify(value);
-      const row = read.rows.find(row => row.id === id), file = read.document.rows.find(row => row.id === id);
-      assert.ok(row && file);
-      const fields = row.fields as Fields;
-      for (const view of [fields, file]) {
-        if (cleared === undefined) Reflect.deleteProperty(view, field);
-        else view[field] = cleared;
-      }
-      return undefined;
-    }
-  };
 }
 
 export function threadSteps(anchor: string, rank: string, body = "new body", ids = { comment: "", reply: "" }, replyAuthor = AUTHOR): RecordStep[] {

@@ -63,7 +63,7 @@ export interface DesktopMainCommon {
 export interface DesktopFileIpcDependencies extends Pick<DesktopMainCommon, "tabOf" | "fileIds" | "recents" | "testMode">, Pick<ReturnType<typeof createTabRegistry>, "tabOnFile"> {
   fileKeys: Pick<FileKeys, "read" | "same">;
   reservedCopyPath?: (absPath: string) => boolean;
-  mayBeCopyPath?: (absPath: string) => Promise<boolean>;
+  mayBeCopyPath?: (absPath: string) => Promise<"kept" | "maybe" | null>;
   documentsPath: () => string;
   dialog: {
     showOpenDialog: (parent: BrowserWindow | undefined, options: Parameters<Dialog["showOpenDialog"]>[0]) => ReturnType<Dialog["showOpenDialog"]>;
@@ -85,6 +85,7 @@ export interface DesktopDocumentIpcDependencies extends Pick<DesktopMainCommon, 
   documentStateChanged?: (tab: DesktopMainTab) => void;
   contentShown?: (tab: DesktopMainTab) => void;
   canAttachFile?: (tab: DesktopMainTab, absPath: string) => boolean;
+  detachSharedTab: (tab: DesktopMainTab) => Promise<boolean>;
   routeSharedRecent: (tab: DesktopMainTab, fileId: string) => { where: "other-tab" | "new-tab" } | null;
   nativeReplicaForDevice: (sender: WebContents, request: unknown) => Promise<NativeReplicaReply>;
   sharedMediaForDevice?: (event: IpcMainInvokeEvent, ...args: DesktopIpcArgs<"splitpage:shared-media">)

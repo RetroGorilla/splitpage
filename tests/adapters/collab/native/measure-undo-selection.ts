@@ -7,7 +7,7 @@ import { openNativeSession } from "../../../../src/adapters/collab/native/sessio
 import { openNativeScript } from "../../../../src/adapters/collab/native/script.ts";
 import { snapshotNativeUndoAnchor } from "../../../../src/adapters/collab/native/text-commands.ts";
 import { beatField } from "./record-harness.ts";
-import { largeState } from "./structural.ts";
+import { largeState } from "./notice-growth.ts";
 
 type Session = ReturnType<typeof openNativeSession>;
 const state = largeState();

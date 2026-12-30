@@ -5,7 +5,6 @@ import { HocuspocusProvider, HocuspocusProviderWebsocket, MessageType } from "@h
 import { createEncoder, toUint8Array, writeVarInt, writeVarString, writeVarUint } from "lib0/encoding";
 import { messageYjsSyncStep1, messageYjsSyncStep2, messageYjsUpdate, writeSyncStep1, writeSyncStep2, writeUpdate } from "y-protocols/sync";
 import * as Y from "yjs";
-import { nativeMarkName } from "../../../../src/adapters/collab/native/inline.ts";
 import type { NativeDeltaItem } from "../../../../src/adapters/collab/native/inline.ts";
 import type { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
 import { StateFirstProvider } from "../../../../src/adapters/collab/native/state-first-provider.ts";
@@ -75,13 +74,14 @@ const nativeTag: Command = writer => writer.tag("R", 4);
 const split: Command = writer => writer.split();
 const type: Command = writer => writer.type();
 const all = (mark: string) => [mark, mark, mark, mark];
+const TAGGED = "tag=" + TAG;
 
 const pairs: Pair[] = [
   { name: "tag then undo | redo", prep: [tag], first: undo, second: redo, marks: all("t:T1") },
   { name: "bold then undo | redo", prep: [bold], first: undo, second: redo, marks: all("b") },
   { name: "bold and italic then undo | redo", prep: [bold, italic], first: undo, second: redo, marks: all("b+i") },
   { name: "prefix bold then undo | redo", prep: [prefix], first: undo, second: redo, marks: ["b", "b", "", ""] },
-  { name: "native tag then undo | redo", prep: [nativeTag], first: undo, second: redo, marks: all("t:" + TAG), native: true },
+  { name: "native tag then undo | redo", prep: [nativeTag], first: undo, second: redo, marks: all(TAGGED), native: true },
   { name: "bold | italic", first: bold, second: italic, marks: all("b+i") },
   { name: "red | blue", first: w => w.mark(0, 4, "color", "red"), second: w => w.mark(0, 4, "color", "blue"), marks: all("color=blue") },
   { name: "bold first letter | bold first two", first: w => w.mark(0, 1, "b", true), second: prefix, marks: ["b", "b", "", ""] },
@@ -91,12 +91,12 @@ const pairs: Pair[] = [
   { name: "split | type in new visual", first: split, second: w => w.typeInSplit("visual", 0), native: true, split: true, visual: "X" },
   { name: "split | field on new beat", first: split, second: w => w.setSplitField(), native: true, split: true, status: "ready" },
   { name: "split | type in new narration", first: split, second: w => w.typeInSplit("narration", 1), native: true, split: true, text: "worXd" },
-  { name: "split | tag new narration", first: split, second: w => w.tag(w.created, 2), native: true, split: true, marks: ["", "", "t:" + TAG, "t:" + TAG] },
+  { name: "split | tag new narration", first: split, second: w => w.tag(w.created, 2), native: true, split: true, marks: ["", "", TAGGED, TAGGED] },
   { name: "split tagged row | type", prep: [nativeTag], first: split, second: w => w.typeInSplit("narration", 1), native: true, split: true,
-    text: "worXd", marks: ["t:" + TAG, "t:" + TAG, "t:" + TAG, "", "t:" + TAG] },
+    text: "worXd", marks: [TAGGED, TAGGED, TAGGED, "", TAGGED] },
   { name: "split | undo split", first: split, second: undo, native: true, hidden: true },
   { name: "split online then undo | redo", prep: [split], first: undo, second: redo, native: true, split: true },
-  { name: "split tagged row online then undo | redo", prep: [nativeTag, split], first: undo, second: redo, native: true, split: true, marks: all("t:" + TAG) },
+  { name: "split tagged row online then undo | redo", prep: [nativeTag, split], first: undo, second: redo, native: true, split: true, marks: all(TAGGED) },
   { name: "tag and undo online then redo | undo", prep: [tag, undo], first: redo, second: undo },
   { name: "tag and untag online then undo | redo", prep: [tag, untag], first: undo, second: redo },
   { name: "type then undo | redo", prep: [type], first: undo, second: redo, text: "wordX" }
@@ -114,25 +114,23 @@ function seed(native: boolean) {
   return state;
 }
 
-function narration(session: Session): Y.Text {
-  const segment = session.ydoc.getMap<Y.Map<unknown>>("segments").values().next().value;
-  const text = segment?.get("text");
-  assert(text instanceof Y.Text);
-  return text;
+function narration(session: Session): NativeDeltaItem[] {
+  return session.document().rows.flatMap(row => session.readRow(row.id)?.narration ?? [])
+    .map(run => ({ insert: run.text, attributes: { ...run.marks } }));
 }
 
-function letters(text: Y.Text) {
-  return (text.toDelta() as NativeDeltaItem[]).flatMap(({ insert, attributes }) => {
+function letters(delta: readonly NativeDeltaItem[]) {
+  return delta.flatMap(({ insert, attributes }) => {
     if (typeof insert !== "string") return [];
     const marks = Object.entries(attributes ?? {}).filter(([, value]) => value != null)
-      .map(([key, value]) => value === true ? nativeMarkName(key) : `${key}=${String(value)}`).sort().join("+");
+      .map(([key, value]) => value === true ? key : `${key}=${String(value)}`).sort().join("+");
     return [...insert].map(letter => ({ letter, marks }));
   });
 }
 
 function checkPair(pair: Pair, session: Session, created: string) {
   const text = pair.text ?? "word";
-  const actual = letters(pair.native ? narration(session) : raw(session));
+  const actual = letters(pair.native ? narration(session) : raw(session).toDelta() as NativeDeltaItem[]);
   assert.equal(actual.map(unit => unit.letter).join(""), text);
   assert.deepEqual(actual.map(unit => unit.marks), pair.marks ?? [...text].map(() => ""));
   if (!pair.native) return;
@@ -143,10 +141,7 @@ function checkPair(pair: Pair, session: Session, created: string) {
     assert.equal(rows[1]?.visualText, pair.visual ?? "");
     assert.equal(rows[1]?.status, pair.status);
   }
-  if (pair.hidden) {
-    assert.equal(session.ydoc.getMap("beats").has(created), false);
-    assert.equal(session.ydoc.getMap("visuals").has(created), false);
-  }
+  if (pair.hidden) assert.equal(session.ydoc.getMap("fields").get(`b:${created}/removed`), true);
 }
 
 for (const pair of pairs) {
@@ -157,7 +152,7 @@ for (const pair of pairs) {
 
 for (const timing of ["opening", "closing"] as const) {
   test(`native undo in a dead socket precedes redo while the socket is ${timing}`, { timeout: 15_000 }, async t => {
-    await runPair(t, { name: "reconnect order", prep: [nativeTag], first: undo, second: redo, marks: all("t:" + TAG), native: true }, timing);
+    await runPair(t, { name: "reconnect order", prep: [nativeTag], first: undo, second: redo, marks: all(TAGGED), native: true }, timing);
   });
 }
 
@@ -192,8 +187,13 @@ async function runPair(t: TestContext, pair: Pair, timing: "offline" | "opening"
     if (relayFrameType(frame) === messageYjsUpdate) first.dropped.push(frame);
     else forward();
   };
+  let updates = 0;
+  const count = () => { updates++; };
+  writer.session.ydoc.on("update", count);
   pair.first(commands);
-  await signals.until(() => first.dropped.length || undefined);
+  writer.session.ydoc.off("update", count);
+  assert.ok(updates > 0);
+  await signals.until(() => first.dropped.length === updates || undefined);
   assert.equal(writer.relay.status().connected, true);
 
   let heldRequest: (() => void) | undefined;
@@ -234,7 +234,7 @@ async function runPair(t: TestContext, pair: Pair, timing: "offline" | "opening"
   }
   if (timing === "offline") {
     assert.equal(writer.relay.status().firstSyncDone, true);
-    assert.equal(writer.relay.status().pendingChangeCount, 1);
+    assert.equal(writer.relay.status().pendingChangeCount, updates);
   }
 
   const resumed = await signals.until(() => bridge.links[1]?.sent.includes(messageYjsSyncStep2) ? bridge.links[1] : undefined);
@@ -256,11 +256,11 @@ test("steady undo and redo reach a live peer in command order", { timeout: 12_00
     await signals.until(() => letters(narration(reader.session)).map(unit => unit.marks).join(",") === all(expected).join(",") || undefined);
   }
   nativeTag(commands);
-  await expectMarks("t:" + TAG);
+  await expectMarks(TAGGED);
   undo(commands);
   await expectMarks("");
   redo(commands);
-  await expectMarks("t:" + TAG);
+  await expectMarks(TAGGED);
 });
 
 test("a write after the reply is encoded goes next and a provider-origin echo is suppressed", { timeout: 12_000 }, async t => {

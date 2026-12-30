@@ -231,11 +231,15 @@ test("online backup retains verified bytes for each script and restores without 
   const primary = join(kit.directory, "primary");
   const settings = { SPLITPAGE_DATA_DIR: primary };
   kit.provision("second-script", primary);
-  const live = kit.launch(settings);
-  const port = await live.port();
   const initial = seedRelaySession();
   const seed = initial.encodeState();
   initial.close();
+  {
+    using db = openWriter(primary);
+    for (const name of [NAME, "second-script"]) db.prepare("INSERT INTO documents (name, state) VALUES (?, ?)").run(name, seed);
+  }
+  const live = kit.launch(settings);
+  const port = await live.port();
   const creationId = randomUUID();
   const deletedScript = await live.createScript(randomUUID(), seed);
   assert.equal((await live.owner(`scripts/${deletedScript}`, { method: "DELETE" })).status, 204);
@@ -247,10 +251,8 @@ test("online backup retains verified bytes for each script and restores without 
   const peer = kit.copy(port);
   await kit.until(() => peer.text() === "word" || undefined);
   appendText(writer.session, " backed up", 4);
-  await kit.until(() => {
-    if (live.messages.filter(message => message === "stored").length < 2) return;
-    return storedText(primary) === "word backed up" || undefined;
-  });
+  appendText(second.session, " too", 4);
+  await kit.until(() => storedText(primary) === "word backed up" && storedText(primary, "second-script") === "word too" || undefined);
 
   const paths = join(primary, "backups");
   mkdirSync(paths);

@@ -2,7 +2,8 @@ import { format4Extras } from "./runtime.ts";
 import { archivedBeats, expandArchived, projectArchive } from "../../../core/document/archive.ts";
 import { writeGallery } from "./gallery.ts";
 import { keepTitleBrackets } from "../../../core/document/fields.ts";
-import { rowSlots, setRowSlots, videoLinkKey } from "../../../core/document/gallery.ts";
+import { cloneState } from "../../../core/document/clone.ts";
+import { rowSlots, setRowSlots, videoLinkKey, withoutVideoLocations } from "../../../core/document/gallery.ts";
 import type { DocumentShape, DocumentRow } from "../../../core/document/validated.ts";
 import { toHtml } from "../../../core/text/html.ts";
 import { commentIds } from "../../../core/text/runs.ts";
@@ -205,6 +206,7 @@ function initialize(source: DocumentShape, cells: Cells, keys?: Iterable<[string
       if (keys) for (const [id, key] of keys) roots.tagKeys.set(id, key);
     });
     const live = attachFormat4Session(doc, roots);
+    live.showsPlaces = true;
     if (!state || !sameNativeValue(source, format4ToDocument(live))) throw new Error("Format 4 projection changed during conversion");
     return { state, live };
   } catch (error) { doc.destroy(); throw error; }
@@ -213,6 +215,7 @@ function initialize(source: DocumentShape, cells: Cells, keys?: Iterable<[string
 function verified({ state, live }: ReturnType<typeof initialize>) {
   try {
     const copy = createFormat4Session(state);
+    copy.showsPlaces = true;
     try {
       if (!sameNativeValue(format4ToDocument(live), format4ToDocument(copy))) throw new Error("Format 4 failed to reopen intact");
       return state;
@@ -257,7 +260,9 @@ export function startFormat4Document(source: DocumentShape, cells: (html: string
 }
 
 export function documentToFormat4(source: DocumentShape, cells: (html: string) => readonly Run[]): Uint8Array {
-  return verified(fromDocument(source, cells));
+  const shared = cloneState(source) as DocumentShape;
+  withoutVideoLocations([...shared.rows, ...archivedBeats(shared)]);
+  return verified(fromDocument(shared, cells));
 }
 
 export function upgradeNativeToFormat4(bytes: Uint8Array): Uint8Array {

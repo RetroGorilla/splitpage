@@ -10,6 +10,7 @@ import { cellSelection, setCellSelection } from "../features/common/cell-selecti
 import { posToDom, readSelection } from "../features/common/cell-dom.ts";
 import { openNativeSession } from "../adapters/collab/native/session.ts";
 import { NativeScriptReader } from "../adapters/collab/native/reader.ts";
+import { applyNativePeerUpdate } from "../adapters/collab/native/peer-update.ts";
 import { bytesForSync } from "../adapters/storage/02c-blobs.ts";
 import { scriptCellOf, sanitizeHtml } from "../bootstrap/richtext.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
@@ -380,9 +381,9 @@ for (const [name, kind] of Object.entries(views)) {
     });
   }
 
-  for (const backwards of [true, false]) for (const upgraded of [false, true]) {
-    test(name + ": " + (backwards ? "Backspace" : "Delete") + " joins beats and replays the seam" + (upgraded ? " after upgrade" : ""), async t => {
-      const show = await enter(t, twoBeats, undefined, undefined, upgraded), view = kind.open(t);
+  for (const backwards of [true, false]) {
+    test(name + ": " + (backwards ? "Backspace" : "Delete") + " joins beats and replays the seam", async t => {
+      const show = await enter(t, twoBeats), view = kind.open(t);
       const id = backwards ? "r2" : "r1", offset = backwards ? 0 : 5;
       kind.caret(view, id, offset);
       assert.equal(press(document.activeElement, backwards ? "Backspace" : "Delete", { ctrlKey: false }), true);
@@ -936,9 +937,10 @@ test("Writer: moving between beats shows no notice, and a beat sync that changes
   assert.deepEqual([peer(0), peer(1)], ["Hello", "World"]);
 });
 
-async function openFixture(t, bound = session => session) {
+async function openFixture(t, bound = session => session, rows) {
   const fixture = entrySwitchFixture(), refused = t.mock.fn();
   const ports = { ...fixture.ports, commandRefused: refused };
+  if (rows) adoptReplacement(migrateRows({ schema: 2, title: "Paint", paragraphsDecided: true, rows }));
   let native;
   assert.deepEqual(await enterSharedSession(ports, (doc, failed) => {
     const actor = ports.editor();
@@ -950,6 +952,50 @@ async function openFixture(t, bound = session => session) {
   t.after(cleanSession);
   return { native, refused };
 }
+
+async function paintedBeats(t) {
+  const kept = [];
+  const { native } = await openFixture(t, session => ({ ...session, trackNarrationPaint: row => {
+    const paint = session.trackNarrationPaint(row);
+    kept.push(row);
+    return { ...paint, dispose: () => { kept.splice(kept.indexOf(row), 1); paint.dispose(); } };
+  } }), threeBeats());
+  const other = openNativeSession({ kind: "state", state: native.encodeState() }, { actor: "Other", sanitize: sanitizeHtml });
+  t.after(() => other.close());
+  const at = other.commands.anchorText({ beat: "r3", cell: "narration" }, 0);
+  assert.equal(other.commands.typeText(at.range, "x", {}).kind, "written");
+  return { kept, native, peerTypes: () => assert.equal(applyNativePeerUpdate(native, other.encodeState()), true) };
+}
+
+function selectAcrossWriter(view) {
+  view.flow.place({ anchor: { kind: "beat", rowId: "r1", offset: 2 }, head: { kind: "beat", rowId: "r2", offset: 2 } });
+  document.dispatchEvent(new window.Event("selectionchange"));
+}
+
+test("Writer: a cross-beat selection without a draft retains no narration paint", async t => {
+  const { kept, native, peerTypes } = await paintedBeats(t), view = writer(t);
+  selectAcrossWriter(view);
+  peerTypes();
+  assert.deepEqual(kept, []);
+  await Promise.resolve();
+  assert.equal(press(root(), "ArrowDown", { altKey: true, ctrlKey: false }), true);
+  assert.deepEqual(native.document().rows.map(row => row.id), ["r1", "r3", "r2"]);
+  assert.deepEqual(kept, []);
+});
+
+test("Writer: focusing Close drops the cross-beat paint before the draft settles", async t => {
+  const { kept, native, peerTypes } = await paintedBeats(t), view = writer(t);
+  view.caret("r1", 1);
+  typeKeys(root(), "X");
+  selectAcrossWriter(view);
+  const close = document.getElementById("wr-close");
+  close.focus();
+  assert.equal(document.activeElement, close);
+  peerTypes();
+  assert.deepEqual(kept, ["r1"]);
+  await Promise.resolve();
+  assert.equal(native.narrationHtml("r1"), "HXello");
+});
 
 const fixtureViews = {
   Split: {
@@ -1076,7 +1122,7 @@ for (const backward of [false, true]) {
     ["toolbar", "em", () => document.querySelector('.writer-bar .wr-fmt[data-cmd="italic"]').click()]
   ]) {
     test(`Upgraded Writer: a ${gesture} formats both beats and replays the selection, backward ${backward}`, async t => {
-      const show = await enter(t, twoBeats, undefined, undefined, true), view = writer(t);
+      const show = await enter(t, twoBeats), view = writer(t);
       crossBeatSelection(backward);
       const range = backward ? ["r2", 2, 2] : ["r1", 2, 2];
       const html = text => "<" + tag + ">" + text + "</" + tag + ">";
@@ -1104,7 +1150,7 @@ for (const backward of [false, true]) {
 for (const backward of [false, true]) for (const above of [false, true]) {
   test(`Upgraded Writer: formatting up to a heading restores both endpoints, backward ${backward}, above ${above}`, async t => {
     const sections = [{ id: "s1", name: "Intro", firstSceneId: "r2" }];
-    const show = await enter(t, twoBeats, undefined, sections, true), view = writer(t);
+    const show = await enter(t, twoBeats, undefined, sections), view = writer(t);
     const heading = { kind: "heading", sceneId: "s1", offset: 2 };
     const point = { kind: "beat", rowId: above ? "r1" : "r2", offset: 2 };
     const selected = above !== backward ? { anchor: point, head: heading } : { anchor: heading, head: point };
@@ -1123,7 +1169,7 @@ for (const backward of [false, true]) for (const above of [false, true]) {
 }
 
 test("Upgraded Writer: undoing a cross-beat mark preserves peer typing and follows the selected words", async t => {
-  const show = await enter(t, twoBeats, undefined, undefined, true), view = writer(t);
+  const show = await enter(t, twoBeats), view = writer(t);
   hook.nativePeer.hold();
   assert.equal(hook.nativePeer.type("r2", 1, "X").kind, "written");
   crossBeatSelection(false);
@@ -1146,7 +1192,7 @@ test("Upgraded Writer: undoing a cross-beat mark preserves peer typing and follo
 });
 
 test("Upgraded Writer: formatting across beats replays in Split without moving the caret to the first beat", async t => {
-  await enter(t, twoBeats, undefined, undefined, true);
+  await enter(t, twoBeats);
   writer(t);
   crossBeatSelection(false);
   assert.equal(press(root(), "b"), true);
@@ -1284,7 +1330,7 @@ test("Writer: copying a heading selection leaves the document, selection and und
 
 for (const backward of [false, true]) for (const input of ["deleteContentBackward", "insertText", "insertReplacementText"]) {
   test(`Writer: ${input} in a heading restores both endpoints on Undo, backward ${backward}`, async t => {
-    const show = await enter(t, twoBeats, undefined, [{ id: "s1", name: "Title", firstSceneId: "r1" }], true);
+    const show = await enter(t, twoBeats, undefined, [{ id: "s1", name: "Title", firstSceneId: "r1" }]);
     const view = writer(t), at = offset => ({ kind: "heading", sceneId: "s1", offset });
     const selection = backward ? { anchor: at(3), head: at(1) } : { anchor: at(1), head: at(3) };
     const text = input === "deleteContentBackward" ? "" : "ab";
@@ -1426,8 +1472,8 @@ for (const legacy of [false, true]) test("Writer: refusing a beat with a conflic
   assert.deepEqual(bytesForSync(sha), new Uint8Array(bytes));
 });
 
-test("Writer: formatting a selection across two beats is refused with the notice and loses nothing", async t => {
-  const show = await enter(t, twoBeats, undefined, undefined, false, { legacy: true }), view = writer(t);
+test("Writer: formatting a selection across two beats is written after typing and loses nothing", async t => {
+  const show = await enter(t, twoBeats), view = writer(t);
   view.caret("r1", 5);
   typeKeys(root(), "!");
   await flushed();
@@ -1435,11 +1481,12 @@ test("Writer: formatting a selection across two beats is refused with the notice
   const before = show.mock.callCount();
   assert.equal(press(root(), "b"), true);
   await flushed();
-  assert.deepEqual(show.mock.calls.slice(before).map(call => call.arguments), [UNAVAILABLE]);
-  assert.deepEqual([app(0), app(1)], ["Hello!", "World"]);
+  assert.equal(show.mock.callCount(), before);
+  const bold = [app(0), app(1)];
+  assert.equal(bold.every(text => text.includes("<strong>")), true);
   assert.deepEqual([beat("r1").textContent, beat("r2").textContent].map(text => text.replace(/\u200b/g, "")), ["Hello!", "World"]);
   await Promise.resolve();
-  assert.deepEqual([peer(0), peer(1)], ["Hello!", "World"]);
+  assert.deepEqual([peer(0), peer(1)], bold);
 });
 
 test("Writer: an HTML-only paste goes in with its formatting and undoes in one step", async t => {

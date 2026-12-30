@@ -12,24 +12,21 @@ import { parseSplitpageFile } from "../../../../src/adapters/formats/splitpage-f
 import { exportDocumentOf } from "../../../../src/bootstrap/wiring/export-capture.ts";
 import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
 import { archivedBeats } from "../../../../src/core/document/archive.ts";
+import { brollMarkerLines } from "../../../../src/core/production/broll.ts";
 import { cells } from "../native/helpers.ts";
-import { anchor, open as openNative, seed, written } from "../native/restore-harness.ts";
+import { anchor, seed, written } from "../native/restore-harness.ts";
 import { openLive } from "./fixtures.ts";
 
 after(() => { dom.window.close(); });
 
-type Session = ReturnType<typeof openLive> | ReturnType<typeof openNative>;
+type Session = ReturnType<typeof openLive>;
 type Document = ReturnType<Session["document"]>;
 
 const LISTED = { id: "list1", name: "Gulls", origin: "list", status: "shot", notes: "From the list" };
-const native = seed({
+const state = upgradeNativeToFormat4(seed({
   rows: [{ id: "A", audioText: "one two", visualText: "" }, { id: "B", audioText: "three", visualText: "" }],
   people: [{ id: "p1", name: "Kim" }, { id: "p2", name: "Sam" }], brollShots: [LISTED]
-});
-const FORMATS = [
-  { name: "Format 4", open: openLive, state: upgradeNativeToFormat4(native) }, { name: "native", open: openNative, state: native }
-] as const;
-type Format = typeof FORMATS[number];
+}));
 const CLIENTS = [[2000, 3000], [3000, 2000]] as const;
 
 const visual = (s: Session, beat = "A") => s.readRow(beat)?.visual ?? [];
@@ -38,6 +35,13 @@ const lineName = (s: Session) => /\ufffc([^\n]*)/.exec(words(s))?.[1]?.trim() ??
 const label = (s: Session) => visual(s).flatMap(run => run.atom === "broll" ? [run.id] : [])[0];
 const type = (s: Session, text: string, at = 0) => s.commands.typeText(anchor(s, at, at, "A", "visual"), text, {});
 const cut = (s: Session, from: number, to: number) => s.commands.deleteText(anchor(s, from, to, "A", "visual"));
+// why: deleting the label and the words in one go takes the whole line, the other person's label with it
+function leaveOtherLabel(s: Session): void {
+  written(cut(s, 0, 1));
+  const from = words(s).lastIndexOf("\ufffc") + 1;
+  written(cut(s, from, words(s).length));
+}
+const unlinked = (s: Session) => brollMarkerLines(visual(s)).filter(({ marker }) => !marker.key).length;
 const setShot = (s: Session, id: string, fields: Record<string, unknown>) =>
   s.commands.changeRegistry({ kind: "set", collection: "shots", ids: [id], fields });
 const listed = (document: Document) => document.brollShots.find(shot => shot.id === LISTED.id);
@@ -65,10 +69,17 @@ const OPENED: Record<string, (document: Document) => Document | Promise<Document
   }
 };
 
-async function keepsShots(document: Document): Promise<void> {
+async function keepsShots(document: Document, unlinkedLines = 0): Promise<void> {
+  const known = new Set(document.brollShots.map(shot => shot.id));
   for (const [way, open] of Object.entries(OPENED)) {
-    const opened = await open(document);
-    assert.deepEqual(opened.brollShots.map(shot => shot.id).sort(), document.brollShots.map(shot => shot.id).sort(), way + ": the same shots");
+    const opened = await open(document), added = opened.brollShots.filter(shot => !known.has(shot.id));
+    assert.deepEqual(opened.brollShots.filter(shot => known.has(shot.id)).map(shot => shot.id).sort(), [...known].sort(), way + ": the same shots");
+    // why: opening a file gives each line nobody linked a shot of its own, and a new share copies only the listed ones
+    assert.equal(added.length, way === "shared again" ? 0 : unlinkedLines, way + ": one more shot for each unlinked line");
+    for (const { id, name, notes, origin } of added) {
+      assert(!labelled(document).includes(id), way + ": an added shot takes no label the script had");
+      assert.deepEqual([!!name, notes, origin], [true, "", "script"], way + ": an added shot comes from its line's words");
+    }
     for (const { id } of document.brollShots) assert.deepEqual(details(opened, id), details(document, id), way + ": " + id);
   }
 }
@@ -77,11 +88,11 @@ function deliver(from: Session, to: Session): void {
   Y.applyUpdate(to.ydoc, Y.encodeStateAsUpdate(from.ydoc, Y.encodeStateVector(to.ydoc)), "peer");
 }
 
-function settle(format: Format, [left, right]: readonly [Session, Session], rightFirst: boolean): Document {
+function settle([left, right]: readonly [Session, Session], rightFirst: boolean): Document {
   if (rightFirst) { deliver(right, left); deliver(left, right); } else { deliver(left, right); deliver(right, left); }
   const before = Y.encodeStateVector(left.ydoc), document = left.document();
   assert.deepEqual(right.document(), document, "copies agree");
-  const late = format.open(left.encodeState(), 77);
+  const late = openLive(left.encodeState(), 77);
   try {
     assert.deepEqual(late.document(), document, "a later join agrees");
     assert.deepEqual(late.shotAlternatives(), left.shotAlternatives());
@@ -92,10 +103,10 @@ function settle(format: Format, [left, right]: readonly [Session, Session], righ
 
 async function closedByBoth(t: TestContext, run: (pair: readonly [Session, Session], settled: () => Document) => Promise<void>,
   apart?: (pair: readonly [Session, Session]) => void): Promise<void> {
-  for (const format of FORMATS) for (const [one, two] of CLIENTS) for (const rightFirst of [false, true]) {
-    await t.test(`${format.name}, client ${one} first, ${rightFirst ? "second" : "first"} person's changes first`, async () => {
-      const pair = [format.open(format.state, one), format.open(format.state, two)] as const;
-      const settled = () => settle(format, pair, rightFirst);
+  for (const [one, two] of CLIENTS) for (const rightFirst of [false, true]) {
+    await t.test(`Format 4, client ${one} first, ${rightFirst ? "second" : "first"} person's changes first`, async () => {
+      const pair = [openLive(state, one), openLive(state, two)] as const;
+      const settled = () => settle(pair, rightFirst);
       try {
         written(type(pair[0], "B-roll: pier"));
         settled();
@@ -112,7 +123,7 @@ test("a line that two people closed keeps its shot in a file after one writes it
   await closedByBoth(t, async (pair, settled) => {
     for (const [index, session] of pair.entries()) {
       const first = label(session);
-      written(cut(session, 0, words(session).length));
+      leaveOtherLabel(session);
       const id = label(session);
       if (!index) assert(id && id !== first, "the other person's label shows");
       if (!id) return;
@@ -180,7 +191,7 @@ test("a label whose own shot was removed does not take the other person's shot",
   await closedByBoth(t, async ([left, right], settled) => {
     const id = label(right);
     assert(id);
-    written(cut(right, 0, words(right).length));
+    leaveOtherLabel(right);
     const hidden = label(right);
     assert(hidden && hidden !== id);
     assert.equal(right.brollClaimState(hidden), "removed");
@@ -230,22 +241,22 @@ const ACTS: readonly ((s: Session, step: number) => void)[] = [
   s => { s.commands.removeRows(["A"]); s.commands.undo(); }, s => { s.commands.joinRow("B", "A", " "); }, s => { s.commands.joinRow("A", "B", " "); }
 ];
 
-for (const format of FORMATS) test(`${format.name}: no shown shot is lost by saving and opening after random edits of a line two people closed`, async () => {
+test("no shown shot is lost by saving and opening after random edits of a line two people closed", async () => {
   let checked = 0, second = 0;
   for (let run = 0; run < 120; run++) {
     const next = numbers(run), [one, two] = CLIENTS[run % 2] ?? CLIENTS[0];
-    const pair = [format.open(format.state, one), format.open(format.state, two)] as const;
+    const pair = [openLive(state, one), openLive(state, two)] as const;
     try {
       written(type(pair[0], "B-roll: pier"));
-      settle(format, pair, false);
+      settle(pair, false);
       for (const session of pair) written(session.commands.closeBroll("A"));
-      settle(format, pair, false);
+      settle(pair, false);
       const first = label(pair[0]);
       for (let step = 0; step < 18; step++) {
         const session = pair[next(2) as 0 | 1];
         ACTS[next(ACTS.length)]?.(session, step);
         if (next(4) && step < 17) continue;
-        const document = settle(format, pair, !next(2));
+        const document = settle(pair, !next(2));
         assert.deepEqual(listed(document), { ...listed(document), notes: LISTED.notes, status: LISTED.status });
         const id = label(pair[0]);
         // why: once Undo takes back the label's own record, the open script shows no details for its line either
@@ -253,7 +264,7 @@ for (const format of FORMATS) test(`${format.name}: no shown shot is lost by sav
         checked++;
         if (id !== first) second++;
         assert(details(document, id), `run ${run}, step ${step}: the line's shot is under its label's id`);
-        await keepsShots(document);
+        await keepsShots(document, unlinked(pair[0]));
       }
     } finally { for (const session of pair) session.close(); }
   }

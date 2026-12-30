@@ -2,6 +2,7 @@ import * as Y from "yjs";
 import type { NativeRangeData } from "../native/script.ts";
 import { nativeWellFormed, wholeNumber } from "../native/values.ts";
 import { beatKey } from "./order.ts";
+import { visible } from "./reader.ts";
 import type { Format4Field } from "./reader.ts";
 import type { Format4Session } from "./session.ts";
 
@@ -29,8 +30,9 @@ function copyKey(beat: string, cell: Format4Field): string {
 export function recordCommentCopy(s: Format4Session, lower: string, upper: string, cell: Format4Field, source: readonly UnitSpan[],
   text: Y.Text, start: number, end: number): void {
   const { type } = Y.createRelativePositionFromTypeIndex(text, start);
-  // why: a joining peer can copy words into a new Y.Text; their new ids must still lead a pending comment to them
-  if (type && source.length) {
+  // why: a joining peer can copy words into a new Y.Text; their new ids must still lead a pending comment to them,
+  // and a comment that arrives later still finds the beat its words went to, also when no words were copied
+  if (type) {
     s.roots.fields.set(copyKey(lower, cell), [upper, [type.client, type.clock], source, commentUnitSpans(text, start, end)]);
   }
 }
@@ -56,6 +58,19 @@ function positionOf(point: Position, source: readonly UnitSpan[], copied: readon
     offset += length;
   }
   return null;
+}
+
+export function joinedPlace(s: Format4Session, { rowId, field }: { readonly rowId?: string | null | undefined; readonly field?: string | null | undefined }) {
+  if (!rowId || !field) return null;
+  const cells: Format4Field[] = field === "visualText" ? ["visual", "narration"] : ["narration", "visual"], visited = new Set<string>();
+  let beat = rowId;
+  while (!visited.has(beat) && !visible(s, beatKey(beat), true)) {
+    visited.add(beat);
+    const upper = cells.map(cell => s.roots.fields.get(copyKey(beat, cell))).find(Array.isArray)?.[0] as unknown;
+    if (typeof upper !== "string") return null;
+    beat = upper;
+  }
+  return beat !== rowId && visible(s, beatKey(beat), true) ? { rowId: beat, field } : null;
 }
 
 export function followCommentCopies(s: Format4Session, range: NativeRangeData): NativeRangeData | null {

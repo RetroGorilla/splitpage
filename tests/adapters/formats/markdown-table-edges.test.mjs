@@ -37,6 +37,20 @@ test("a heading that merely contains a keyword is not that column", () => {
   }
 });
 
+test("Picture and Words are headings only together, and never when something else would go missing", () => {
+  const columns = (header, ...body) => { const { visualIdx, audioIdx } = columnIndicesFromHeader(header, body); return [visualIdx, audioIdx]; };
+  assert.deepEqual(columns(["picture", "words"], ["Wide", "Hello."]), [0, 1]);
+  assert.deepEqual(columns(["notes", " Words ", "Pictures"], ["mic", "Hello.", "Wide"]), [2, 1]);
+  for (const [header, ...body] of [
+    [["picture", "words"]], [["picture", "notes"], ["Wide", "Hello."]], [["x", "words"], ["Wide", "Hello."]],
+    [["picture", "word"], ["Wide", "Hello."]], [["picture", "words"], ["Wide", "Hello.", "And welcome."]],
+    [["picture", "words", ""], ["Wide", "Hello.", "And welcome."]], [["picture", "words", "location"], ["Wide", "Hello.", ""]],
+    [["picture", "picture", "words"], ["Wide", "Close", "Hello."]]
+  ]) assert.deepEqual(columns(header, ...body), [-1, -1], JSON.stringify([header, ...body]));
+  assert.deepEqual(columns(["picture", "words", ""], ["Wide", "Hello.", ""]), [0, 1]);
+  assert.deepEqual(columns(["visual", "notes", "words"], ["Wide", "Hello.", "Bye."]), [0, 1]);
+});
+
 test("one named column places the other beside it", () => {
   assert.deepEqual(columnIndicesFromHeader(["visual", "x"]), { visualIdx: 0, audioIdx: 1 });
   assert.deepEqual(columnIndicesFromHeader(["x", "visual"]), { visualIdx: 1, audioIdx: 0 });

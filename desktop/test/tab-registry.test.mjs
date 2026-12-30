@@ -122,6 +122,32 @@ test("a file is found by any path that reaches it, the path as written first, an
   assert.equal(r.tabOnFile("/one"), undefined, "a tab that is gone holds nothing");
 });
 
+test("a departure counts as stored only once a state write took it, and only for the script that was left", async () => {
+  const r = createTabRegistry({ sharedScriptKey, pathKey });
+  const left = { deployment: "d", script: "left" }, other = sharedScriptKey({ deployment: "d", script: "other" });
+  const tab = { id: ID_A, source: { kind: "shared", ...left }, sharedAttached: true };
+  let writes = 0, taken = false;
+  const persist = async () => { writes++; return taken; };
+  const leave = () => r.leaveShared(tab, { kind: "blank" }, persist);
+  const stored = key => r.departureStored(tab, key, leave, persist);
+  r.tabs.set(ID_A, tab);
+  r.indexTabSource(tab);
+  assert.equal(await stored(other), true);
+  assert.equal(writes, 0, "a script the tab never held needs no write");
+  const running = Promise.withResolvers();
+  const leaving = r.leaveShared(tab, { kind: "blank" }, () => running.promise);
+  assert.deepEqual([tab.source, tab.sharedAttached, r.sharedTab(sharedScriptKey(left))], [{ kind: "blank" }, false, undefined]);
+  assert.equal(await stored(sharedScriptKey(left)), false, "a write still running is not a stored departure");
+  running.resolve(false);
+  assert.equal(await leaving, false);
+  assert.equal(await stored(sharedScriptKey(left)), false);
+  assert.equal(await stored(other), true);
+  taken = true;
+  assert.equal(await stored(sharedScriptKey(left)), true);
+  taken = false;
+  assert.equal(await stored(sharedScriptKey(left)), true, "a stored departure is not asked for again");
+});
+
 test("unindexing drops every path the tab holds and leaves others", () => {
   const r = createTabRegistry({ sharedScriptKey, pathKey });
   r.pathToTabId.set("/one", ID_A);

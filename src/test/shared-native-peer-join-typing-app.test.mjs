@@ -1,4 +1,3 @@
-import { legacyNativeState } from "./_legacy-native-state.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { enterPeerTyping, flush, written } from "./_peer-typing.mjs";
@@ -11,9 +10,8 @@ const JOINED = "one two three four five";
 const REMOVED = ["Typing was discarded because a peer removed this beat.", "warn"];
 const STALE = ["The editor lost your place. Click where you want to edit and try again.", "warn"];
 
-for (const legacy of [false, true]) for (const view of ["Split", "Writer"]) {
-  const name = `${view}${legacy ? ", old format" : ""}`;
-  const enter = t => enterPeerTyping(t, view, ROWS, legacy ? legacyNativeState : undefined);
+for (const view of ["Split", "Writer"]) {
+  const enter = t => enterPeerTyping(t, view, ROWS);
   const notices = f => f.show.mock.calls.map(call => call.arguments);
 
   function peerJoins(f, lower = "r2", upper = "r1") {
@@ -21,7 +19,7 @@ for (const legacy of [false, true]) for (const view of ["Split", "Writer"]) {
     f.send(f.peer, f.local);
   }
 
-  test(`${name}: a held Backspace goes on in the joined beat when a co-writer joins its beat above`, async t => {
+  test(`${view}: a held Backspace goes on in the joined beat when a co-writer joins its beat above`, async t => {
     const f = await enter(t);
     f.place("r2", 15);
     f.press("deleteContentBackward", null, [14, 15]);
@@ -38,7 +36,7 @@ for (const legacy of [false, true]) for (const view of ["Split", "Writer"]) {
     assert.deepEqual(leaveRunningSharedSession(), { ok: true });
   });
 
-  test(`${name}: Backspace pressed while the join arrives reaches the joined beat`, async t => {
+  test(`${view}: Backspace pressed while the join arrives reaches the joined beat`, async t => {
     const f = await enter(t);
     f.place("r2", 10);
     f.press("deleteContentBackward", null, [9, 10]);
@@ -49,7 +47,7 @@ for (const legacy of [false, true]) for (const view of ["Split", "Writer"]) {
     assert.deepEqual(notices(f), []);
   });
 
-  test(`${name}: a selected word waiting to be replaced when the join arrives is replaced there`, async t => {
+  test(`${view}: a selected word waiting to be replaced when the join arrives is replaced there`, async t => {
     const f = await enter(t);
     f.place("r2", 6, 10);
     f.type("X");
@@ -65,7 +63,7 @@ for (const legacy of [false, true]) for (const view of ["Split", "Writer"]) {
     ["in the middle", 10, 19, "one two three fourABCD five"],
     ["at the start", 0, 9, "one two ABCDthree four five"],
     ["at the end", 15, 24, "one two three four fiveABCD"]
-  ]) test(`${name}: typing ${spot} of a beat goes on there when a co-writer joins it above`, async t => {
+  ]) test(`${view}: typing ${spot} of a beat goes on there when a co-writer joins it above`, async t => {
     const f = await enter(t);
     f.place("r2", offset);
     f.type("A");
@@ -77,7 +75,7 @@ for (const legacy of [false, true]) for (const view of ["Split", "Writer"]) {
     assert.deepEqual(notices(f), []);
   });
 
-  test(`${name}: a waiting letter stays with its words when two joins arrive together`, async t => {
+  test(`${view}: a waiting letter stays with its words when two joins arrive together`, async t => {
     const f = await enter(t);
     f.place("r2", 10);
     f.type("A");
@@ -89,12 +87,12 @@ for (const legacy of [false, true]) for (const view of ["Split", "Writer"]) {
     assert.deepEqual(notices(f), []);
   });
 
-  test(`${name}: a waiting letter and the caret go to the beat a join and a split leave its words in`, async t => {
+  test(`${view}: a waiting letter and the caret go to the beat a join and a split leave its words in`, async t => {
     const f = await enter(t);
     f.place("r2", 10);
     f.type("A");
     written(f.peer.commands.joinRow("r2", "r1", " "));
-    f.peerSplits(legacy ? 6 : 14, legacy ? "r2" : "r1");
+    f.peerSplits(14);
     f.send(f.peer, f.local);
     flush();
     assert.deepEqual(f.caret(), { row: 1, anchor: 5, head: 5 });
@@ -103,7 +101,7 @@ for (const legacy of [false, true]) for (const view of ["Split", "Writer"]) {
     assert.deepEqual(notices(f), []);
   });
 
-  test(`${name}: a waiting letter follows the join without taking the focus from the title`, async t => {
+  test(`${view}: a waiting letter follows the join without taking the focus from the title`, async t => {
     const f = await enter(t), title = document.getElementById(view === "Writer" ? "writer-title" : "doc-title");
     f.place("r2", 10);
     f.type("A");
@@ -116,7 +114,7 @@ for (const legacy of [false, true]) for (const view of ["Split", "Writer"]) {
     assert.deepEqual(notices(f), []);
   });
 
-  test(`${name}: a letter typed and deleted before the join arrives leaves the caret with its words`, async t => {
+  test(`${view}: a letter typed and deleted before the join arrives leaves the caret with its words`, async t => {
     const f = await enter(t);
     f.place("r2", 10);
     f.type("A");
@@ -129,7 +127,7 @@ for (const legacy of [false, true]) for (const view of ["Split", "Writer"]) {
     assert.deepEqual(notices(f), []);
   });
 
-  test(`${name}: composed text waiting when the join arrives lands in the joined beat`, async t => {
+  test(`${view}: composed text waiting when the join arrives lands in the joined beat`, async t => {
     const f = await enter(t);
     f.place("r2", 15);
     const host = f.cell("r2"), target = view === "Writer" ? document.getElementById("writer-doc") : host;
@@ -144,7 +142,7 @@ for (const legacy of [false, true]) for (const view of ["Split", "Writer"]) {
     assert.deepEqual(notices(f), []);
   });
 
-  test(`${name}: Enter pressed on a letter waiting for the join is refused once, and the next Enter splits`, async t => {
+  test(`${view}: Enter pressed on a letter waiting for the join is refused once, and the next Enter splits`, async t => {
     const f = await enter(t), split = () => f.key("Enter", { altKey: view === "Split" });
     f.place("r2", 10);
     f.type("A");
@@ -160,14 +158,14 @@ for (const legacy of [false, true]) for (const view of ["Split", "Writer"]) {
 
   for (const [key, press, selected, moved, again, expected] of [
     ["Backspace", f => f.press("deleteContentBackward", null, [9, 10]), [10],
-      legacy ? { row: 1, anchor: 14, head: 14 } : { row: 1, anchor: 15, head: 15 },
+      { row: 1, anchor: 15, head: 15 },
       f => { const { head } = f.caret(); f.press("deleteContentBackward", null, [head - 1, head]); },
-      legacy ? "Last three fo five" : "Last three fou five"],
+      "Last three fou five"],
     ["a letter over a selected word", f => f.type("X"), [6, 10],
-      legacy ? { row: 1, anchor: 12, head: 12 } : { row: 1, anchor: 11, head: 15 },
-      f => f.type("Y"), legacy ? "Last three XY five" : "Last three Y five"]
+      { row: 1, anchor: 11, head: 15 },
+      f => f.type("Y"), "Last three Y five"]
   ]) {
-    test(`${name}: ${key} waiting when a co-writer joins a moved beat above leaves typing on`, async t => {
+    test(`${view}: ${key} waiting when a co-writer joins a moved beat above leaves typing on`, async t => {
       const f = await enter(t);
       written(f.peer.commands.moveBlocks([{ kind: "beat", id: "r2" }], null));
       f.send(f.peer, f.local);
@@ -176,14 +174,14 @@ for (const legacy of [false, true]) for (const view of ["Split", "Writer"]) {
       press(f);
       peerJoins(f, "r2", "r3");
       flush();
-      assert.deepEqual(notices(f), legacy ? [] : [REMOVED]);
+      assert.deepEqual(notices(f), [REMOVED]);
       assert.deepEqual(f.caret(), moved);
       again(f);
       await f.agree(["one two", expected]);
       assert.deepEqual(leaveRunningSharedSession(), { ok: true });
     });
 
-    test(`${name}: ${key} waiting when a co-writer removes the beat leaves typing on`, async t => {
+    test(`${view}: ${key} waiting when a co-writer removes the beat leaves typing on`, async t => {
       const f = await enter(t);
       f.place("r2", ...selected);
       press(f);

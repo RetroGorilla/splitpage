@@ -2,10 +2,9 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import * as Y from "yjs";
 import { dom } from "../../../../src/test/_dom.mjs";
-import { convertGalleryHead } from "../../../../src/adapters/collab/native/convert-gallery.ts";
-import { convertJoinHead } from "../../../../src/adapters/collab/native/convert-joins.ts";
 import * as f from "../../../../src/adapters/collab/format4/index.ts";
 import { open, seed } from "../native/restore-harness.ts";
+import { storedCopy } from "../native/stored-old-formats.ts";
 
 after(() => { dom.window.close(); });
 
@@ -21,9 +20,7 @@ function edit(bytes: Uint8Array, change: (title: Y.Text) => void) {
 
 for (const format of [1, 2, 3]) {
   test("Format " + format + " upgrades once and retains the conversion cut after new edits", () => {
-    const first = seed();
-    const second = convertGalleryHead(first, []).state;
-    const source = format === 1 ? first : format === 2 ? second : convertJoinHead(second).state;
+    const first = storedCopy("restore 1"), source = storedCopy("restore " + String(format));
     const original = source.slice();
     const head = edit(source, title => title.insert(0, "New "));
     const state = f.upgradeNativeToFormat4(head);
@@ -55,6 +52,19 @@ for (const format of [1, 2, 3]) {
   });
 }
 
+test("a returning copy that only gained a picture is kept for recovery with that picture", () => {
+  const source = seed(), state = f.upgradeNativeToFormat4(source), session = open(source);
+  try {
+    const imageRef = { sha256: "1".repeat(64), width: 1, height: 1, mime: "image/png" };
+    session.ydoc.getMap<Y.Map<unknown>>("beats").get("A")?.set("gallery", JSON.stringify({ imageRef }));
+    assert.deepEqual(session.document().rows[0]?.imageRef, imageRef);
+    const device = session.encodeState(), result = f.returningNativeCopyToFormat4(state, device);
+    assert.equal(result.kind, "recovery");
+    assert.deepEqual(result.original, device);
+    assert.match(result.file, new RegExp(imageRef.sha256));
+  } finally { session.close(); }
+});
+
 test("unrelated scripts, malformed states, fresh Format 4 and invalid metadata are invalid", () => {
   const source = seed(), state = f.upgradeNativeToFormat4(source);
   const current = f.createFormat4Session(state), fresh = f.createFormat4Session();
@@ -72,6 +82,22 @@ test("unrelated scripts, malformed states, fresh Format 4 and invalid metadata a
       assert.equal(f.returningNativeCopyToFormat4(bytes, source).kind, "invalid");
     }
   } finally { current.doc.destroy(); fresh.doc.destroy(); }
+});
+
+test("a copy of another conversion of the same file and a partial copy are invalid", () => {
+  const source = storedCopy("restore 1"), state = f.upgradeNativeToFormat4(source), foreign = new Y.Doc(), edited = open(source);
+  try {
+    Y.applyUpdate(foreign, source);
+    const births = foreign.getMap("births");
+    births.clear();
+    births.set("creation-2", { at: "2026-11-19T00:00:00Z", by: "converter" });
+    assert.deepEqual(f.returningNativeCopyToFormat4(state, Y.encodeStateAsUpdate(foreign)), { kind: "invalid" });
+    const vector = Y.encodeStateVector(edited.ydoc);
+    edited.ydoc.getMap("meta").set("wordsPerMinute", "150");
+    const partial = Y.encodeStateAsUpdate(edited.ydoc, vector);
+    assert.throws(() => f.upgradeNativeToFormat4(partial), /Incomplete script/);
+    assert.deepEqual(f.returningNativeCopyToFormat4(state, partial), { kind: "invalid" });
+  } finally { foreign.destroy(); edited.close(); }
 });
 
 test("hidden units refuse conversion but preserve a returning device copy for recovery", () => {

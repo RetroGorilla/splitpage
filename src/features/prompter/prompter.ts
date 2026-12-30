@@ -1,7 +1,7 @@
 import { endsSentence } from "../../core/text/sentences.ts";
 import { numberHtml } from "../common/number-html.ts";
 import { forgetReadingLine, sizePrompterBar } from "./bar-fit.ts";
-import { firstSurvivingBeat, indexBeatRows, lineBreaksChanged, paragraphMembership, resolveWordAtPlace } from "./beat-place.ts";
+import { indexBeatRows, keptBeat, lineBreaksChanged, onlyRegrouped, paragraphMembership, resolveWordAtPlace } from "./beat-place.ts";
 import type { PrompterLineBreaks, PrompterWordPlace } from "./beat-place.ts";
 import { VOICE_FLOW_MS, matchedWords, voiceJump } from "./voice-match.ts";
 import { VOICE_NOT_MATCHING, isClearableVoiceWarning, voiceLostPlace, voiceWarningText } from "./voice-warnings.ts";
@@ -22,6 +22,8 @@ import type { PrompterFeaturePorts, PrompterRuntime, PrompterSeek } from "./port
 import { jumpBehavior } from "../common/motion.ts";
 import { exposeTestHook } from "../common/test-hooks.ts";
 import { setTextIfChanged } from "../common/dom.ts";
+import { syncAnchorResolvedClasses } from "../common/comment-anchors.ts";
+import { createViewSwitches, setToggle } from "./view-switches.ts";
 
 type PrompterSpeechResult = { readonly isFinal: boolean; readonly 0: { readonly transcript: string } };
 type VoiceRecognition = PrompterRecognition & {
@@ -172,8 +174,7 @@ let controlsHidden = false;
 let controlsHiddenByVoice = false;
 let voiceHidSession = 0;
 
-export let prompterMirror: boolean;
-export let prompterFlip: boolean;
+let switches: ReturnType<typeof createViewSwitches>;
 
 function normalizeWord(w: unknown): string {
   return String(w || "").toLowerCase().replace(/[^a-z0-9']/g, "");
@@ -261,6 +262,7 @@ export function buildPrompterContent(): void {
   state.wordCursor = -1;
   state.speakCursor = -1;
   state.readingAnchor = null;
+  syncAnchorResolvedClasses(ports.document.current(), document);
 
   state.beatRowIds = [];
   state.beatWordStart = [];
@@ -487,35 +489,6 @@ function applyTextColor(name: string): void {
   (document.getElementById("prompter") as HTMLElement).dataset.textColor = select.value || "white";
 }
 
-function applyPrompterOrientation(): void {
-  const scroller = document.getElementById("prompter-scroll") as HTMLElement;
-  scroller.classList.toggle("mirror", prompterMirror);
-  scroller.classList.toggle("flip", prompterFlip);
-  const prompter = document.getElementById("prompter") as HTMLElement;
-  prompter.classList.toggle("pp-mirrored", prompterMirror);
-  prompter.classList.toggle("pp-flipped", prompterFlip);
-  setToggle(document.getElementById("pp-mirror"), prompterMirror);
-  setToggle(document.getElementById("pp-flip"), prompterFlip);
-  refreshBeatEnd(scroller);
-}
-
-function setToggle(btn: HTMLElement | null, on: boolean): void {
-  if (!btn) return;
-  btn.classList.toggle("is-active", on);
-  btn.setAttribute("aria-pressed", on ? "true" : "false");
-}
-
-export function setPrompterMirror(on: boolean): void {
-  prompterMirror = on;
-  ports.preferences.setPrompterFlag("prompterMirror", on);
-  applyPrompterOrientation();
-}
-export function setPrompterFlip(on: boolean): void {
-  prompterFlip = on;
-  ports.preferences.setPrompterFlag("prompterFlip", on);
-  applyPrompterOrientation();
-}
-
 export function setPrompterControlsHidden(on: boolean): void {
   controlsHiddenByVoice = false;
   applyControlsHidden(on);
@@ -541,7 +514,7 @@ function findRangeTop(scroller: HTMLElement, range: Range): number {
   const rect = range.getClientRects()[0];
   if (!rect) return 0;
   const viewport = scroller.getBoundingClientRect();
-  return scroller.scrollTop + (prompterFlip ? viewport.bottom - rect.bottom : rect.top - viewport.top);
+  return scroller.scrollTop + (switches.flip() ? viewport.bottom - rect.bottom : rect.top - viewport.top);
 }
 
 function measureBeatEnd(scroller: HTMLElement): BeatEnd | null {
@@ -694,11 +667,11 @@ function wordPlace(word: number): PrompterWordPlace | null {
   if (word < 0 || word >= state.promptWords.length || !state.beatRowIds.length) return null;
   const beat = beatAtWord(word);
   const start = state.beatWordStart[beat] as number;
-  return { rowIds: state.beatRowIds, from: beat, offset: word - start, words: beatWords(start, state.beatWordEnd[beat] as number) };
+  return { rowIds: state.beatRowIds, from: beat, offset: word - start, words: beatWords(start, state.beatWordEnd[beat] as number), word };
 }
 
-function wordAtPlace(place: PrompterWordPlace): number {
-  return resolveWordAtPlace(place, state.beatRowIndex, state.beatWordStart, state.beatWordEnd, state.promptWords.length, beatWords);
+function wordAtPlace(place: PrompterWordPlace, regrouped: boolean): number {
+  return resolveWordAtPlace(place, state.beatRowIndex, state.beatWordStart, state.beatWordEnd, state.promptWords.length, beatWords, regrouped);
 }
 
 function rebuildForBeatChange(): void {
@@ -708,27 +681,27 @@ function rebuildForBeatChange(): void {
   const readingShift = reading ? (state.promptWords[readingWord] as PromptWord).el.offsetTop - scroller.scrollTop : 0;
   const spoken = ports.state.voiceFollowing() || state.voiceStarting ? wordPlace(state.wordCursor) : null;
   const prevBeatIndex = state.promptBeatIndex;
-  const prevBeatRowIds = state.beatRowIds;
+  const prevBeatRowIds = state.beatRowIds, prevWords = state.promptWords;
   const findPlace = state.promptBeatFind ? wordPlace(state.promptBeatFind.word) : null;
   const cued = state.cuedWord === readingWord;
+  const held = state.promptBeatMode && prevBeatIndex !== -1 ? wordPlace(Math.min(Math.max(readingWord, state.beatWordStart[prevBeatIndex] as number), (state.beatWordEnd[prevBeatIndex] as number) - 1)) : null;
   buildPrompterContent();
-  const readingAt = reading ? wordAtPlace(reading) : -1;
+  const regrouped = onlyRegrouped(prevBeatRowIds, state.beatRowIds, prevWords, state.promptWords);
+  const readingAt = reading ? wordAtPlace(reading, regrouped) : -1;
   if (cued) state.cuedWord = readingAt;
   if (readingAt !== -1) scroller.scrollTop = Math.max(0, (state.promptWords[readingAt] as PromptWord).el.offsetTop - readingShift);
   if (ports.state.isPlaying()) state.playRate = readingRate();
   if (spoken) {
-    state.wordCursor = wordAtPlace(spoken);
+    state.wordCursor = wordAtPlace(spoken, regrouped);
     const at = state.speakable.findIndex((word) => word >= state.wordCursor);
     state.speakCursor = at === -1 ? state.speakable.length - 1 : at;
     applySpokenUpTo(state.wordCursor);
   }
   if (state.promptBeatMode && prevBeatIndex !== -1) {
-    const kept = firstSurvivingBeat(prevBeatRowIds, state.beatRowIndex, prevBeatIndex);
-    let beat = kept === -1 ? -1 : findNonEmptyBeatIndex(kept, 1);
-    if (beat === -1) beat = findNonEmptyBeatIndex(kept === -1 ? state.beatRowIds.length - 1 : kept, -1);
+    const beat = held && regrouped ? beatAtWord(wordAtPlace(held, regrouped)) : keptBeat(prevBeatRowIds, prevBeatIndex, state.beatRowIndex, findNonEmptyBeatIndex, state.beatRowIds.length - 1);
     state.promptBeatIndex = beat;
-    if (findPlace && state.beatRowIds[beat] === prevBeatRowIds[prevBeatIndex]) {
-      state.promptBeatFind = { word: wordAtPlace(findPlace), range: null };
+    if (findPlace && (regrouped || state.beatRowIds[beat] === prevBeatRowIds[prevBeatIndex])) {
+      state.promptBeatFind = { word: wordAtPlace(findPlace, regrouped), range: null };
     }
   } else if (state.promptBeatMode) cueBeatForCurrentPosition();
   updateBeatReadout();
@@ -743,6 +716,7 @@ function cancelBeatRebuild(): void {
 }
 
 function hearBeatChange(change: ChangeSet): void {
+  if (change.docFields.includes("comments")) syncAnchorResolvedClasses(ports.document.current(), document);
   if (change.whole || change.rowsMoved || change.rowsInserted.length > 0 || change.rowsRemoved.length > 0) {
     rebuildForBeatChange();
     return;
@@ -830,7 +804,7 @@ export function openPrompter(): void {
   applyTextColor(ports.preferences.prompterColor());
   applyPrompterDefaultSize();
   applyPrompterSize();
-  applyPrompterOrientation();
+  switches.apply();
   updatePrompterBeatModeUI();
   if (state.promptBeatMode) cueBeatForCurrentPosition();
   updateVoiceAvailability();
@@ -1053,15 +1027,8 @@ function hearMicrophones(): void {
   const stopPreferences = ports.changes.onChange(function (change) {
     if (ports !== owner) return;
     const name = change.name;
-    if (name === "prompterMirror" || name === "prompterFlip") {
-      const mirror = ports.preferences.prompterFlag("prompterMirror");
-      const flip = ports.preferences.prompterFlag("prompterFlip");
-      if (mirror !== prompterMirror || flip !== prompterFlip) {
-        prompterMirror = mirror;
-        prompterFlip = flip;
-        applyPrompterOrientation();
-      }
-    } else if (name === "prompterSceneMode") {
+    switches.heard(name);
+    if (name === "prompterSceneMode") {
       const on = ports.preferences.prompterFlag(name);
       if (on !== state.promptBeatMode) applyBeatMode(on, true);
     } else if (name === "hideShot") rebuildForBeatChange();
@@ -1584,8 +1551,7 @@ function startPrompterLaunch(launch: PrompterLaunch): void {
 }
 
 function readPrompterSwitches(): void {
-  prompterMirror = ports.preferences.prompterFlag("prompterMirror");
-  prompterFlip = ports.preferences.prompterFlag("prompterFlip");
+  switches.read();
   state.promptBeatMode = ports.preferences.prompterFlag("prompterSceneMode");
 }
 
@@ -1598,6 +1564,8 @@ export function startPrompter(nextPorts: PrompterFeaturePorts): PrompterRuntime 
   }
   cancelBeatRebuild();
   ports = nextPorts;
+  const view = createViewSwitches(nextPorts, refreshBeatEnd);
+  switches = view;
   readPrompterSwitches();
 
   let withdrawHook: (() => void) | null = null;
@@ -1676,7 +1644,9 @@ export function startPrompter(nextPorts: PrompterFeaturePorts): PrompterRuntime 
     openPrompter, closePrompter, stopVoiceFollow, startVoiceFollow,
     setPrompterPlaying, setPrompterSpeed, applyPrompterSize, stepPrompterSpeed, stepPrompterSize,
     updatePrompterStatus, updatePrompterLayout, followPrompterLayout, buildPrompterContent, updateVoiceAvailability,
-    cueBeatForCurrentPosition, rebuildForBeatChange, updateBeatReadout, setPrompterMirror, setPrompterFlip,
+    cueBeatForCurrentPosition, rebuildForBeatChange, updateBeatReadout,
+    setPrompterMirror: view.setMirror, setPrompterFlip: view.setFlip, setPrompterUnderlines: view.setUnderlines,
+    underlines: function () { return ports.state.isOpen() ? view.underlines() : ports.preferences.prompterFlag("prompterUnderlines"); },
     setPrompterBeatMode, setPrompterControlsHidden, seekBeat, stepBeat, acquireWakeLock,
     disposeRuntime,
     voiceActive: function () { return ports.state.voiceFollowing(); },
@@ -1684,8 +1654,8 @@ export function startPrompter(nextPorts: PrompterFeaturePorts): PrompterRuntime 
     isOpen: function () { return ports.state.isOpen(); },
     skipShot: function () { return ports.state.skipsShot(); },
     setSkipShot: function (value) { ports.state.setSkipShot(value); },
-    mirror: function () { return ports.state.isOpen() ? prompterMirror : ports.preferences.prompterFlag("prompterMirror"); },
-    flip: function () { return ports.state.isOpen() ? prompterFlip : ports.preferences.prompterFlag("prompterFlip"); },
+    mirror: function () { return ports.state.isOpen() ? view.mirror() : ports.preferences.prompterFlag("prompterMirror"); },
+    flip: function () { return ports.state.isOpen() ? view.flip() : ports.preferences.prompterFlag("prompterFlip"); },
     beatMode: function () { return ports.state.isOpen() ? !!state.promptBeatMode : ports.preferences.prompterFlag("prompterSceneMode"); },
     controlsHidden: function () { return controlsHidden; },
     dispose: function () {

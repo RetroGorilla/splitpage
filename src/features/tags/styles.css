@@ -43,6 +43,7 @@
     pointer-events: none;
   }
   :root[data-tag-icons] .prompter .tag-anchor::before { content: none; }
+  .prompter.pp-no-underlines .tag-anchor { box-shadow: none; }
   :root[data-tag-icons] .tag-cat-dot[data-tag-cat],
   :root[data-tag-icons] .tag-row-dot[data-tag-cat],
   :root[data-tag-icons] .tag-cat-btn .tag-cat-dot {

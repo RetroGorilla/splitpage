@@ -37,7 +37,7 @@ import { undoOwner } from "./undo.ts";
 import { holdDesktopDocumentPublication } from "./desktop-owners.ts";
 import { autoSavePolicy, openBoxes, saveBusy, scheduleAutoSave } from "./save-owners.ts";
 import { mountFileCopyBanner } from "../../features/collaboration/file-copy-banner.ts";
-import { sharedFileCopy } from "./shared-file-copy.ts";
+import { outgoingPlaces, sharedFileCopy } from "./shared-file-copy.ts";
 import { announceCollaboration, mountCollaborationAnnouncements } from "../../features/collaboration/announcements.ts";
 import { shareHostIdentity } from "../../application/collaboration/share-host.ts";
 import type { ShareHost } from "../../application/collaboration/share-host.ts";
@@ -65,7 +65,7 @@ function openLeave() {
   if (leaveDialog && !leaveDialog.signal.aborted) return true;
   const context = captureOperation();
   leaveDialog = mountLeaveDialog({
-    owner: retainedSharingControls()?.role === "owner",
+    owner: retainedSharingControls()?.ownerLeaving === true,
     collaboration,
     async saveCopy() {
       if (!stillOwns(context)) return false;
@@ -82,7 +82,8 @@ function openLeave() {
       if (!stillOwns(context)) return false;
       const result = await sharedEntry()?.leave();
       if (result?.ok) announceCollaboration(document, "Left the shared script.");
-      return result?.ok ? true : result?.reason === "file-copy-cancelled" ? "cancelled" : false;
+      // why: a copy that stayed has its own notice, and there is nothing left to leave
+      return result?.ok || result?.reason === "shared-copy-erase-failed" ? true : result?.reason === "file-copy-cancelled" ? "cancelled" : false;
     }
   });
   return true;
@@ -157,14 +158,14 @@ function registerCollaboration(registry: Pick<ActionRegistry, "invoke" | "regist
         },
         async enter(created, state, owns, release, complete) {
           const relayUrl = relaySocketUrl(created.address) as string;
-          const publish = holdDesktopDocumentPublication();
+          const publish = holdDesktopDocumentPublication(), outgoing = outgoingPlaces();
           try {
             return await enterCreatedSharedScript({
               deployment: created.deployment,
               script: created.scriptId,
               relayUrl,
               created: { state, membership: { token: created.owner, role: "owner", guestLinkToken: created.guest,
-                ...(created.passwordRequired && { linkPasswordRequired: true }) }, complete }
+                ...(created.passwordRequired && { linkPasswordRequired: true }) }, complete, outgoing }
             }, { owns, release });
           } finally { publish(); }
         }

@@ -53,13 +53,12 @@ for (const reason of ["stopped", "failed"] as const) {
     });
     const replica = await createBrowserNativeLocalStore().open("local-fixture/share-completion-" + reason, STORE_OPTIONS);
     assert.equal(replica.kind, "opened");
-    const native = replica.session;
+    const native = seedReplica(replica, { A: "Shared narration" });
     t.after(async () => {
       if (collaborationSnapshot().active) await hook().leave();
       native.close();
       await replica.closed;
     });
-    seedReplica(native, { A: "Shared narration" });
     assert.equal((await replica.flush()).kind, "stored");
     const original = currentDocument()?.docId;
     const said = t.mock.method(notices, "show", () => {});

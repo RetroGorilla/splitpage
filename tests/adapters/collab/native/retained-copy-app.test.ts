@@ -9,13 +9,13 @@ import { WebSocketServer } from "ws";
 import { scriptAccess } from "../../../../collab-server/access.ts";
 import { refsIn } from "../../../../shared/blob-policy.ts";
 import { bootApp, closeApp, rewireRunningApp } from "../../../../src/test/_app-boot.mjs";
-import { capture, DB_NAME, invitation, REPLICAS, seedSession, STORE_OPTIONS, storedEntries, typeAt } from "./local-store-fixture.ts";
+import { capture, DB_NAME, invitation, olderInvitation, olderState, REPLICAS, seedSession, STORE_OPTIONS, storedEntries, typeAt } from "./local-store-fixture.ts";
 import { finishStartup, sharedHook as hook } from "./shared-hook.ts";
 import { eventResult, idbResult } from "./indexeddb-fixture.ts";
 import { openWriter } from "../../../../collab-server/storage.ts";
-import { convertJoinHead } from "../../../../src/adapters/collab/native/convert-joins.ts";
 import { upgradeNativeToFormat4 } from "../../../../src/adapters/collab/format4/convert.ts";
 import { createBrowserNativeLocalStore } from "../../../../src/adapters/collab/native/browser-local-store.ts";
+import { OLDER_FORMAT_COPY } from "../../../../src/application/collaboration/state.ts";
 import type { DraftPayload } from "../../../../src/application/recovery/draft-origin.ts";
 import { desktopFixture, desktopTestCipher, replicaFileFaults, replicasAt } from "./desktop-local-store-fixture.ts";
 import { imageRecordOf } from "../../../../src/core/document/media.ts";
@@ -193,8 +193,9 @@ test("joining from a relay invitation clears old Undo when a restore lands befor
   source.close();
   const { scriptId, owner, guest } = await run.createScriptWithCredentials(randomUUID(), state);
   assert.ok(owner && guest);
-  const writer = kit.copy(port, { kind: "empty" }, scriptId, owner.token);
-  await kit.until(() => writer.text() === "alpha" || undefined);
+  const writer = kit.copy(port, { kind: "state", state }, scriptId, owner.token);
+  await kit.until(() => writer.relay.status().firstSyncDone || undefined);
+  assert.equal(writer.text(), "alpha");
   typeAt(writer.session, 0, "new ");
   await kit.until(() => run.messages.includes(`stored:${scriptId}`) || undefined);
   const http = sharedHistoryHttp(`http://127.0.0.1:${port}`, scriptId, owner.token);
@@ -537,7 +538,7 @@ test("a picture held only in memory cannot complete a retained join", { timeout:
 
 test("a stalled Format 3 reopen preload times out and opens the retained copy", { timeout: 10_000 }, async t => {
   const entry = identity("preload-timeout"), opened = capture();
-  const credential = invitation(), state = convertJoinHead(credential.state).state;
+  const credential = olderInvitation(), state = olderState(3, "Retained narration");
   assert.deepEqual(await hook().enterRetained({ ...entry, invitation: { ...credential, state }, connect: opened.connect }), ok);
   await rewireRunningApp({});
   await finishStartup();
@@ -577,11 +578,10 @@ for (const cachedSnapshot of [false, true]) {
   test("a revoked saved owner falls back to a guest link" + (cachedSnapshot ? " with a snapshot" : ""),
     { timeout: 15_000 }, async t => {
       const kit = serverHarness(t), owner = kit.provision(NAME);
-      const state = convertJoinHead(kit.seed()).state;
+      const state = kit.seed();
       let guestToken: string;
       {
         using db = openWriter(kit.directory);
-        db.prepare("UPDATE documents SET state = ? WHERE name = ?").run(state, NAME);
         guestToken = scriptAccess(db).issue(NAME, "Guest link", "guest").token;
         db.prepare("UPDATE invitations SET revoked = 1, revocation_reason = 'access-removed' WHERE id = ?").run(owner.id);
       }
@@ -620,7 +620,8 @@ for (const route of ["catalogue", "guest link", "divergent copy"]) {
   test("a saved Format 3 owner returns after a Format 4 upgrade via " + route, { timeout: 15_000 }, async t => {
     const link = route === "guest link", divergent = route === "divergent copy";
     const kit = serverHarness(t), owner = kit.provision(NAME);
-    const state = convertJoinHead(kit.seed()).state;
+    kit.seed();
+    const state = olderState(3, "word");
     const converted = upgradeNativeToFormat4(state);
     {
       using db = openWriter(kit.directory);
@@ -650,9 +651,7 @@ for (const route of ["catalogue", "guest link", "divergent copy"]) {
       ...(link && { invitation: { token: invitation.token, state: converted } }), signal: t.signal,
       onRelayConnected: value => { if (value) online.resolve(undefined); } }), ok);
     if (divergent) {
-      while (!collaborationSnapshot().mergeTooLarge) await delay(10, undefined, { signal: t.signal });
-      assert.equal(collaborationSnapshot().mergeTooLarge,
-        "This script was upgraded. This device copy is offline. Reopen this script to reconnect. If needed, save a separate copy to keep your local work.");
+      assert.equal(collaborationSnapshot().connectionProblem, OLDER_FORMAT_COPY);
       assert.equal(collaborationSnapshot().relay.connected, false);
     } else await online.promise;
     assert.equal(await currentText(), divergent ? "Private word" : "word");
@@ -670,9 +669,8 @@ for (const route of ["catalogue", "guest link", "divergent copy"]) {
 }
 
 test("a Format 4 invitation keeps its generation and offline edits through restart", async () => {
-  const entry = identity("format4-restart"), opened = capture(), credential = invitation();
-  const state = upgradeNativeToFormat4(credential.state);
-  assert.deepEqual(await hook().enterRetained({ ...entry, invitation: { ...credential, state }, connect: opened.connect }), ok);
+  const entry = identity("format4-restart"), opened = capture();
+  assert.deepEqual(await hook().enterRetained({ ...entry, invitation: invitation(), connect: opened.connect }), ok);
   const session = opened.replica().session;
   const generation = session.ydoc.getMap("meta").get("generation");
   assert.equal(typeof generation, "string");
@@ -1289,9 +1287,9 @@ for (const peerAction of ["edit", "remove"] as const) {
       assert.equal(scrolled, true);
       click("#collab-offline-review");
     } else {
-      assert.match(live?.textContent ?? "", /Removed while you were offline/);
-      assert.equal(dialog.querySelector<HTMLButtonElement>(".jump-link")?.hidden, true);
-      assert.match(currentDocument()?.rows[0]?.audioText ?? "", /offline /);
+      assert.match(live?.textContent ?? "", /Current copyNarrationoffline Visual/, "a beat typed in offline stays, with only those words");
+      assert.equal(dialog.querySelector<HTMLButtonElement>(".jump-link")?.hidden, false);
+      assert.equal(currentDocument()?.rows.find(({ id }) => id === row.id)?.audioText, "offline ");
     }
 
     const before = currentDocument()?.rows.map(({ id, audioText }) => ({ id, audioText }));
@@ -1311,7 +1309,7 @@ for (const peerAction of ["edit", "remove"] as const) {
     assert.equal(fresh[0]?.status, "ready");
     if (peerAction === "remove") {
       assert.equal(after[0]?.audioText, before[0]?.audioText);
-      assert.ok([after[0], fresh[0]].every(beat => beat?.audioText?.includes("offline ")));
+      assert.ok([after.find(({ id }) => id === row.id), fresh[0]].every(beat => beat?.audioText?.includes("offline ")));
     }
     const project = (rows: typeof after) => rows.map(({ id, audioText }) => ({ id, audioText }));
     assert.deepEqual(project(peer.session.document().rows), project(after));
@@ -1420,7 +1418,8 @@ test("a new link replaces the credential and sends unsent work to another copy",
   assert.equal(issued.status, 201);
   const replacement = await issued.json() as { token: string };
   const witness = kit.copy(port, undefined, NAME, replacement.token);
-  await kit.until(() => witness.text() === "word" || undefined);
+  await kit.until(() => witness.relay.status().firstSyncDone || undefined);
+  assert.equal(witness.text(), "word");
 
   assert.deepEqual(await hook().enterRetained({
     ...entry, invitation: { token: replacement.token }, relayUrl: "ws://127.0.0.1:" + port, signal: t.signal

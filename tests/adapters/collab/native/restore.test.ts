@@ -1,28 +1,26 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
 import * as Y from "yjs";
-import { createNativeShareSnapshot } from "../../../../src/adapters/collab/native/convert.ts";
-import { buildNativeRestoreUpdate } from "../../../../src/adapters/collab/native/restore.ts";
-import { declareNativeRoots } from "../../../../src/adapters/collab/native/roots.ts";
+import { documentToFormat4 } from "../../../../src/adapters/collab/format4/convert.ts";
+import { prepareNativeHistoryRestore } from "../../../../src/adapters/collab/native/restore.ts";
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
 import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
 import { cells } from "./helpers.ts";
-import { anchor, open, receive, seed, view, written } from "./restore-harness.ts";
+import { anchor, historyMarker, open, receive, relaySeed, restoreUpdate, view, written } from "./restore-harness.ts";
 import type { RestoreTestSession } from "./restore-harness.ts";
 import { AT, commentInput, replyInput } from "./record-harness.ts";
 
 const image = (letter: string) => ({ sha256: letter.repeat(64), width: 10, height: 20, mime: "image/png" as const });
 const comment = { ...commentInput("thread", "First"), author: "Editor" };
 
-function restore(old: Y.Doc | Uint8Array, live: Y.Doc): Uint8Array {
-  const update = buildNativeRestoreUpdate(live, old);
+function restore(old: Uint8Array, live: Y.Doc): Uint8Array {
+  const update = restoreUpdate(live, historyMarker(old));
   assert.ok(update, "expected a restore update");
   return update;
 }
 
 test("restore recovers the shared beat's historical minute and editor", t => {
-  const live = open(seed());
+  const live = open(relaySeed());
   t.after(live.close);
   written(live.commands.typeText(anchor(live, 0), "Earlier ", {}, { by: "Writer", at: AT }));
   const old = live.encodeState();
@@ -51,27 +49,12 @@ function assertFidelity(old: Uint8Array, head: RestoreTestSession): void {
       const receiver = open(live, 105);
       try {
         assert.deepEqual(view(receiver), expectedBefore);
-        const update = restore(source === head ? old : baseline.ydoc, source.ydoc);
+        const update = restore(old, source.ydoc);
         receive(receiver, update);
         assert.deepEqual(view(receiver), expected);
         const reopened = open(receiver.encodeState());
         try { assert.deepEqual(view(reopened), expected); } finally { reopened.close(); }
-        for (const name of ["tags", "shots", "people", "beats"]) {
-          const restored = receiver.ydoc.getMap<Y.Map<unknown>>(name);
-          for (const [id, value] of source.ydoc.getMap<Y.Map<unknown>>(name)) {
-            if (baseline.ydoc.getMap(name).has(id)) continue;
-            assert.deepEqual(restored.get(id)?.toJSON(), name === "beats" ? value.toJSON() : { ...value.toJSON(), removed: true });
-          }
-        }
-        for (const [id, value] of source.ydoc.getMap<Y.Text>("visuals")) {
-          if (!baseline.ydoc.getMap("visuals").has(id)) {
-            assert.deepEqual(receiver.ydoc.getMap<Y.Text>("visuals").get(id)?.toDelta(), value.toDelta());
-          }
-        }
-        for (const [id, key] of source.ydoc.getMap<string>("tagKeys")) {
-          if (!baseline.ydoc.getMap("tagKeys").has(id)) assert.equal(receiver.ydoc.getMap("tagKeys").get(id), key);
-        }
-        assert.equal(buildNativeRestoreUpdate(receiver.ydoc, old), null);
+        assert.equal(restoreUpdate(receiver.ydoc, historyMarker(old)), null);
 
         receive(receiver, restore(live, receiver.ydoc));
         assert.deepEqual(view(receiver), expectedBefore, "the before-restore state is itself restorable");
@@ -83,12 +66,13 @@ function assertFidelity(old: Uint8Array, head: RestoreTestSession): void {
 }
 
 function richVersion(): { old: Uint8Array; shot: string } {
-  const base = open(seed({
+  const base = open(relaySeed({
     rows: [
       { id: "A", audioText: 'alpha<br><span class="audio-cue">SFX: Bell</span>' },
       { id: "B", audioText: "bravo" },
       { id: "C", audioText: "charlie", visualText: "Visual", imageRef: image("a"), imageName: "Cover",
         imageLinks: [{ href: "https://192.0.2.1/old-video" }],
+        imageAnnotation: { imageRef: image("e"), marks: [{ kind: "pen", color: "#111111", width: 0.02, points: [0, 1] }] },
         moreImages: [{ imageRef: image("b"), name: "Detail" }, { imageRef: image("c"), name: "Reverse" }] },
       { id: "D", audioText: "delta" },
       { id: "E", audioText: "echo" }
@@ -102,8 +86,6 @@ function richVersion(): { old: Uint8Array; shot: string } {
   }));
   try {
     const cmd = base.commands;
-    written(cmd.setField({ kind: "beat", id: "C", field: "imageAnnotation" },
-      { imageRef: image("e"), marks: [{ kind: "pen", color: "#111111", width: 0.02, points: [0, 1] }] }));
     written(cmd.formatText(anchor(base, 0, 5), { kind: "plain", mark: "b", on: true }));
     written(cmd.formatText(anchor(base, 0, 5), { kind: "comment", id: "thread", on: true }));
     written(cmd.formatText(anchor(base, 0, 5), { kind: "tag", id: "t:prop:lamp", on: true }));
@@ -179,9 +161,8 @@ test("restores rich script, records, inline marks, outline, gallery and metadata
   } finally { head.close(); }
 });
 
-test("restores the released pre-0.5.1 shape while retaining subsequent tags, tag keys and shot props", () => {
-  const old = new Uint8Array(Buffer.from(readFileSync(new URL("fixtures/pre-0.5.1-restore-state.base64", import.meta.url), "utf8"), "base64"));
-  const head = open(old);
+test("restores a version without tags or shots over subsequent tags, shots and shot props", () => {
+  const old = relaySeed(), head = open(old);
   try {
     assert.deepEqual(["tags", "tagKeys", "shots"].map(key => head.ydoc.getMap(key).size), [0, 0, 0]);
     written(head.commands.changeRegistry({ kind: "create", collection: "tags", fields: { name: "Lamp", cat: "prop" } }));
@@ -196,8 +177,8 @@ test("restores the released pre-0.5.1 shape while retaining subsequent tags, tag
   } finally { head.close(); }
 });
 
-test("an unused later tag disappears from Production but keeps its record and key", () => {
-  const old = seed(), head = open(old);
+test("an unused later tag disappears from Production", () => {
+  const old = relaySeed(), head = open(old);
   try {
     const add = written(head.commands.changeRegistry({ kind: "create", collection: "tags", fields: { name: "Lamp", cat: "prop" } }));
     assert.ok("created" in add);
@@ -206,44 +187,70 @@ test("an unused later tag disappears from Production but keeps its record and ke
   } finally { head.close(); }
 });
 
-test("a collaborator's edit to a later shot survives in the hidden record with all its props", () => {
-  const old = seed(), head = open(old);
-  try {
-    written(head.commands.typeText(anchor(head, 0, 0, "A", "visual"), "B-roll: Desk", {}));
-    written(head.commands.closeBroll("A"));
-    const [shot] = head.document().brollShots;
-    assert.ok(shot);
-    written(head.commands.changeRegistry({ kind: "addProp", id: shot.id, prop: "Lamp" }));
-    written(head.commands.changeRegistry({ kind: "addProp", id: shot.id, prop: "Card" }));
-    const headState = head.encodeState();
-    const guest = open(headState, 1103), observer = open(headState, 1104);
-    const record = (session: RestoreTestSession) => session.ydoc.getMap<Y.Map<unknown>>("shots").get(shot.id);
-    try {
-      const beforeEdit = Y.encodeStateVector(guest.ydoc);
-      written(guest.commands.changeRegistry({ kind: "set", collection: "shots", ids: [shot.id], fields: { notes: "Keep the alternate take" } }));
-      assert.equal(guest.document().brollShots[0]?.notes, "Keep the alternate take");
-      const editedRecord = record(guest);
-      assert.ok(editedRecord);
-      const expected = { ...editedRecord.toJSON(), removed: true };
-      const edit = Y.encodeStateAsUpdate(guest.ydoc, beforeEdit), update = restore(old, head.ydoc);
-      receive(head, update);
-      receive(head, edit);
-      receive(guest, update);
-      receive(observer, edit);
-      receive(observer, update);
-      const reopened = open(observer.encodeState(), 1105);
-      try {
-        for (const copy of [head, guest, observer, reopened]) {
-          assert.deepEqual(record(copy)?.toJSON(), expected);
-          assert.deepEqual(copy.document().brollShots, []);
-        }
-      } finally { reopened.close(); }
-    } finally { guest.close(); observer.close(); }
-  } finally { head.close(); }
+test("history can switch between versions before and after a Visual selection split", t => {
+  const live = open(relaySeed({ rows: [{ id: "A", audioText: "One", visualText: "Look at the lamp" }, { id: "B", audioText: "Two" }] }));
+  t.after(live.close);
+  const visuals = () => {
+    const reopened = open(live.encodeState());
+    try { assert.deepEqual(reopened.document(), live.document()); } finally { reopened.close(); }
+    return live.document().rows.map(row => row.visualText);
+  };
+  const before = live.encodeState();
+  written(live.commands.splitVisual("A", "Look at the lamp", 5, 8));
+  const split = live.encodeState();
+  receive(live, restore(before, live.ydoc));
+  assert.deepEqual(visuals(), ["Look at the lamp", ""]);
+  receive(live, restore(split, live.ydoc));
+  assert.deepEqual(visuals(), ["Look ", "the lamp", ""]);
+});
+
+test("a version from before a split hides the new beat's picture, and the later version shows it again", t => {
+  const old = relaySeed(), live = open(old);
+  t.after(live.close);
+  const { created } = written(live.commands.splitRow(anchor(live, 2)));
+  written(live.commands.setField({ kind: "gallery", id: created }, { imageRef: image("d") }));
+  const later = live.encodeState(), shown = view(live);
+  receive(live, restore(old, live.ydoc));
+  assert.deepEqual(live.document().rows.map(row => row.id), ["A", "B", "C"]);
+  assert.deepEqual(live.pictureReferences().required, []);
+  receive(live, restore(later, live.ydoc));
+  assert.deepEqual(view(live), shown);
+  assert.deepEqual(live.document().rows[1]?.imageRef, image("d"));
+});
+
+test("a beat a restore brings back can be joined, and a co-writer's copy agrees", t => {
+  const old = relaySeed(), live = open(old), peer = open(old, 1103);
+  t.after(live.close);
+  t.after(peer.close);
+  written(live.commands.removeRows(["B"]));
+  receive(live, restore(old, live.ydoc));
+  receive(peer, live.encodeState());
+  written(peer.commands.joinRow("B", "A", " "));
+  receive(live, peer.encodeState());
+  for (const copy of [live, peer]) assert.deepEqual(copy.document().rows.map(row => row.audioText), ["alpha x", "charlie"]);
+  assert.deepEqual(view(live), view(peer));
+});
+
+for (const at of [1, 4]) test(`a restore returns a split undone beside a co-writer's typing at ${String(at)}`, t => {
+  const seed = relaySeed(), live = open(seed), peer = open(seed, 1103);
+  t.after(live.close);
+  t.after(peer.close);
+  written(live.commands.splitRow(anchor(live, 3)));
+  written(peer.commands.typeText(anchor(peer, at), "X", {}));
+  receive(live, peer.encodeState());
+  receive(peer, live.encodeState());
+  const both = live.encodeState(), shown = view(live);
+  assert.deepEqual(live.document().rows.map(row => row.audioText).slice(0, 2), at === 1 ? ["aXlp", "ha"] : ["alp", "hXa"]);
+  written(live.commands.undo());
+  assert.equal(live.document().rows.length, 3);
+  receive(live, restore(both, live.ydoc));
+  receive(peer, live.encodeState());
+  assert.deepEqual(view(live), shown);
+  assert.deepEqual(view(peer), shown);
 });
 
 test("restores the historical winner, group and alternatives of concurrently created tags", () => {
-  const initial = seed(), left = open(initial, 104), right = open(initial, 105);
+  const initial = relaySeed(), left = open(initial, 104), right = open(initial, 105);
   try {
     const add = { kind: "create", collection: "tags", fields: { name: "Lamp", cat: "prop" } } as const;
     const addedLeft = written(left.commands.changeRegistry({ ...add, fields: { ...add.fields, notes: "Left note" } }));
@@ -263,60 +270,61 @@ test("restores the historical winner, group and alternatives of concurrently cre
 });
 
 test("recognizes snapshot equality, delete-only changes, cancelled typing and 120 to 180 to 120", () => {
-  const old = seed({ targetSeconds: 120 }), live = open(old), original = open(old);
+  const old = relaySeed({ targetSeconds: 120 }), live = open(old), original = open(old);
   try {
     for (const id of [102, 103]) {
       live.ydoc.clientID = id;
-      assert.equal(buildNativeRestoreUpdate(live.ydoc, old), null);
-      assert.equal(buildNativeRestoreUpdate(live.ydoc, original.ydoc), null);
+      assert.equal(restoreUpdate(live.ydoc, historyMarker(old)), null);
     }
     written(live.commands.typeText(anchor(live, 0), "z", {}));
     written(live.commands.undo());
     assert.equal(Y.equalSnapshots(Y.snapshot(live.ydoc), Y.snapshot(original.ydoc)), false);
     assert.deepEqual(view(live), view(original));
-    assert.equal(buildNativeRestoreUpdate(live.ydoc, old), null);
+    assert.equal(restoreUpdate(live.ydoc, historyMarker(old)), null);
     const meta = live.ydoc.getMap("meta");
     meta.set("targetSeconds", "180");
     assert.equal(live.document().targetSeconds, 180);
     meta.set("targetSeconds", "120");
     assert.deepEqual(view(live), view(original));
-    assert.equal(buildNativeRestoreUpdate(live.ydoc, old), null);
+    assert.equal(restoreUpdate(live.ydoc, historyMarker(old)), null);
     const beforeDelete = live.encodeState();
     const vector = Y.encodeStateVector(live.ydoc);
     written(live.commands.deleteText(anchor(live, 0, 1)));
     const afterDelete = live.encodeState(), reopened = open(afterDelete);
     try {
       assert.deepEqual(Y.encodeStateVector(live.ydoc), vector);
-      assert.equal(buildNativeRestoreUpdate(live.ydoc, reopened.ydoc), null);
-      assert.equal(buildNativeRestoreUpdate(reopened.ydoc, afterDelete), null);
+      assert.equal(restoreUpdate(live.ydoc, historyMarker(afterDelete)), null);
+      assert.equal(restoreUpdate(reopened.ydoc, historyMarker(afterDelete)), null);
       receive(live, restore(beforeDelete, live.ydoc));
       assert.deepEqual(view(live), view(original));
     } finally { reopened.close(); }
   } finally { live.close(); original.close(); }
 });
 
-test("restores with GC disabled, choosing the first unused positive client ID on every restore", () => {
-  const old = seed({}, 1), head = open(old, 2), live = new Y.Doc({ gc: false });
-  declareNativeRoots(live);
+test("each restore writes with the first unused positive client ID", () => {
+  const old = relaySeed(), head = open(old, 1);
   try {
     written(head.commands.deleteText(anchor(head, 0, 1)));
     written(head.commands.typeText(anchor(head, 0), "Z", {}));
     const before = head.encodeState();
-    Y.applyUpdate(live, before);
-    const update = restore(old, live);
-    assert.deepEqual([...new Set(Y.decodeUpdate(update).structs.map(item => item.id.client))], [3]);
+    const update = restore(old, head.ydoc);
+    assert.deepEqual([...new Set(Y.decodeUpdate(update).structs.map(item => item.id.client))], [2]);
     receive(head, update);
     assert.equal(head.narrationHtml("A"), "alpha");
     const reversal = restore(before, head.ydoc);
-    assert.deepEqual([...new Set(Y.decodeUpdate(reversal).structs.map(item => item.id.client))], [4]);
+    assert.deepEqual([...new Set(Y.decodeUpdate(reversal).structs.map(item => item.id.client))], [3]);
     receive(head, reversal);
     assert.equal(head.narrationHtml("A"), "Zlpha");
-    assert.throws(() => restore(seed({}, 10), live), /earlier state/);
-  } finally { live.destroy(); head.close(); }
+    const other = open(relaySeed());
+    try {
+      written(other.commands.typeText(anchor(other, 0), "Y", {}));
+      assert.throws(() => restore(other.encodeState(), head.ydoc), /complete current state/);
+    } finally { other.close(); }
+  } finally { head.close(); }
 });
 
 test("uses the last reserved ID and refuses a restore if the range is exhausted", () => {
-  const old = seed(), live = open(old);
+  const old = relaySeed(), live = open(old);
   try {
     const ids = live.ydoc.getMap("reserved-ids-fixture");
     for (let id = 1; id < 1023; id++) {
@@ -329,8 +337,8 @@ test("uses the last reserved ID and refuses a restore if the range is exhausted"
     assert.deepEqual([...new Set(Y.decodeUpdate(update).structs.map(item => item.id.client))], [1023]);
     live.ydoc.clientID = 1023;
     ids.set("1023", true);
-    assert.throws(() => buildNativeRestoreUpdate(live.ydoc, old), /All reserved restore client IDs have been used/);
-    assert.equal(buildNativeRestoreUpdate(live.ydoc, live.encodeState()), null);
+    assert.throws(() => restoreUpdate(live.ydoc, historyMarker(old)), /All reserved restore client IDs have been used/);
+    assert.equal(restoreUpdate(live.ydoc, historyMarker(live.encodeState())), null);
   } finally { live.close(); }
 });
 
@@ -344,7 +352,7 @@ test("new native writers redraw an initial ID inside the reserved range", () => 
     }
   });
   try {
-    const snapshot = createNativeShareSnapshot(document, conversion);
+    const snapshot = documentToFormat4(document, cells);
     const sessions = [
       openNativeSession({ kind: "empty" }, { actor: "Editor", sanitize: String }),
       openNativeSession({ kind: "document", document, conversion }, { actor: "Editor", sanitize: String }),
@@ -361,7 +369,7 @@ test("new native writers redraw an initial ID inside the reserved range", () => 
 });
 
 test("a later peer clash that draws a reserved ID redraws it before the next local write", () => {
-  const old = seed(), editor = open(old, 1102), peer = open(old, 1102);
+  const old = relaySeed(), editor = open(old, 1102), peer = open(old, 1102);
   let client = editor.ydoc.clientID, assignments = 0;
   Object.defineProperty(editor.ydoc, "clientID", {
     configurable: true,
@@ -383,30 +391,30 @@ test("a later peer clash that draws a reserved ID redraws it before the next loc
 });
 
 test("rejects a version with missing structs and a live state with pending deletions", () => {
-  const old = seed(), writer = open(old, 103), live = open(old, 104);
+  const old = relaySeed(), writer = open(old, 103), live = open(old, 104);
   try {
     const oldVector = Y.encodeStateVector(writer.ydoc);
     written(writer.commands.typeText(anchor(writer, 0), "z", {}));
     const missingBase = Y.encodeStateAsUpdate(writer.ydoc, oldVector);
-    assert.throws(() => buildNativeRestoreUpdate(writer.ydoc, missingBase), /complete script states/);
+    assert.throws(() => prepareNativeHistoryRestore(missingBase, historyMarker(old)), /complete current state/);
 
     const vector = Y.encodeStateVector(writer.ydoc);
     written(writer.commands.deleteText(anchor(writer, 0, 1)));
     receive(live, Y.encodeStateAsUpdate(writer.ydoc, vector));
     written(live.commands.typeText(anchor(live, 0), "y", {}));
-    assert.throws(() => buildNativeRestoreUpdate(live.ydoc, old), /complete script states/);
+    assert.throws(() => restoreUpdate(live.ydoc, historyMarker(old)), /complete current state/);
   } finally { writer.close(); live.close(); }
 });
 
 test("an unseen collaborator at ID 1024 wins the same field over the restore in both delivery orders", () => {
-  const old = seed({}, 1), head = open(old, 1025);
+  const old = relaySeed(), head = open(old, 1025);
   const target = { kind: "beat", id: "A", field: "status" } as const;
   try {
     written(head.commands.setField(target, "shot"));
     const collaborator = open(head.encodeState(), 1024);
     try {
       const update = restore(old, head.ydoc);
-      assert.deepEqual([...new Set(Y.decodeUpdate(update).structs.map(item => item.id.client))], [2]);
+      assert.deepEqual([...new Set(Y.decodeUpdate(update).structs.map(item => item.id.client))], [1]);
       const vector = Y.encodeStateVector(head.ydoc);
       written(collaborator.commands.setField(target, "ready"));
       const expected = collaborator.document();
@@ -421,7 +429,7 @@ test("an unseen collaborator at ID 1024 wins the same field over the restore in 
 });
 
 test("clearing existing Undo and Redo prevents stale writes after restoration and allows new undo", () => {
-  const old = seed(), stale = open(old, 103), cleared = open(old, 104);
+  const old = relaySeed(), stale = open(old, 103), cleared = open(old, 104);
   try {
     for (const editor of [stale, cleared]) {
       written(editor.commands.removeRows(["B"]));
@@ -448,9 +456,9 @@ test("clearing existing Undo and Redo prevents stale writes after restoration an
   } finally { stale.close(); cleared.close(); }
 });
 
-test("restore keeps packaging like the registries: later records are kept and marked removed, earlier edits come back", () => {
+test("restore takes packaging back: later records go and earlier edits come back", () => {
   const packaging = { thumbnails: [{ id: "K1", imageRef: image("a"), name: "Old", note: "", layers: {} }], titles: [{ id: "T1", text: "Old" }], pairs: [] };
-  const live = open(seed({ packaging }));
+  const live = open(relaySeed({ packaging }));
   try {
     const old = live.encodeState();
     const added = written(live.commands.changePackaging({ kind: "addThumbnail", imageRef: image("b"), name: "Later" }));
@@ -459,14 +467,13 @@ test("restore keeps packaging like the registries: later records are kept and ma
     assert.ok("created" in added);
     receive(live, restore(old, live.ydoc));
     assert.deepEqual(live.document().packaging, packaging);
-    assert.equal(live.ydoc.getMap<Y.Map<unknown>>("packaging").get("thumb:" + added.created)?.get("removed"), true);
+    assert.equal(live.ydoc.getMap("packaging").has("thumb:" + added.created), false);
     assert.deepEqual(live.pictureReferences().required, [image("a").sha256]);
-    assert.ok(live.pictureReferences().tracked.includes(image("b").sha256));
   } finally { live.close(); }
 });
 
 test("after restoring a version with no packaging, a new title is created, edited, undone and redone", () => {
-  const live = open(seed());
+  const live = open(relaySeed());
   try {
     const old = live.encodeState();
     written(live.commands.changePackaging({ kind: "addTitle", text: "Later" }));

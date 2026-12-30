@@ -1,10 +1,11 @@
 import * as Y from "yjs";
 import { attachToGallery } from "../../../application/commands/clipboard.ts";
+import { cloneState } from "../../../core/document/clone.ts";
 import type { DocumentTag } from "../../../core/document/validated.ts";
 import { tagIds, tagNameOf } from "../../../core/text/runs.ts";
 import { newRegistryTag } from "../../../core/production/tags.ts";
 import { normalizeDocumentTitle } from "../../../core/document/file-title.ts";
-import { addGalleryPicture, addGalleryVideo, normalizeVideoLink, rowSlots } from "../../../core/document/gallery.ts";
+import { addGalleryPicture, addGalleryVideo, normalizeVideoLink, rowSlots, withoutVideoLocations } from "../../../core/document/gallery.ts";
 import { planNativePastedComments } from "../native/comment-commands.ts";
 import type { NativeCommentBodyPorts } from "../native/comment-commands.ts";
 import { copyNativeCompoundInput } from "../native/compound-input.ts";
@@ -15,14 +16,15 @@ import type { StrandEditingScript } from "../native/script.ts";
 import { encodeNativeEditStamp, nativeFlowPieces, writeNativeEditStamp } from "../native/text-commands.ts";
 import type { NativeEditStamp } from "../native/text-commands.ts";
 import { nativeGalleryOf, nativeWellFormed } from "../native/values.ts";
-import type { NativeWriterEdit } from "../native/writer-edit.ts";
+import type { NativeWriterEdit } from "../native/session-edits.ts";
 import { aboveHiddenScenes, allocate, beforeBlock, lowerHiddenScenes } from "./commands.ts";
 import { replaceGallery } from "./live-fields.ts";
 import { beatKey, headingKey, orderEntry } from "./order.ts";
 import { visible } from "./reader.ts";
 import type { Format4Text } from "./runtime.ts";
 import type { Format4Session } from "./session.ts";
-import { partition } from "./strand-spans.ts";
+import { handOver, partition } from "./strand-spans.ts";
+import type { StrandSpan } from "./strand-spans.ts";
 import { ALLOC, structure } from "./undo-guard.ts";
 
 type Write = () => void;
@@ -74,7 +76,8 @@ function plan(s: Format4Session, script: StrandEditingScript, edit: NativeWriter
     for (const { ref, name } of edit.pastedPictures ?? []) if (addGalleryPicture(gallery, ref, name) < 0) return "gallery-full";
     for (const href of edit.pastedVideos ?? [])
       if (normalizeVideoLink({ href }) && addGalleryVideo(gallery, { href }) < 0) return "gallery-full";
-    if (edit.pastedVideoFiles && attachToGallery(gallery, edit.pastedVideoFiles).full) return "gallery-full";
+    const files = script.standalone ? edit.pastedVideoFiles : edit.pastedVideoFiles?.map(file => ({ ...file, path: undefined }));
+    if (files && attachToGallery(gallery, files).full) return "gallery-full";
     writes.push(() => replaceGallery(s, row.id, rowSlots(gallery)));
   }
   for (const mark of edit.marks) {
@@ -90,6 +93,7 @@ function plan(s: Format4Session, script: StrandEditingScript, edit: NativeWriter
     list.push({ from, until, ...(insert && { insert }) });
     changes.set(text, list);
   }
+  const below = new Map<StrandSpan, string>();
   for (const change of edit.splices) {
     const pieces = nativeFlowPieces(script, change.id, change.name, change.from, change.to, change.visual);
     const first = pieces?.[0];
@@ -112,7 +116,13 @@ function plan(s: Format4Session, script: StrandEditingScript, edit: NativeWriter
       chunks.push({ boundary: chunk.heading ? undefined : chunk.boundary, prepared });
     }
     if (!chunks.length && change.from === change.to) continue;
-    const insertions = chunks;
+    const insertions = chunks, lowest = chunks.findLast(chunk => chunk.boundary)?.boundary;
+    if (lowest) {
+      const spans = s.spans.get(change.id);
+      const cut = spans.findIndex(span => span.text === first.text && span.start <= first.from && first.from <= span.end);
+      if (cut < 0) return null;
+      for (const span of spans.slice(cut + 1)) below.set(span, lowest);
+    }
     splice(first.text, first.from, first.until, () => {
       let at = first.from;
       for (const chunk of insertions) {
@@ -121,6 +131,11 @@ function plan(s: Format4Session, script: StrandEditingScript, edit: NativeWriter
       }
     });
     for (const piece of pieces.slice(1)) splice(piece.text, piece.from, piece.until);
+  }
+  for (const [span, id] of below) {
+    const at = Math.max(0, span.marker);
+    // why: writes at one place run in list order, and a cut at the end of the piece above would move this marker
+    changes.set(span.text, [{ from: at, until: at, insert: () => handOver(span, id) }, ...changes.get(span.text) ?? []]);
   }
   for (const id of edit.removeBeats) {
     if (!script.reader.hasBeatMarker(id)) return null;
@@ -174,7 +189,9 @@ function plan(s: Format4Session, script: StrandEditingScript, edit: NativeWriter
         ? { ...run, id: shots.get(run.id) ?? run.id } : run));
       if (!audio || !video || parent && audio.length) return null;
       allocations.push(() => allocate(s, beforeBlock(s, before), [id], !parent, parent));
-      const slots = rowSlots(fields);
+      const gallery = cloneState(nativeGalleryOf(fields));
+      if (!script.standalone) withoutVideoLocations([gallery]);
+      const slots = rowSlots(gallery);
       writes.push(() => {
         const strand = roots.narration.get("roll/" + id), visual = roots.visuals.get(id);
         if (strand) writeNativeRuns(doc, strand, 1, audio, null);

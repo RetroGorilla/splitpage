@@ -1,6 +1,7 @@
 open
 wait document.querySelector('#rows .row')
 eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.W=window.__writerFlowTest;window.Q=(s)=>document.querySelector(s);window.json=JSON.stringify;window.same=()=>json(S.read().app)===json(S.read().peer);window.A=()=>S.read().peer?S.read().app:F.state();window.cells=d=>d.rows.map(r=>[r.id,r.visualText,r.audioText]);window.named=(d,n)=>json(cells(d)).split('data-tag-name=\\"'+n+'\\"').length-1;window.input=()=>Q('.tag-field .tag-field-input')?.value;window.pick=function(c,word){c.focus();var w=document.createTreeWalker(c,NodeFilter.SHOW_TEXT),n;while((n=w.nextNode())&&n.data.indexOf(word)<0);var i=n.data.indexOf(word);getSelection().setBaseAndExtent(n,i,n,i+word.length);document.dispatchEvent(new Event('selectionchange'));return true;};window.frames=()=>new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});});window.beat=(id,from,to)=>{Q('#writer-doc').focus();W.place({anchor:{kind:'beat',rowId:id,offset:from},head:{kind:'beat',rowId:id,offset:to}});return true};window.doc=()=>new File([JSON.stringify({schema:2,title:'Shared tag field places',paragraphsDecided:true,rows:[{id:'r1',audioText:'Grab the mugs here',visualText:'A wide lamp shot'},{id:'r2',audioText:'Rain on the roof',visualText:'Rain again'},{id:'r3',audioText:'rain falls',visualText:'Wide'}]})],'shared-tag-field-places.splitpage');true
+eval window.bare=s=>s.replace(/ ~[a-z0-9]{16}/g,' ~R');window.sounds=d=>d.rows.flatMap(r=>['visualText','audioText'].flatMap(f=>{var e=document.createElement('div');e.innerHTML=r[f];return Array.from(e.querySelectorAll('[data-tag-cat="sound"]'),a=>[r.id,f,a.textContent,a.getAttribute('data-tag-name')])}));window.items=d=>json(d.productionTags.map(t=>[t.cat,bare(t.name)]).sort());window.eachRain=d=>{var m=sounds(d);return bare(json(m))===json([['r2','visualText','Rain','Rain'],['r2','audioText','Rain','Rain ~R'],['r3','audioText','rain','Rain ~R']])&&new Set(m.map(x=>x[3])).size===3&&m.every(x=>d.productionTags.some(t=>t.cat==='sound'&&t.name===x[3]))};window.all=json([['location','lamp'],['prop','mugs'],['sound','Rain'],['sound','Rain ~R'],['sound','Rain ~R']]);true
 eval F.openFile(doc())
 wait F.state().title==='Shared tag field places'
 eval window.before=cells(F.state());pick(Q('#rows .cell-editable[data-field="audioText"][data-id="r1"]'),'mugs')
@@ -18,7 +19,7 @@ wait input()==='Rain'
 expect !Q('.tag-field-all').hidden&&Q('.tag-field-all').textContent.startsWith('Also tag the other 2 mentions')
 jsclick .tag-field-all input
 click .tag-field .tag-field-new[data-tag-cat="sound"]
-wait Q('.tag-field')===null&&named(A(),'Rain')===3
+wait Q('.tag-field')===null&&eachRain(A())
 eval W.openVisual('r1');true
 wait Q('.wr-flow-visual-box:not([hidden]) .wr-flow-visual-text[data-id="r1"]')
 eval pick(Q('.wr-flow-visual-text[data-id="r1"]'),'lamp')
@@ -29,8 +30,8 @@ click .tag-field .tag-field-new[data-tag-cat="location"]
 wait Q('.tag-field')===null&&named(A(),'lamp')===1
 jsclick #wr-close
 wait !W.on()
-eval window.standalone=cells(F.state());window.entries=json(F.state().productionTags.map(t=>[t.cat,t.name]).sort());true
-expect json(standalone)!==json(before)&&entries===json([['location','lamp'],['prop','mugs'],['sound','Rain']])
+eval window.standalone=cells(F.state());true
+expect json(standalone)!==json(before)&&items(F.state())===all
 eval F.openFile(doc())
 wait F.state().title==='Shared tag field places'&&json(cells(F.state()))===json(before)&&F.state().productionTags.length===0
 eval S.enter()
@@ -50,7 +51,7 @@ wait input()==='Rain'
 expect !Q('.tag-field-all').hidden&&Q('.tag-field-all').textContent.startsWith('Also tag the other 2 mentions')
 jsclick .tag-field-all input
 click .tag-field .tag-field-new[data-tag-cat="sound"]
-wait Q('.tag-field')===null&&named(S.read().app,'Rain')===3&&same()
+wait Q('.tag-field')===null&&eachRain(S.read().app)&&same()
 eval W.openVisual('r1');true
 wait Q('.wr-flow-visual-box:not([hidden]) .wr-flow-visual-text[data-id="r1"]')
 eval pick(Q('.wr-flow-visual-text[data-id="r1"]'),'lamp')
@@ -61,20 +62,21 @@ click .tag-field .tag-field-new[data-tag-cat="location"]
 wait Q('.tag-field')===null&&named(S.read().app,'lamp')===1&&same()
 jsclick #wr-close
 wait !W.on()
-expect json(cells(S.read().app))===json(standalone)&&json(S.read().app.productionTags.map(t=>[t.cat,t.name]).sort())===entries
+expect bare(json(cells(S.read().app)))===bare(json(standalone))&&items(S.read().app)===all
+eval window.tagged=json(cells(S.read().app));window.kept=json(S.read().app.productionTags);true
 expect Q('#toast-host .toast.warn:not(.is-leaving)')===null
 eval document.activeElement.blur();true
 key ctrl KeyZ
-wait named(S.read().app,'lamp')===0&&named(S.read().app,'Rain')===3&&same()
+wait named(S.read().app,'lamp')===0&&eachRain(S.read().app)&&same()
 key ctrl KeyZ
-wait named(S.read().app,'Rain')===0&&named(S.read().app,'mugs')===1&&same()
+wait sounds(S.read().app).length===0&&named(S.read().app,'mugs')===1&&same()
 key ctrl KeyZ
 wait json(cells(S.read().app))===json(before)&&same()
-expect json(S.read().app.productionTags.map(t=>[t.cat,t.name]).sort())===entries
+expect json(S.read().app.productionTags)===kept
 key ctrl KeyY
 key ctrl KeyY
 key ctrl KeyY
-wait json(cells(S.read().app))===json(standalone)&&same()
+wait json(cells(S.read().app))===tagged&&json(S.read().app.productionTags)===kept&&same()
 eval S.leave()
 wait S.read().peer===null
 quit

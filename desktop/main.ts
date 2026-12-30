@@ -339,7 +339,7 @@ const TABSTRIP_ALLOWLIST: typeof STATIC_ALLOWLIST = {
 const fileKeys = createFileKeys();
 const {
   tabs, windowsById, webContentsIdToTabId, pathToTabId, sharedTab,
-  mintUniqueTabId, mintUniqueWindowId, firstWindowRecord, claimRoutingKey, tabOnFile, indexTabSource, unindexTabSource
+  mintUniqueTabId, mintUniqueWindowId, firstWindowRecord, claimRoutingKey, tabOnFile, indexTabSource, unindexTabSource, leaveShared, departureStored
 } = createTabRegistry({
   pathKey, fileKeys, sharedScriptKey,
   sourceChanged: (tab) => bundleJobs.noteScript(tab.id, tab.source.kind === "file" && typeof tab.source.absPath === "string" ? tab.source.absPath : null)
@@ -2127,7 +2127,7 @@ const relaySetup = COLLAB_UI ? (() => {
             await fileCopies.releaseOrphan(name, ownsRecovery);
             if (!ownsRecovery()) return false;
           }
-          detachSharedTab(tab);
+          void detachSharedTab(tab);
           return true;
         }
       } else if (args.length !== 1 || (!reference && args[0] !== null)) return false;
@@ -2326,14 +2326,10 @@ function sharedReferenceFor(tab: DesktopMainTab) {
   return { deployment, script, address: address.origin };
 }
 
-function detachSharedTab(tab: DesktopMainTab): void {
-  unindexTabSource(tab);
+function detachSharedTab(tab: DesktopMainTab): Promise<boolean> {
   const absPath = tab.fileId ? fileIds.pathOf(tab.fileId) : null;
-  tab.source = absPath ? { kind: "file", absPath } : { kind: "blank" };
-  tab.sharedAttached = false;
-  indexTabSource(tab);
   if (absPath) recents.note(absPath, tab.title);
-  void persistShellState();
+  return leaveShared(tab, absPath ? { kind: "file", absPath } : { kind: "blank" }, persistShellState);
 }
 
 function focusSharedTab(name: string, except?: DesktopMainTab, leaseOwner?: number): boolean {
@@ -2415,9 +2411,9 @@ function nativeReplicaForDevice(sender: Electron.WebContents, request: unknown,
     throw new TypeError("Native replica requests require deployment and script identities.");
   }
   const tab = tabs.get(webContentsIdToTabId.get(sender.id));
-  const [operation, key, bytes, missing, mode, copyDocId]: unknown[] = request;
+  const [operation, key, bytes, missing, mode, copyDocId, readFrom]: unknown[] = request;
   if (fileCopies && typeof key === "string" && tab?.source.kind === "shared" && sharedScriptKey(tab.source) === key) {
-    if (operation === "file-copy-status" && request.length === 2) return fileCopies.status(key);
+    if ((operation === "file-copy-status" || operation === "file-copy-read") && request.length === 2) return fileCopies[operation === "file-copy-read" ? "read" : "status"](key);
     if (tab.sharedAttached && operation === "file-copy-stop" && request.length === 2) return fileCopies.forget(key).then<NativeReplicaReply>(ok => ok
       ? { kind: "file-copy", file: null } : { kind: "file-copy-problem", problem: "unavailable" });
     if (operation === "file-copy-choice" && request.length === 4 &&
@@ -2425,7 +2421,7 @@ function nativeReplicaForDevice(sender: Electron.WebContents, request: unknown,
       const reason = missing === "leave" ? "leave the shared script" : "stop sharing";
       return askFileCopyChoice(tab, bytes, reason).then<NativeReplicaReply>(choice => ({ kind: "file-copy-choice", choice }));
     }
-    if (tab.sharedAttached && operation === "file-copy-write" && request.length === 6 && bytes instanceof Uint8Array && bytes.byteLength > 0 &&
+    if (tab.sharedAttached && operation === "file-copy-write" && (request.length === 6 || request.length === 7 && (readFrom === null || typeof readFrom === "string")) && bytes instanceof Uint8Array && bytes.byteLength > 0 &&
         bytes.buffer instanceof ArrayBuffer && typeof missing === "number" && Number.isSafeInteger(missing) && missing >= 0 &&
         typeof copyDocId === "string" && DOC_ID_RE.test(copyDocId) &&
         (mode === "check" || mode === "overwrite" || mode === "new" || mode === "export")) {
@@ -2439,7 +2435,7 @@ function nativeReplicaForDevice(sender: Electron.WebContents, request: unknown,
           properties: ["showOverwriteConfirmation"]
         });
         return !result.canceled && result.filePath && /\.splitpage$/i.test(result.filePath) ? result.filePath : null;
-      });
+      }, readFrom as string | null | undefined);
     }
   }
   handleReplica ??= createNativeReplicaIpc(app.getPath("userData"), readNativeMembership, undefined, {
@@ -2484,10 +2480,7 @@ function nativeReplicaForDevice(sender: Electron.WebContents, request: unknown,
       });
       if (!written) throw new Error("Could not remove the shared script from Recent.");
     },
-    detached(name) {
-      if (!tab.sharedAttached || tab.source.kind !== "shared" || sharedScriptKey(tab.source) !== name) return;
-      detachSharedTab(tab);
-    }
+    detached: name => departureStored(tab, name, () => detachSharedTab(tab), persistShellState)
   } : undefined);
 }
 
@@ -2498,7 +2491,7 @@ const { registerTabStripIpc, routeSharedRecent } = createTabStripIpc({
 });
 
 const { registerDocumentIpc } = createDocumentIpc({
-  documentStateChanged: scheduleTabSuspension, contentShown,
+  documentStateChanged: scheduleTabSuspension, contentShown, detachSharedTab,
   tabOf, tabs, pathToTabId, tabOnFile, fileKeys, fileIds, unindexTabSource, indexTabSource, recents, windowsById, applyWindowTitle,
   pushShellState, persistShellState, docClaims, testMode: TEST_MODE, flushPendingPayload, deliverPendingJoin, deliverMenuCommand, restoreNotice,
   routeOpenPath, isFileCopy: absPath => !!fileCopies?.recorded(absPath), noticeRefusedFiles,

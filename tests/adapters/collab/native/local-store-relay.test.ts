@@ -1,11 +1,18 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { IDBObjectStore } from "fake-indexeddb";
-import { openNativeRelay } from "../../../../src/adapters/collab/native/relay.ts";
+import { openFormat4Relay } from "../../../../src/adapters/collab/format4/relay.ts";
 import type { NativeRelayEvent } from "../../../../src/adapters/collab/native/relay.ts";
 import { eventResult, failNextIdbWrite, holdComplete, idbResult } from "./indexeddb-fixture.ts";
-import { DB_NAME, fixture, seedReplica, seedSession, STORE_OPTIONS, stored, typeAt } from "./local-store-fixture.ts";
+import { DB_NAME, fixture, seedSession, STORE_OPTIONS, stored, typeAt } from "./local-store-fixture.ts";
+import type { OpenReplica } from "./local-store-fixture.ts";
 import { openRelayFixture } from "./relay-harness.ts";
+
+function seeded(replica: OpenReplica) {
+  const source = seedSession({ A: "start" });
+  try { assert.equal(replica.seed(source.encodeState()), true); } finally { source.close(); }
+  return replica.session;
+}
 
 function holdCheckpoint(t: TestContext): Promise<() => boolean> {
   const held = eventResult<() => boolean>(), put = IDBObjectStore.prototype.put;
@@ -26,8 +33,8 @@ test("a stored session requires its own opener and a plain session connects with
   const options = {
     url: kit.url, name: "relay-script", token: "test-token", sessionOptions: STORE_OPTIONS, onEvent: () => undefined
   };
-  assert.throws(() => openNativeRelay(replica.session, options).close(), /requires its store's reopen function/);
-  assert.throws(() => openNativeRelay(replica.session, {
+  assert.throws(() => openFormat4Relay(replica.session, options).close(), /requires its store's reopen function/);
+  assert.throws(() => openFormat4Relay(replica.session, {
     ...options, reopen: async () => replica.session
   }).close(), /requires its store's reopen function/);
   const plain = kit.copy();
@@ -40,12 +47,11 @@ test("the relay replacement keeps the writer lease and writes to the same journa
   const { store } = fixture();
   const replica = await store.open("relay-script", STORE_OPTIONS);
   assert.equal(replica.kind, "opened");
-  const original = replica.session;
-  seedReplica(original);
+  const original = seeded(replica);
   assert.deepEqual(await replica.flush(), stored(1));
   await assert.rejects(replica.reopen(original), /no handover/);
   const events: NativeRelayEvent[] = [];
-  const relay = openNativeRelay(original, {
+  const relay = openFormat4Relay(original, {
     url, name: "relay-script", token: "test-token", sessionOptions: STORE_OPTIONS,
     reopen: replica.reopen,
     onEvent(event) { events.push(event); signals.notify(); }
@@ -98,13 +104,12 @@ test("a stopped store closes its session as stopped and the relay disconnects wi
   const { factory, store } = fixture();
   const replica = await store.open("relay-script", STORE_OPTIONS);
   assert.equal(replica.kind, "opened");
-  const original = replica.session;
-  seedReplica(original);
+  const original = seeded(replica);
   assert.deepEqual(await replica.flush(), stored(1));
   const reasons: string[] = [];
   original.subscribe(change => { if (change.kind === "closed") reasons.push(change.reason); });
   const events: NativeRelayEvent[] = [];
-  const relay = openNativeRelay(original, {
+  const relay = openFormat4Relay(original, {
     url, name: "relay-script", token: "test-token", sessionOptions: STORE_OPTIONS,
     reopen: replica.reopen,
     onEvent(event) { events.push(event); signals.notify(); }
@@ -127,11 +132,10 @@ for (const mode of ["checkpoint fails", "relay closes"] as const) {
     const { store } = fixture();
     const replica = await store.open("relay-script", STORE_OPTIONS);
     assert.equal(replica.kind, "opened");
-    const original = replica.session;
-    seedReplica(original);
+    const original = seeded(replica);
     assert.deepEqual(await replica.flush(), stored(1));
     const events: NativeRelayEvent[] = [];
-    const relay = openNativeRelay(original, {
+    const relay = openFormat4Relay(original, {
       url, name: "relay-script", token: "test-token", sessionOptions: STORE_OPTIONS,
       reopen: replica.reopen,
       onEvent(event) { events.push(event); signals.notify(); }

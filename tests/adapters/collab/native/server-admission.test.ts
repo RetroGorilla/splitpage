@@ -1,4 +1,3 @@
-import { COLLABORATION_SCHEMA } from "../../../../shared/collaboration-schema.ts";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { randomBytes } from "node:crypto";
@@ -19,6 +18,7 @@ import { readInvitationSnapshot } from "../../../../src/adapters/collab/native/i
 import { RELAY_MAX_PAYLOAD_BYTES } from "../../../../shared/collaboration-transfer.ts";
 import { NAME, ORIGIN, serverHarness, storedState } from "./server-harness.ts";
 import type { RelayRun } from "./server-harness.ts";
+import { EMPTY_COPY, RELAY_QUERY } from "./shared-seed.ts";
 
 const MAIN = new URL("../../../../collab-server/main.ts", import.meta.url);
 
@@ -29,11 +29,16 @@ function socket(t: TestContext, port: number, origin?: string) {
   return ws;
 }
 
+function store(directory: string, state: Uint8Array = EMPTY_COPY.state): void {
+  using db = openWriter(directory);
+  db.prepare("INSERT INTO documents (name, state) VALUES (?, ?)").run(NAME, state);
+}
+
 function provider(t: TestContext, url: string, token: string, doc = new Doc(), presence = false) {
   const events = new EventTarget();
   let closeReason: string | undefined;
   const client = new HocuspocusProvider({
-    url: url + "?wire=1&schema=" + COLLABORATION_SCHEMA, name: NAME, token, document: doc, ...(presence ? {} : { awareness: null }),
+    url: `${url}?${RELAY_QUERY}`, name: NAME, token, document: doc, ...(presence ? {} : { awareness: null }),
     onAuthenticated() { events.dispatchEvent(new Event("change")); },
     onSynced() { events.dispatchEvent(new Event("change")); },
     onUnsyncedChanges() { events.dispatchEvent(new Event("change")); },
@@ -115,6 +120,7 @@ test("script and invitation refusals are observable without disclosing private d
   const other = kit.provision("other-script");
   const privateText = randomBytes(24).toString("hex");
   const doc = new Doc();
+  applyUpdate(doc, EMPTY_COPY.state);
   doc.getMap("fixture").set("private", privateText);
   {
     using db = openWriter(kit.directory);
@@ -280,16 +286,14 @@ for (const state of ["stored", "live"] as const) {
     t.after(() => full.destroy());
     const probe = new Doc();
     probe.clientID = full.clientID;
+    for (const target of [full, probe]) applyUpdate(target, EMPTY_COPY.state);
     probe.getMap("fixture").set("data", new Uint8Array(14_999_950));
     const length = encodeStateAsUpdate(probe).byteLength;
     probe.destroy();
     full.getMap("fixture").set("data", new Uint8Array(29_999_950 - length));
     const fullState = encodeStateAsUpdate(full);
     assert.equal(fullState.byteLength, 15_000_000);
-    if (state === "stored") {
-      using db = openWriter(kit.directory);
-      db.prepare("INSERT INTO documents (name, state) VALUES (?, ?)").run(NAME, fullState);
-    }
+    store(kit.directory, state === "stored" ? fullState : undefined);
     const run = kit.launch({ SPLITPAGE_STORE_DEBOUNCE_MS: "60000", SPLITPAGE_STORE_MAX_DEBOUNCE_MS: "60000" });
     const url = `ws://127.0.0.1:${await run.port()}`;
     if (state === "live") {
@@ -316,6 +320,7 @@ for (const state of ["stored", "live"] as const) {
 
 test("a join waits for a 15 MB document in progress and both clients can write", { timeout: 30_000 }, async t => {
   const kit = serverHarness(t);
+  store(kit.directory);
   const run = kit.launch();
   const url = `ws://127.0.0.1:${await run.port()}`;
   run.send("hold-load");
@@ -332,6 +337,7 @@ test("a join waits for a 15 MB document in progress and both clients can write",
 
 test("an existing writer can cross 15 MB and keep writing", { timeout: 30_000 }, async t => {
   const kit = serverHarness(t);
+  store(kit.directory);
   const run = kit.launch({ SPLITPAGE_STORE_DEBOUNCE_MS: "60000", SPLITPAGE_STORE_MAX_DEBOUNCE_MS: "60000" });
   const writer = provider(t, `ws://127.0.0.1:${await run.port()}`, kit.invitation().token);
   await writer.until(() => writer.client.synced && writer.client.unsyncedChanges === 0);
@@ -464,7 +470,7 @@ test("synthetic beforeHandleMessage throw resets the connection, preserves multi
     const port = await run.port();
     const url = `ws://127.0.0.1:${port}`;
 
-    const sharedSocket = new HocuspocusProviderWebsocket({ url: `${url}?wire=1&schema=${COLLABORATION_SCHEMA}` });
+    const sharedSocket = new HocuspocusProviderWebsocket({ url: `${url}?${RELAY_QUERY}` });
     const events = new EventTarget();
     let senderCloseReason: string | undefined;
     let siblingClosed = false;
@@ -581,7 +587,7 @@ for (const mode of ["update", "returning-sync"] as const) {
       }
 
       const sender: HocuspocusProvider = new HocuspocusProvider({
-        url: `${url}?wire=1&schema=${COLLABORATION_SCHEMA}`, name: NAME, token: failing.token, document: senderDoc, awareness: null,
+        url: `${url}?${RELAY_QUERY}`, name: NAME, token: failing.token, document: senderDoc, awareness: null,
         onSynced() { events.dispatchEvent(new Event("change")); },
         onClose({ event }) {
           senderCloseReason = event.reason;

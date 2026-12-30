@@ -18,12 +18,11 @@ import { exportDocumentOf } from "../../../../src/bootstrap/wiring/export-captur
 import { buildSplitpageFile } from "../../../../src/adapters/formats/project-file.ts";
 import { createMemoryBackend, has, setBackend } from "../../../../src/adapters/storage/02c-blobs.ts";
 import { createBrowserNativeLocalStore } from "../../../../src/adapters/collab/native/browser-local-store.ts";
-import { applyNativePeerUpdate } from "../../../../src/adapters/collab/native/peer-update.ts";
 import { sharedPictureHttp } from "../../../../src/adapters/collab/native/picture-http.ts";
 import { sharedHistoryHttp } from "../../../../src/adapters/collab/native/version-http.ts";
 import { prepareNativeHistoryRestore } from "../../../../src/adapters/collab/native/restore.ts";
 import type { HistoryWorkerReply } from "../../../../src/adapters/collab/native/history-worker-entry.ts";
-import { seedSession, STORE_OPTIONS, typeAt } from "./local-store-fixture.ts";
+import { seedOlderSession, seedSession, STORE_OPTIONS, typeAt } from "./local-store-fixture.ts";
 import { png } from "./helpers.ts";
 import { imageRecordOf } from "../../../../src/core/document/media.ts";
 import { eventResult } from "./indexeddb-fixture.ts";
@@ -115,16 +114,21 @@ test("shared history reads and compares relay versions, saves copies and enforce
   assert.equal(historical.commands.setField({ kind: "gallery", id: "B" }, { imageRef: picture }).kind, "written");
   const stored = historical.encodeState(), scriptDocId = historical.document().docId;
   historical.close();
+  const older = seedOlderSession({ A: "Live beat", B: "Old pictured beat" }, { B: picture });
+  const olderState = older.encodeState(), olderCut = older.document();
+  assert.notEqual(older.ydoc.getMap("meta").get("format"), 4);
+  older.close();
   const run = kit.launch();
   const port = await run.port();
   const { scriptId, owner, guest } = await run.createScriptWithCredentials(randomUUID(), stored);
   assert.ok(owner && guest);
-  const { id: oldId } = kit.seedLegacyVersion(scriptId, stored, 1);
+  const { id: oldId } = kit.seedLegacyVersion(scriptId, olderState, 1);
   const pictureHttp = sharedPictureHttp("http://127.0.0.1:" + port, scriptId, owner.token);
   assert.equal(await pictureHttp.upload(picture.sha256, png, picture.mime, t.signal), "stored");
 
-  const peer = kit.copy(port, { kind: "empty" }, scriptId, owner.token);
-  await kit.until(() => peer.session.document().rows.length === 2 || undefined);
+  const peer = kit.copy(port, { kind: "state", state: stored }, scriptId, owner.token);
+  await kit.until(() => peer.relay.status().firstSyncDone || undefined);
+  assert.equal(peer.session.document().rows.length, 2);
   const initialCut = peer.session.document();
   assert.equal(peer.session.commands.removeRows(["B"]).kind, "written");
   const editedCut = peer.session.document();
@@ -225,7 +229,7 @@ test("shared history reads and compares relay versions, saves copies and enforce
   await wait(() => list.querySelectorAll("[data-shared-version]").length === 5);
   click(`[data-shared-version="${oldId}"]`);
   await wait(() => !!list.querySelector(".shared-history-preview"));
-  assert.deepEqual(openedState, initialCut);
+  assert.deepEqual(openedState, olderCut);
   assert.equal(list.querySelector(".shared-history-preview")?.getAttribute("contenteditable"), "false");
   assert.match(list.textContent ?? "", /Old pictured beat/);
   assert.deepEqual(currentDocument(), live);
@@ -362,7 +366,7 @@ test("shared history reads and compares relay versions, saves copies and enforce
   assert.equal(editorCopy.kind, "opened");
   try {
     assert.ok(editorCopy.membership);
-    assert.equal(applyNativePeerUpdate(editorCopy.session, peer.session.encodeState()), true);
+    assert.equal(editorCopy.seed(peer.session.encodeState()), true);
     await editorCopy.membership.join(guest.token);
     typeAt(editorCopy.session, 0, "Local-only draft: ", "B");
     assert.equal(editorCopy.session.pendingEdits?.hasPending(), true);

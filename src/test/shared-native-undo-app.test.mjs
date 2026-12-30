@@ -6,13 +6,12 @@ import { migrateRows } from "../bootstrap/document-ports.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { cellSelection, setCellSelection } from "../features/common/cell-selection.ts";
 import { posToDom, readSelection } from "../features/common/cell-dom.ts";
-import { convertJoinHead } from "../adapters/collab/native/convert-joins.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { beforeInput, cleanSession, compose } from "./_native-input.mjs";
 
 async function nestedVisuals(t, shared, words) {
   const rows = words.map((audioText, i) => ({ id: "r" + (i + 1), audioText }));
-  if (shared) await enter(t, rows, undefined, undefined, true);
+  if (shared) await enter(t, rows);
   else adoptReplacement(migrateRows({ schema: 2, title: "Split", rows }));
   const view = writer(t);
   const select = (index, from, to = from) => {
@@ -262,12 +261,12 @@ for (const [from, to, expected] of [
   [0, 3, [["ab ", "Desk"], ["/ cd", ""]]],
   [0, 6, [["ab / c", "Desk"], ["d", ""]]],
   [6, 1, [["a", ""], ["b / c", "Desk"], ["d", ""]]]
-]) test("Writer assigns a Visual on upgraded joined words " + from + " to " + to, async t => {
+]) test("Writer assigns a Visual on joined words " + from + " to " + to, async t => {
   const doc = migrateRows({ schema: 2, title: "Joined", rows: [{ id: "r1", audioText: "ab" }, { id: "r2", audioText: "cd" }] });
   adoptReplacement(doc);
   const source = nativeBytes(doc, native => assert.equal(native.commands.joinRow("r2", "r1", " / ").kind, "written"));
   const show = t.mock.method(notices, "show", () => {});
-  assert.deepEqual(await hook.enterFrom(convertJoinHead(source).state), { ok: true });
+  assert.deepEqual(await hook.enterFrom(source), { ok: true });
   t.after(cleanSession);
   const view = writer(t);
   view.caret("r1", from, to);
@@ -396,15 +395,16 @@ test("Writer: a Markdown candidate waits for mouseup and is styled and rearmed a
   }
 });
 
-for (const upgraded of [false, true]) for (const [glue, at, title, tail] of [
+for (const [glue, at, title, tail] of [
   [" ", 7, "Intro", " Body"],
   [" / ", 8, "Intro", "/ Body"],
   [" ", 10, "Intro Bo", "dy"],
   ["", 11, "IntroBody", ""]
-]) test("Writer: a joined Markdown heading matches solo at " + at + (upgraded ? " after upgrade" : ""), async t => {
+]) test("Writer: a joined Markdown heading matches solo at " + at, async t => {
   const original = "Intro" + glue + "Body";
+  document.getSelection().removeAllRanges();
   const show = await enter(t, [{ id: "r1", audioText: "Intro" }, { id: "r2", audioText: "Body" }],
-    native => assert.equal(native.commands.joinRow("r2", "r1", glue).kind, "written"), undefined, upgraded);
+    native => assert.equal(native.commands.joinRow("r2", "r1", glue).kind, "written"));
   const view = writer(t);
   view.caret("r1", 0);
   typeMarkdown("# ");
@@ -624,7 +624,7 @@ for (const field of ["audioText", "visualText"]) for (const [edit, offset, left,
   ["delete", 1, "A", "CD", false]
 ]) {
   test("Split: pending italic at 1 after peer " + edit + " at " + offset + " in " + field, async t => {
-    const show = await enter(t, [{ id: "r1", audioText: "ABCD", visualText: "ABCD" }], undefined, undefined, true);
+    const show = await enter(t, [{ id: "r1", audioText: "ABCD", visualText: "ABCD" }]);
     const target = () => document.querySelector('#rows .cell-editable[data-id="r1"][data-field="' + field + '"]');
     const other = hook.nativePeer;
     target().focus();
@@ -693,7 +693,7 @@ for (const [view, type, field] of [
   const saved = document.caretRangeFromPoint;
   t.after(() => { document.caretRangeFromPoint = saved; });
   for (const shared of [false, true]) {
-    if (shared) await enter(t, rows, joined, undefined, true);
+    if (shared) await enter(t, rows, joined);
     else adoptReplacement(migrateRows({ schema: 2, title: "Links", rows: [{ id: "r1", audioText: "One Two", visualText: "Old<br>New" }] }));
     if (view === "Writer") writer(t).flow.openVisual("r1");
     const target = document.querySelector(view === "Writer" ? ".wr-flow-visual-text" :
@@ -728,7 +728,7 @@ for (const shared of [false, true]) for (const fromWriter of [false, true]) {
     });
     adoptReplacement(doc);
     if (shared) {
-      assert.deepEqual(await hook.enterFrom(convertJoinHead(nativeBytes(doc)).state), { ok: true });
+      assert.deepEqual(await hook.enterFrom(nativeBytes(doc)), { ok: true });
       t.after(cleanSession);
     }
     const { clipboard, transfer } = visualClipboard();
@@ -797,7 +797,7 @@ for (const fromWriter of [false, true]) {
       adoptReplacement(doc);
       if (shared) {
         const bytes = nativeBytes(doc, native => assert.equal(native.commands.joinRow("r2", "r1", "").kind, "written"));
-        assert.deepEqual(await hook.enterFrom(convertJoinHead(bytes).state), { ok: true });
+        assert.deepEqual(await hook.enterFrom(bytes), { ok: true });
         t.after(cleanSession);
       }
       const { clipboard, transfer } = visualClipboard();
@@ -877,7 +877,7 @@ for (const field of ["visualText", "audioText"]) for (const fromWriter of [false
           joined(native);
           assert.equal(native.commands.joinRow("r4", "r3", " ").kind, "written");
         });
-        assert.deepEqual(await hook.enterFrom(convertJoinHead(bytes).state), { ok: true });
+        assert.deepEqual(await hook.enterFrom(bytes), { ok: true });
         t.after(cleanSession);
       }
       const { clipboard, transfer } = visualClipboard();

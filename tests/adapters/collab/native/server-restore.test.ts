@@ -7,8 +7,7 @@ import type { TestContext } from "node:test";
 import * as Y from "yjs";
 import { DB_NAME } from "../../../../collab-server/storage.ts";
 import type { HistoryWorkerReply, HistoryWorkerRequest } from "../../../../src/adapters/collab/native/history-worker-entry.ts";
-import { buildNativeRestoreUpdate } from "../../../../src/adapters/collab/native/restore.ts";
-import { open, seed, written } from "./restore-harness.ts";
+import { open, relaySeed, restoreUpdate, written } from "./restore-harness.ts";
 import { ORIGIN, serverHarness } from "./server-harness.ts";
 import { journalProbe } from "./server-journal-probe.ts";
 
@@ -18,7 +17,7 @@ async function setup(t: TestContext) {
   const kit = serverHarness(t);
   const run = kit.launch();
   const port = await run.port();
-  const { scriptId, owner, guest } = await run.createScriptWithCredentials(randomUUID(), seed({}, 1));
+  const { scriptId, owner, guest } = await run.createScriptWithCredentials(randomUUID(), relaySeed());
   assert.ok(owner && guest);
   const ownerToken = owner.token;
   const url = `scripts/${scriptId}/history/v1`;
@@ -43,9 +42,7 @@ async function setup(t: TestContext) {
     assert.equal(response.status, 200);
     return new Uint8Array(await response.arrayBuffer());
   }
-  const old = Y.createDocFromSnapshot(writer.session.ydoc, Y.decodeSnapshotV2(await marker(1)));
-  t.after(() => old.destroy());
-  const prepared = buildNativeRestoreUpdate(writer.session.ydoc, old);
+  const prepared = restoreUpdate(writer.session.ydoc, await marker(1));
   assert.ok(prepared);
   const update = prepared;
   function inspect<T>(read: (db: DatabaseSync) => T): T {
@@ -77,7 +74,7 @@ async function setup(t: TestContext) {
   };
 }
 
-test("owner restore reaches connected and reopened copies, keeps hidden Production records and marks the exact pre-image once", async t => {
+test("owner restore reaches connected and reopened copies, takes back later Production records and marks the exact pre-image once", async t => {
   const f = await setup(t);
   assert.equal((await f.run.owner(f.url + "/1/name", { method: "PUT", body: '"First draft"' }, f.owner.token)).status, 204);
   const generation = Number(f.stored()?.version_generation);
@@ -87,7 +84,7 @@ test("owner restore reaches connected and reopened copies, keeps hidden Producti
   await f.kit.until(() => [f.writer, f.peer].every(copy => copy.session.document().rows[0]?.status === "todo") || undefined);
   for (const { session } of [f.writer, f.peer]) {
     assert.deepEqual(session.document(), f.original);
-    assert.equal(session.ydoc.getMap<Y.Map<unknown>>("tags").get(f.tagId)?.get("removed"), true);
+    assert.equal(session.ydoc.getMap("tags").has(f.tagId), false);
   }
 
   const { cuts } = await f.list();
@@ -263,11 +260,9 @@ test("an engine no-op writes no head or history, including after the room unload
   const f = await setup(t);
   assert.equal((await f.commit()).status, 200);
   await f.kit.until(() => f.writer.session.document().rows[0]?.status === "todo" || undefined);
-  const original = Y.createDocFromSnapshot(f.writer.session.ydoc, Y.decodeSnapshotV2(await f.marker(1)));
-  t.after(() => original.destroy());
-  const snapshot = Y.snapshot(f.writer.session.ydoc);
-  assert.equal(Y.equalSnapshots(snapshot, Y.snapshot(original)), false);
-  const proposal = buildNativeRestoreUpdate(f.writer.session.ydoc, original);
+  const original = await f.marker(1), snapshot = Y.snapshot(f.writer.session.ydoc);
+  assert.equal(Y.equalSnapshots(snapshot, Y.decodeSnapshotV2(original)), false);
+  const proposal = restoreUpdate(f.writer.session.ydoc, original);
   assert.equal(proposal, null);
   const before = f.stored(), list = await f.list();
   f.peer.close();
@@ -284,15 +279,14 @@ test("an engine no-op writes no head or history, including after the room unload
 
 test("restore captures edits that are already live while their normal store is still pending", async t => {
   const f = await setup(t);
-  const original = Y.createDocFromSnapshot(f.writer.session.ydoc, Y.decodeSnapshotV2(await f.marker(1)));
-  t.after(() => original.destroy());
+  const original = await f.marker(1);
   f.run.send("hold");
   await f.kit.until(() => f.run.messages.includes("armed") || undefined);
   written(f.writer.session.commands.setField(statusField, "ready"));
   await f.kit.until(() => f.peer.session.document().rows[0]?.status === "ready" || undefined);
   assert.deepEqual((await f.list()).cuts.map(cut => cut.sequence), [2, 1]);
   const snapshot = Y.snapshot(f.writer.session.ydoc);
-  const bytes = buildNativeRestoreUpdate(f.writer.session.ydoc, original);
+  const bytes = restoreUpdate(f.writer.session.ydoc, original);
   assert.ok(bytes);
   assert.equal(f.journalRows().length, 1);
   assert.deepEqual(await (await f.commit({ snapshot, bytes })).json(), { kind: "restored" });
@@ -333,7 +327,7 @@ test("a clean restore after room unload serves the restored cut to the next pers
 
 test("an unseen collaborator at ID 1024 wins the same field when reconnecting after the restore", async t => {
   const f = await setup(t);
-  assert.ok(Y.decodeUpdate(f.update).structs.every(struct => struct.id.client === 2));
+  assert.ok(Y.decodeUpdate(f.update).structs.every(struct => struct.id.client === 1));
   const offline = f.peer.session.encodeState();
   f.peer.close();
   const detached = open(offline, 1024);

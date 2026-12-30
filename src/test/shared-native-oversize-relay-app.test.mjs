@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import test, { after } from "node:test";
 import { decodeStateVector, encodeStateVector, applyUpdate, Doc } from "yjs";
 import { bootApp, closeApp } from "./_app-boot.mjs";
@@ -6,6 +7,8 @@ import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { exportDocumentOf } from "../bootstrap/wiring/export-capture.ts";
 import { openDocument } from "../bootstrap/wiring/transition-owners.ts";
 import { buildSplitpageCopy } from "../adapters/formats/project-file.ts";
+import { documentToFormat4 } from "../adapters/collab/format4/convert.ts";
+import { readInvitationSeed } from "../adapters/collab/native/invitation-snapshot.ts";
 import { openNativeSession } from "../adapters/collab/native/session.ts";
 import { cells } from "../../tests/adapters/collab/native/helpers.ts";
 import { appendText, serverHarness, storedState } from "../../tests/adapters/collab/native/server-harness.ts";
@@ -51,13 +54,14 @@ test("offline uploads below the frame limit can merge to a larger head and still
   const reopened = currentDocument();
   assert.equal(reopened.rows[0].audioText, combined);
   assert.notEqual(reopened.docId, second.session.document().docId);
-  await run.provision(reopened.docId);
-  const fresh = kit.copy(port, {
-    kind: "document", document: reopened,
-    conversion: { cells, creation: reopened.docId, at: "2026-11-19T00:00:00Z", by: "writer" }
-  }, reopened.docId);
+  const created = await run.createScriptWithCredentials(randomUUID(), documentToFormat4(reopened, cells));
+  async function join(token) {
+    const { state } = await readInvitationSeed("ws://127.0.0.1:" + port, created.scriptId, token, t.signal);
+    return kit.copy(port, { kind: "state", state }, created.scriptId, token);
+  }
+  const fresh = await join(created.owner.token);
   await kit.until(() => fresh.relay.status().firstSyncDone && fresh.pending() === 0 || undefined);
-  const newPeer = kit.copy(port, undefined, reopened.docId);
+  const newPeer = await join(created.guest.token);
   await kit.until(() => newPeer.relay.status().firstSyncDone || undefined);
   assert.equal(newPeer.text(), combined);
   assert.deepEqual(fresh.session.commands.undo(), { kind: "unchanged" });
