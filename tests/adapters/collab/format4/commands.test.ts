@@ -92,12 +92,12 @@ test("headings and single, multiple and scene moves follow logical order", () =>
   assert.deepEqual(f.readRows(a)[1], { kind: "heading", id: "H", name: "Name" });
   assert(f.moveBlocks(a, ["A", "B"], "C"));
   assert.deepEqual(
-    f.readRows(a).map((r) => r.id),
+    shownOutline(a),
     ["A", "B", "C"],
   );
   assert(f.moveBlocks(a, ["B"], null));
   assert.deepEqual(
-    f.readRows(a).map((r) => r.id),
+    shownOutline(a),
     ["A", "C", "B"],
   );
   assert.equal(a.undo().kind, "written");
@@ -447,7 +447,10 @@ function scenes() {
   return [a, b] as const;
 }
 const outline = (s: f.Format4Session) => f.readRows(s).map((r) => (r.kind === "heading" ? "#" : "") + r.id);
-test("moving every beat out of a scene removes its heading in the same step, and one Undo restores both", () => {
+function shownOutline(s: f.Format4Session) {
+  return outline(s).filter((id, i, all) => !id.startsWith("#") || all[i + 1]?.startsWith("#") === false);
+}
+test("moving every beat out of a scene hides its heading in the same step, and one Undo restores both", () => {
   for (const [blocks, target, expected] of [
     [["C"], "B", ["#P", "A", "C", "B", "#R", "D"]],
     [["C"], null, ["#P", "A", "B", "#R", "D", "C"]],
@@ -457,7 +460,7 @@ test("moving every beat out of a scene removes its heading in the same step, and
     const [a, b] = scenes();
     const before = outline(a);
     assert(f.moveBlocks(a, blocks, target));
-    assert.deepEqual(outline(a), expected);
+    assert.deepEqual(shownOutline(a), expected);
     sync(a, b);
     assert.equal(a.undoManager.undoStack.length, 1);
     assert.equal(a.undo().kind, "written");
@@ -486,7 +489,7 @@ test("a peer moving a beat into a scene someone else empties keeps every beat, a
   assert(f.moveBlocks(a, ["C"], "P"));
   assert(f.moveBlocks(b, ["A"], "C"));
   assert.deepEqual(sync(a, b).map((r) => r.id), ["C", "B", "A", "D"]);
-  assert.deepEqual(outline(a), ["C", "#P", "B", "A", "#R", "D"]);
+  assert.deepEqual(outline(a), ["C", "#P", "B", "#Q", "A", "#R", "D"]);
   assert.equal(a.undo().kind, "written");
   sync(a, b);
   assert.deepEqual(outline(b), ["#P", "B", "#Q", "A", "C", "#R", "D"]);

@@ -14,7 +14,11 @@ remaining beat in that group. An empty group shows no header, and does not
 come back when a header below it is removed: those beats join the shown scene
 above. A deleted or archived beat that returns, by Undo, a restore or a put
 back, returns into its group. In Format 4 the hidden header stays in the
-script's order with its hidden beats. Removing the header below it moves them
+script's order with its hidden beats, whether the last shown beat was deleted,
+archived or moved out. A beat dropped above the next header lands above the
+hidden one, so it does not bring that scene back. The old engine keeps no
+hidden header: a beat restored after the last shown beat was moved out comes
+back without the scene. Removing the header below it moves them
 under the beats that joined the scene above, so the returning scene stands
 there and takes no beat that is not its own. In the old engine it stands above
 them and takes them. Undo of the removal puts the order back. One overlap
@@ -23,9 +27,17 @@ removes the header below it while another, who has not received that, adds a
 beat to it. The beat stays where it stood and joins the scene above, until the
 removal is undone.
 
-Three overlaps with removing the header below a deleted scene are accepted.
-Take Intro, Kitchen, Garden and Shed, with Kitchen's deletion on both copies:
+A header the person selects and deletes in Write is removed, not hidden. A beat
+of that scene put back from version history then stands where the header was, in
+the scene above. With no shown beat above that place, it stands at the start of
+the first shown scene, never above it.
 
+Four overlaps with removing the header below an emptied scene are accepted.
+Take Intro, Kitchen, Garden and Shed. In the first, Kitchen empties at the same
+moment; in the others, its deletion is on both copies:
+
+- One person deletes Kitchen's last beat or moves it out while another removes
+  Garden: Kitchen shows over Garden's beats.
 - One person removes Garden while another removes Shed: Kitchen shows again,
   over Shed's beats.
 - One person removes Garden while another adds or moves a beat to the end of

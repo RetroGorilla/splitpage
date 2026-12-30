@@ -351,13 +351,10 @@ export function moveBlocks(s: Format4Session, blocks: readonly Block[], target: 
   const { index, preceding } = insertion(s, rows, end, moving);
   if (openingId !== undefined && !allocateHeading(s, openingId, OPENING_SCENE_NAME, index)) return false;
   const moved = ids.map(id => orderEntry(id, (winner.get(id)?.count ?? 0) + 1, crypto.randomUUID()));
-  const kept = rows.filter(id => !moving.has(id)), at = rows.slice(0, end).filter(id => !moving.has(id)).length;
-  const still = headingsWithBeats([...kept.slice(0, at), ...ids, ...kept.slice(at)]);
   return structure(s, () => {
     s.roots.order.insert(index, [...preceding, ...moved]);
     if (openingId !== undefined) set(s, headingKey(openingId), "removed", false);
     for (const key of ids) if (key.startsWith("b:") && !get(s, key, "archived")) rescue(s, key.slice(2));
-    for (const key of filled) if (!still.has(key)) set(s, key, "removed", true);
   });
 }
 

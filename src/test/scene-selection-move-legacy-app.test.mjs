@@ -6,4 +6,4 @@ import { appSceneSelectionMoveTests } from "./_scene-selection-move.mjs";
 await bootApp();
 after(closeApp);
 
-await appSceneSelectionMoveTests("Legacy solo", "scene-move-legacy-", ["r1", "r2", "r3", "r4"]);
+await appSceneSelectionMoveTests("Legacy solo", "scene-move-legacy-", ["r1", "r2", "r3", "r4"], false);
