@@ -71,7 +71,8 @@ export function changeField(s: Format4Session, target: NativeFieldTarget, value:
   if (!clear && (name === "status" ? !rowStatusId(value) : name === "duration"
     ? typeof value !== "number" || normalizeBeatLength(value) !== value : typeof value !== "boolean")) return refuseRecord("value");
   const path = key + "/" + name, stored = s.roots.fields.get(path);
-  // why: Yjs cannot undo past a deleted key that was set again, so a restored beat keeps its key as false
+  // why: a restore writes false: if a deleted key is set again, that set is undone and a new edit clears redo,
+  // Yjs can no longer undo the deletion
   const next = name === "archived" ? !clear && value : clear ? undefined : value;
   if (name === "archived" ? !!stored === next : clear ? !s.roots.fields.has(path) : stored === next) return RECORD_UNCHANGED;
   structure(s, () => {

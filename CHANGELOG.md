@@ -6,10 +6,12 @@ What changed for a person using Splitpage, newest first. The format follows
 ## 0.9.3 — 2026-12-30
 
 This release closes more ways to lose work: words typed during a slow **Save
-As**, left out of pasted text or lost with a deleted B-roll line, pictures and
-attached files removed or overwritten by mistake, and the file kept for a shared
-script being overwritten. On phones, **Production**, **Post** and **Packaging**
-each have their own tab, and printed pages are clearer.
+As** or just before closing the desktop app, left out of pasted text or lost
+with a deleted B-roll line, B-roll shot details cleared by Undo in a shared
+script, pictures and attached files removed or overwritten by mistake, and the
+file kept for a shared script being overwritten. On phones, **Production**,
+**Post** and **Packaging** each have their own tab, and printed pages are
+clearer.
 
 ### Changed
 
@@ -20,8 +22,15 @@ each have their own tab, and printed pages are clearer.
   **Packaging** and **More**. Tap **Script** again to choose **Split** or
   **Write**. **Gear** and **B-roll** are in **Production**, and **Comments** and
   **Beat** are under **More**.
+- On a phone, **Write** now opens at the beat you are reading instead of the
+  end of the script, and going back without moving keeps your place.
 - Rows in the Production sheets are easier to read on small screens.
 - Printed scripts, shot lists and packing lists have a clearer layout.
+- **Print** on the B-roll sheet now prints only the shots that its search and
+  beat filter show, and says what is left out.
+
+**Importing**
+- Importing a table now says which columns it left out.
 
 **Speed**
 - Moving between beats, editing Visual text and scrolling **Present** on a phone
@@ -42,6 +51,9 @@ each have their own tab, and printed pages are clearer.
 **Words, pictures and files that could be lost**
 - Words typed while **Save As** is still writing are no longer left out when you
   switch scripts.
+- Desktop: closing or quitting right after typing no longer loses the last words
+  while the script is busy. A script that does not answer in time is asked about
+  first, as one that may have unsaved changes.
 - Desktop: saves stuck on a drive that does not answer no longer stop Splitpage
   from keeping your unsaved work for recovery.
 - Pasting formatted text into **Split** or **Write** keeps words such as "not"
@@ -65,6 +77,19 @@ each have their own tab, and printed pages are clearer.
 - Post now warns before you close or switch scripts while its Add form holds a
   file path or link and no asset name.
 
+**Undo**
+- In a shared script, undoing a B-roll line keeps the shot's **Filmed** mark,
+  note and other details when a co-writer added to it.
+- In a shared script, undoing a new owner no longer clears that person from
+  items and shots a co-writer assigned to them.
+- In a shared script, Undo after two people renamed the same B-roll shot no
+  longer clears its note, owner, location, props and **Filmed** mark, in the
+  B-roll list or in saved files.
+- In a shared script, words no longer stay highlighted after the comment on
+  them is undone.
+- Undo no longer skips a step after you restore a beat from the archive and
+  archive it again.
+
 **Saving, version history and app data**
 - A first Save or **Save As** that finishes while you are adding or replacing a
   picture, marking it up, importing or restoring a version no longer refuses or
@@ -86,6 +111,8 @@ each have their own tab, and printed pages are clearer.
 - A pasted video link gets its thumbnail without a click on the beat.
 - A picture the relay stored damaged is repaired on reconnect. This needs the
   relay to be updated too.
+- When two people close the same B-roll line at the same moment, its notes and
+  other details stay with the line, in the B-roll panel and in saved files.
 
 **Importing**
 - A damaged Word file is reported and your script stays as it was.
@@ -103,6 +130,14 @@ each have their own tab, and printed pages are clearer.
   finishes loading.
 
 **Writing, Present and printing**
+- Pasting a copied link, or a numbered list of links, into **Write** keeps the
+  titles instead of putting in the addresses, and a link pasted into a scene
+  heading there gives its title too.
+- Removing a scene header no longer puts its beats under a scene whose beats
+  you had all deleted or archived.
+- A B-roll shot now follows its prop when you delete the prop, add it again and
+  rename or merge it, keeps a renamed prop's last name after the prop is
+  deleted, and no longer switches props when an old name is tagged again.
 - Pasting cut beats in **Write** is no longer refused after you join beats or
   edit the text under a B-roll line.
 - **Replace** in **Write** moves past a scene heading that is already spelled
@@ -135,7 +170,8 @@ each have their own tab, and printed pages are clearer.
 - An update that cannot start is now reported instead of the app quitting
   without a word, and **Stay** cancels it at once.
 - Fixed an error from undo or clear while holding a label in picture markup, and
-  several small focus and layout faults.
+  several small focus and layout faults, such as **Tab** stopping on two beats
+  in the rundown.
 
 ### For relay operators
 - A relay on 0.9.2 keeps working with this version. Update it to stop pictures

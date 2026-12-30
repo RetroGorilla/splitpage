@@ -153,8 +153,8 @@ not know. Names that differ only in case or spaces make none. A comment's `assig
 included; when both changed it, or with no base, a set person stays.
 
 **An archived beat in Format 4** has `b:<id>/archived` set to `true`; `false` and a missing key both mean that it is
-not archived. A restore writes `false` instead of deleting the key, because Yjs cannot undo past a deleted key that was
-set again.
+not archived. A restore writes `false` instead of deleting the key: if a deleted key is set again, that second set is
+undone and a new edit then clears the redo list, Yjs can no longer undo the deletion.
 
 **A beat's length** (#179) is `rowSeconds(row)` (`src/core/production/timing.ts`):
 `rows[].lengthSeconds` when it is set, which replaces the estimate outright,

@@ -10,17 +10,21 @@ columns), **Write** (flowing narration), **Production** (on-set breakdown),
 
 - **Your words are safer** in a slow **Save As**, when you paste formatted text,
   use **Find and Replace** in **Write**, or delete a B-roll line.
-- **Desktop:** the file kept for a shared script is better protected from being
-  overwritten, also through a folder link or a slow drive.
+- **Undo** in a shared script no longer clears the B-roll details or owners that
+  a co-writer added.
+- **Links** pasted into **Write** keep their titles.
+- **Desktop:** closing right after typing keeps your last words, and the file
+  kept for a shared script is better protected from being overwritten.
 - **Pictures and attached files** are safer: a co-writer's thumbnail marks and
   files attached in a gallery are no longer lost in the cases found.
 - **Phones:** **Script**, **Production**, **Post** and **Packaging** sit along the
   bottom. Tap **Script** again to choose **Split** or **Write**, and find
-  **Comments** and **Beat** under **More**.
+  **Comments** and **Beat** under **More**. **Write** opens at the beat you are
+  reading.
 - **Printing** scripts, shot lists and packing lists is clearer, and the B-roll
-  sheet prints grouped as you see it.
-- **Imports** keep more of your text in the right place, and a damaged Word file
-  is reported instead of replacing your script.
+  sheet prints the grouping and filtered shots you see.
+- **Imports** keep more of your text in the right place, name the table columns
+  they left out, and report a damaged Word file.
 
 ## Quick start
 
@@ -177,7 +181,8 @@ who has what. **Items** lists all production tags. In **Gear**, add off-script
 gear or print a packing list for sign-off. Choose **Group gear or add in bulk**
 to group by beat or scene, or enter several items, one per line.
 **B-roll** lists shots from `B-roll:` lines and **Add a shot**. Group shots by
-beat, location or prop and mark them **Filmed** or **Reshoot**. The remaining
+beat, location or prop and mark them **Filmed** or **Reshoot**. **Print** on
+this sheet prints the shots its search and beat filter show. The remaining
 tabs are **Prep**, **Shoot** (by location) and **People** (**Add person**).
 
 Click any item or shot in **Production** or **Post** to open its Inspector: set
@@ -278,7 +283,8 @@ Writer's text size, apply to every open tab.
 `.docx`, `.txt`, `.csv` or plain Markdown starts an unsaved script without
 touching the source file. **File ▸ Version history…** keeps automatic local
 snapshots on this device before destructive actions (pre-upgrade snapshots stay
-under **Older history** for 90 days).
+under **Older history** for 90 days). From a table, Splitpage takes the Visual
+and Audio columns and says which other columns it left out.
 
 Replacing a script you never saved to a file does not lose your changes. After
 **File ▸ New script** they stay in the new script's **Version history**. After
