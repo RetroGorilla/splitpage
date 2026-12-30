@@ -72,6 +72,13 @@ const lost = {
   "the address of a blank link below a numbered list": [`1. ${A}\n2. ${B}\n${A}`, `<ol>${TWO}</ol><p>${copied(" ")}</p>`, [`1. ${link(A)}`, `2. ${link(B, B)}`, link(A)]],
   "an address that is the title of another link": [`1. ${A}\n2. ${B}`, `<ol>${items(copied(A, "https://example.com/other"), copied("Boats", B))}</ol>`, [`1. ${link(A)}`, `2. ${link(B, B)}`]],
   "a number on a line without a link": [`1. Tides ${A}\n5. He sits`, `<ul>${items(copied("Tides"), "He sits")}</ul>`, [`1. Tides ${link(A)}`, "5. He sits"], ["Write"]],
+  "a number that also starts its link's title": [`1. ${A}\n5. ${B}`, `<ol>${items(copied("Tides"), copied("5 boats to see", B))}</ol>`, [`1. ${link(A)}`, `5. ${link(B, B)}`]],
+  "an initial that also starts its link's title": [`1. ${A}\nA. ${B}`, `<ol>${items(copied("Tides"), copied("A plan", B))}</ol>`, [`1. ${link(A)}`, `A. ${link(B, B)}`]],
+  "a number on a bullet whose title starts with it": [`5. ${A}\nHe sits`, `<ul>${items(copied("5 boats to see"), "He sits")}</ul>`, [`5. ${link(A)}`, "He sits"], ["Write"]],
+  "a number 1. on the second line alone": [`Go\n1. ${A}`, `<ol>${items("Go", copied("Tides"))}</ol>`, ["Go", `1. ${link(A)}`]],
+  "a number 1. on every line but the first": [`Intro\n1. ${A}\n1. ${B}`, `<ol>${items("Intro", copied("Tides"), copied("Boats", B))}</ol>`, ["Intro", `1. ${link(A)}`, `1. ${link(B, B)}`]],
+  "a number 1. on the second of two lines with the same link": [`${A}\n1. ${A}`, `<ol>${items(copied("Tides"), copied("Tide tables"))}</ol>`, [link(A), `1. ${link(A)}`]],
+  "a number above a list that starts with the same link": [`1. ${A}\n${A}\n2. Go`, `<p>${copied("Tides")}</p><ol>${items(copied("Tides"), "Go")}</ol>`, [`1. ${link(A)}`, link(A), "2. Go"]],
   "a number behind a bullet": [`- 5. ${A}`, `<ul>${items(copied("Tides"))}</ul>`, [`- 5. ${link(A)}`]]
 };
 
