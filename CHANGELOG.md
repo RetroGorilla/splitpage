@@ -150,6 +150,8 @@ If you have shared a script with linked videos, read **Security** below.
   another tab.
 - A file that finishes loading late no longer ends a shared script you joined
   after choosing it.
+- A file opened from Windows while a tab is joining a shared script no longer
+  ends that shared session.
 - When a version is restored while pictures or picture marks are still being
   added, they stay out of the restored version and Splitpage says so.
 - A co-writer's new thumbnail appears as soon as it has downloaded, and marking
