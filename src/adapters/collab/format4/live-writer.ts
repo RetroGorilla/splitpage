@@ -16,7 +16,7 @@ import { encodeNativeEditStamp, nativeFlowPieces, writeNativeEditStamp } from ".
 import type { NativeEditStamp } from "../native/text-commands.ts";
 import { nativeGalleryOf, nativeWellFormed } from "../native/values.ts";
 import type { NativeWriterEdit } from "../native/writer-edit.ts";
-import { allocate, beforeBlock } from "./commands.ts";
+import { allocate, beforeBlock, headingsEmptiedBy, hiddenHeadingsAbove } from "./commands.ts";
 import { replaceGallery } from "./live-fields.ts";
 import { beatKey, headingKey, orderEntry } from "./order.ts";
 import { visible } from "./reader.ts";
@@ -139,10 +139,16 @@ function plan(s: Format4Session, script: StrandEditingScript, edit: NativeWriter
       });
     }
   }
+  const headings = new Set(edit.removeHeadings.map(headingKey));
   for (const id of edit.removeHeadings) {
     if (!script.reader.showsHeading(id)) return null;
-    writes.push(() => roots.fields.set(headingKey(id) + "/removed", true));
+    for (const key of hiddenHeadingsAbove(s, headingKey(id))) headings.add(key);
   }
+  if (edit.removeBeats.length) {
+    const added = order.flatMap((key, i) => additions.has(key) ? [{ key, before: order.slice(i + 1).find(id => visible(s, id)) ?? null }] : []);
+    for (const key of headingsEmptiedBy(s, new Set([...edit.removeBeats.map(beatKey), ...headings]), added)) headings.add(key);
+  }
+  for (const key of headings) writes.push(() => roots.fields.set(key + "/removed", true));
   for (const id of edit.removeComments) writes.push(() => roots.comments.get(id)?.set("removed", true));
   for (const [i, key] of order.entries()) {
     const row = additions.get(key);

@@ -357,6 +357,22 @@ function headingsWithBeats(rows: readonly string[]) {
   return filled;
 }
 
+export function headingsEmptiedBy(s: Format4Session, gone: ReadonlySet<string>, added: readonly { key: string; before: string | null }[]) {
+  const rows = [...s.order.ids()].filter(key => visible(s, key, true));
+  const filled = headingsWithBeats(rows);
+  for (const { key, before } of added) rows.splice(before === null ? rows.length : rows.indexOf(before), 0, key);
+  const still = headingsWithBeats(rows.filter(key => !gone.has(key)));
+  return [...filled].filter(key => !still.has(key) && !gone.has(key));
+}
+
+// why: two people can each delete one of a scene's last beats, and archived beats keep theirs, so a heading can
+// stand hidden above the removed one and would take over its beats
+export function hiddenHeadingsAbove(s: Format4Session, heading: string) {
+  const rows = [...s.order.ids()].filter(key => visible(s, key)), above: string[] = [];
+  for (let i = rows.indexOf(heading) - 1; rows[i]?.startsWith("h:"); i--) above.push(rows[i] as string);
+  return above;
+}
+
 export function createBeat(s: Format4Session, id: string, target: Block | null = null) {
   const before = target === null ? null : blockKey(s, target);
   if (!freshId(s, id) || (before !== null && !visible(s, before))) return false;
@@ -381,8 +397,9 @@ function allocateHeading(s: Format4Session, id: string, name: string, index: num
 }
 export function removeHeading(s: Format4Session, id: string, firstBeat?: string) {
   if (!s.roots.headings.has(id) || !visible(s, headingKey(id))) return false;
+  const hidden = hiddenHeadingsAbove(s, headingKey(id));
   return structure(s, () => {
     if (firstBeat) set(s, beatKey(firstBeat), "paraStart", true);
-    set(s, headingKey(id), "removed", true);
+    for (const key of [headingKey(id), ...hidden]) set(s, key, "removed", true);
   });
 }
