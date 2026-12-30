@@ -75,6 +75,7 @@ const RESOURCE_ROWS = {
     "#btn-split click/B", "#btn-flow-present click/B", "#btn-post click/B", "#btn-packaging click/B",
     "#doc-title mouseenter/B", "window resize/B", "window resize/B", "window scroll/B"
   ],
+  rowMenuEscape: ["document keydown/C"],
   cellReach: ["#rows mousedown/B"],
   insertionCaret: ["#rows beforeinput/B"],
   caretToolbar: ["window beforeinput/C", "#rows focusin/C", "#rows keydown/B", "#rows mousedown/B", "document selectionchange/B", "document mouseup/B", "document touchend/B", "window scroll/C", "window resize/B"],

@@ -1,4 +1,5 @@
 @media (max-width: 760px) {
       .gutter-btn.row-menu-item { height: 44px; }
-      .row-menu { left: auto; right: 0; }
+      /* why: a swipe past the end of a shortened menu would scroll the page and carry the menu under the bars */
+      .row-menu { left: auto; right: 0; overscroll-behavior: contain; }
 }

@@ -239,6 +239,54 @@ test("rowMenuKeydown: Escape closes the menus, returns focus to the button and s
   assert.equal(document.activeElement, more(0));
 });
 
+test("rowMenuKeydown: Escape closes a menu opened by a press, with the focus on its button, in the rows or nowhere", () => {
+  for (const from of [() => more(0), () => document.body, () => more(1)]) {
+    page(2);
+    toggleRowMenu(more(0), false);
+    const k = key(from(), "Escape");
+    assert.equal(rowMenuKeydown(k.event), true);
+    assert.equal(k.prevented(), true);
+    assert.equal(k.stopped(), true);
+    assert.equal(menu(0).hidden, true);
+    assert.equal(more(0).getAttribute("aria-expanded"), "false");
+    assert.equal(document.activeElement, more(0));
+  }
+});
+
+test("rowMenuKeydown: Escape is left alone with no menu open or from outside the rows, and Tab from the button keeps it open", () => {
+  page(1);
+  document.body.appendChild(document.createElement("input"));
+  assert.equal(rowMenuKeydown(key(more(0), "Escape").event), false);
+  toggleRowMenu(more(0), false);
+  const outside = key(document.querySelector("body > input") as Element, "Escape");
+  assert.equal(rowMenuKeydown(outside.event), false);
+  assert.equal(outside.prevented(), false);
+  assert.equal(rowMenuKeydown(key(more(0), "Tab").event), false);
+  assert.equal(menu(0).hidden, false);
+});
+
+test("toggleRowMenu: on a phone a menu longer than the room between the bars is shortened and moved into it", t => {
+  page(1);
+  const btn = more(0);
+  const m = menu(0);
+  const top = document.createElement("div");
+  top.className = "topbar";
+  top.getBoundingClientRect = () => ({ top: 0, bottom: 90 }) as DOMRect;
+  const bar = document.createElement("div");
+  bar.id = "phone-bar";
+  Object.defineProperty(bar, "offsetHeight", { configurable: true, value: 72 });
+  document.body.append(top, bar);
+  Object.defineProperty(window, "innerHeight", { configurable: true, value: 360 });
+  t.after(() => { Object.defineProperty(window, "innerHeight", { configurable: true, value: 600 }); });
+  m.getBoundingClientRect = () => {
+    const height = Math.min(274, parseFloat(m.style.maxHeight || "274"));
+    return { top: 178, bottom: 178 + height, height } as DOMRect;
+  };
+  toggleRowMenu(btn, false);
+  assert.equal(m.style.maxHeight, "182px");
+  assert.equal(m.style.translate, "0px -80px");
+});
+
 test("rowMenuKeydown: Tab closes the menus but leaves the event to the browser", () => {
   page(1);
   toggleRowMenu(more(0), true);

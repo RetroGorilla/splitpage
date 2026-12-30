@@ -177,6 +177,55 @@ expect Q('#file-conflict-modal').hidden && Q('#rows .row-menu:not([hidden])')!==
 eval Q('#rows .row-menu:not([hidden]) button').focus();true
 key Escape
 
+# Escape closes the beat ⋯ menu after a press too, and on a short phone screen the menu fits between the bars
+viewport 1100 900
+eval delete visualViewport.height;Q('#toast-host').style.display='none';window.openMenu=()=>Q('#rows .row-menu:not([hidden])');rowMore().scrollIntoView({block:'center',behavior:'instant'});frame()
+click #rows .row[data-id="r5"] .row-more
+wait openMenu()
+key Escape
+expect !openMenu() && document.activeElement===rowMore()
+viewport 740 360 mobile
+wait innerWidth===740
+eval window.between=()=>{const m=openMenu().getBoundingClientRect();return m.top>=Q('.topbar').getBoundingClientRect().bottom && m.bottom<=Q('#phone-bar').getBoundingClientRect().top};window.shown=action=>{const b=openMenu().querySelector('[data-action="'+action+'"]').getBoundingClientRect();return !!document.elementFromPoint(b.left+b.width/2,b.top+b.height/2)?.closest('[data-action="'+action+'"]')};window.place=at=>{scrollBy({top:rowMore().getBoundingClientRect().top-at,behavior:'instant'});return frame()};true
+still scrollY
+eval place(130)
+still scrollY
+click #rows .row[data-id="r5"] .row-more
+wait openMenu()
+still
+expect between() && shown('move-up') && openMenu().scrollHeight>openMenu().clientHeight
+shot row-menu-sideways
+eval window.from=openMenu().getBoundingClientRect();window.swipe=at=>({x:from.left+from.width/2,y:from.bottom-12-at});true
+touch start swipe(0)
+touch move swipe(60)
+touch move swipe(120)
+touch move swipe(180)
+touch end
+wait openMenu().scrollTop>0
+still openMenu().scrollTop
+eval window.page=scrollY;true
+touch start swipe(0)
+touch move swipe(60)
+touch move swipe(120)
+touch move swipe(180)
+touch end
+still scrollY
+shot row-menu-sideways-scrolled
+expect scrollY===page && between() && shown('delete-row')
+key Escape
+expect !openMenu() && document.activeElement===rowMore()
+viewport 360 640 mobile
+wait innerWidth===360
+still scrollY
+eval place(360)
+still scrollY
+click #rows .row[data-id="r5"] .row-more
+wait openMenu()
+still
+expect between() && shown('move-up') && shown('delete-row')
+shot row-menu-small-phone
+key Escape
+
 viewport 1100 900
 eval delete visualViewport.height;true
 jsclick #btn-write
