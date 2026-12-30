@@ -14,6 +14,7 @@ const A = "https://example.com/tides", B = "https://example.com/boats";
 const link = (text, href = A) => `<a href="${href}" target="_blank" rel="noopener">${text}</a>`;
 const copied = (text, href = A) => `<a href="${href}">${text}</a>`;
 const items = (...texts) => texts.map(text => `<li>${text}</li>`).join("");
+const FILM = "https://example.com/Alien_(film)";
 const TWO = items(copied("Tides"), copied("Boats", B));
 const TITLES = [`1. ${link("Tides")}`, `2. ${link("Boats", B)}`];
 const page = index => `https://example.com/p${index}`;
@@ -39,6 +40,8 @@ const kept = {
     [`1. ${link("Tides")} 5 times`, `2. ${link("Boats", B)}`]],
   "with the same link twice": [`1. ${A}\n2. ${A}`, `<ol>${items(copied("Tides"), copied("Tide tables"))}</ol>`, [`1. ${link("Tides")}`, `2. ${link("Tide tables")}`]],
   "with titles and addresses": [`1. [Tides](${A})\n2. Boats (${B})`, `<ol>${TWO}</ol>`, TITLES],
+  "with addresses in brackets that end in a bracket": [`1. Alien (${FILM})\n2. Boats (${B})`, `<ol>${items(copied("Alien", FILM), copied("Boats", B))}</ol>`,
+    [`1. ${link("Alien", FILM)}`, TITLES[1]]],
   "with letters": [`a. ${A}\nb. ${B}`, `<ol type="a">${TWO}</ol>`, [`a. ${link("Tides")}`, `b. ${link("Boats", B)}`]],
   "with Roman numerals": [`i. ${A}\nii. ${B}`, `<ol type="i">${TWO}</ol>`, [`i. ${link("Tides")}`, `ii. ${link("Boats", B)}`]],
   "with a number set on an item": [`1. ${A}\n7. ${B}`, `<ol><li>${copied("Tides")}</li><li value="7">${copied("Boats", B)}</li></ol>`, [`1. ${link("Tides")}`, `7. ${link("Boats", B)}`]],
@@ -51,6 +54,7 @@ const kept = {
 };
 
 const lost = {
+  "a word beside an address that ends in a bracket": [`Not ${FILM}`, copied("Alien", FILM), [`Not ${link(FILM, FILM)}`]],
   "a numbered script line": [`5. ${A}`, `<p>${copied("Tides")}</p>`, [`5. ${link(A)}`]],
   "a numbered script line above a list": [`5. ${A}\n1. ${B}`, `<p>${copied("Tides")}</p><ol>${items(copied("Boats", B))}</ol>`, [`5. ${link(A)}`, `1. ${link(B, B)}`]],
   "a numbered script line with words": [`5. Open on ${A}`, `<p><b>Open</b> on ${copied("Tides")}</p>`, [`5. Open on ${link(A)}`]],
