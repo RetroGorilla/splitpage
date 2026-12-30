@@ -262,6 +262,7 @@ export function joinBeats(s: Format4Session, upper: string, lower: string, glue 
         for (const p of b.slice().reverse()) p.text.delete(p.marker, 1);
         put(last.text, last.end, glue, glueMarks);
         continueTags(last.text, last.end + glue.length, delta(b), continued);
+        recordCommentCopy(s, lower, upper, "narration", [], last.text, last.end, last.end);
       } else {
         let end = last.end;
         range(b, 0, size(b), (t, start, n) => {

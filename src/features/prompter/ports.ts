@@ -38,6 +38,8 @@ export interface PrompterPorts {
   readonly updateBeatReadout: () => void;
   readonly setPrompterMirror: (value: boolean) => void;
   readonly setPrompterFlip: (value: boolean) => void;
+  readonly setPrompterUnderlines: (value: boolean) => void;
+  readonly underlines: () => boolean;
   readonly setPrompterBeatMode: (value: boolean) => void;
   readonly setPrompterControlsHidden: (value: boolean) => void;
   readonly seekBeat: (target: PrompterSeek) => void;

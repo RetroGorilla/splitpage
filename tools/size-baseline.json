@@ -79,7 +79,7 @@
 
     {"file":"src/features/collaboration/shared-popover.ts","function":"mountSharedPopover","lines":425},
 
-    {"file":"src/features/comments/comments.ts","lines":1308},
+    {"file":"src/features/comments/comments.ts","lines":1296},
 
     {"file":"src/features/common/mark-editor.ts","function":"createMarkEditor","lines":510},
 
@@ -93,7 +93,7 @@
 
     {"file":"src/features/packaging/board.ts","function":"createPackagingBoard","lines":306},
 
-    {"file":"src/features/prompter/prompter.ts","lines":1704},
+    {"file":"src/features/prompter/prompter.ts","lines":1674},
 
     {"file":"src/features/rows/render.ts","lines":1298},
 

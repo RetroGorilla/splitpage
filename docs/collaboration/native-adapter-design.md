@@ -56,6 +56,13 @@ are stored apart, and copies and deletes the lower Visual when it has content. R
 follow retained items through splits, moves and adjacent joins. A removed cell cannot supply a
 caret for a new copy.
 
+Every join stores one small field entry on the lower beat per cell (`comment-copy-narration`, and `comment-copy-visual`
+when the Visual had content): the upper beat's ID and which letters were copied where. A comment being written
+while the join arrives follows its words through it. A comment that has no mark left and whose stored beat is not
+shown is read as belonging to the beat that beat was joined into, through further joins, and its card says "No
+longer marked in script" while the quoted words are still there. "Deleted beat" is left for a beat that was deleted,
+or was joined into one deleted later.
+
 Local typing groups until an explicit word boundary or a structural command. For a copy join,
 Undo checks the copied destination and Redo checks the restored source. Relative bounds, length,
 formatted content and local authorship guard just those ranges. An edit elsewhere leaves the

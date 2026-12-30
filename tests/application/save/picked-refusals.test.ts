@@ -238,9 +238,8 @@ const WAITS: Readonly<Partial<Record<Stage, Readonly<Partial<Record<Event, Endin
   "createWritable": { ...COMMON, ...FAILING },
   "write": { ...COMMON, ...FAILING },
   "lock": { ...COMMON, "the step fails": ["refused", { failed: BUSY }], "the picked file opens and the step fails": OPEN, "the picked file changes and the step fails": CHANGED },
-  // why: nothing has compared a file opened during the last read with the picked one, so it counts as the picked one
   "last read": {
-    ...COMMON, "a different file opens": OPEN, "the picked file changes": CHANGED_AT_CLOSE, "the picked file opens and changes": CHANGED_AT_CLOSE,
+    ...COMMON, "the picked file changes": CHANGED_AT_CLOSE, "the picked file opens and changes": CHANGED_AT_CLOSE,
     "the step fails": CHANGED_AT_CLOSE, "the picked file opens and the step fails": CHANGED_AT_CLOSE
   },
   "close": {
@@ -312,6 +311,26 @@ for (const stage of Object.keys(WAITS) as Stage[]) {
     assert.deepEqual(h.kept, []);
     assert.equal(h.disk.text, landed ? CAPTURED : "On disk.");
     assert.deepEqual(h.toasts, landed ? ["Saved the previous script to " + NAME] : []);
+  });
+}
+
+for (const [during, happens, outcome, why] of [
+  ["the picked file opens", (h: Saving) => { h.state.home = h.homeOn(h.disk); }, "cancelled", "open"],
+  ["the picked file opens and changes", (h: Saving) => { h.changeOnDisk(); h.state.home = h.homeOn(h.disk); }, "refused", "changed"],
+  ["the picked file changes", (h: Saving) => { h.changeOnDisk(); }, "refused", "changed"],
+  ["a third file opens", (h: Saving) => { h.state.home = h.homeOn({ text: "Third.", lastModified: 1 }, "third.md"); }, "saved", null],
+  ["the new script is left for one with no file", (h: Saving) => { h.state.home = NO_HOME; }, "saved", null]
+] as const) {
+  test("a different file opens during the last read and " + during + " while the two are compared", { timeout: 5000 }, async () => {
+    const h = saveHeldAt("last read", "browser");
+    let compared = 0, onDisk = "";
+    h.onSameEntry(async () => { if (++compared === 1) { happens(h); onDisk = h.disk.text; } });
+    const result = await h.run(() => { EVENTS["a different file opens"](h); });
+    assert.ok(compared >= 1, "setup: the opened file was compared");
+    assert.equal(result.kind, outcome);
+    assert.deepEqual(h.kept.map(([, , , reason]) => reason), why === null ? [] : [why]);
+    assert.equal(h.disk.text, why === null ? CAPTURED : onDisk);
+    assert.equal(h.log.includes("commit"), why === null);
   });
 }
 

@@ -1,0 +1,27 @@
+# Present's Underlines switch on a phone-width screen (#2942): the button is in the bar, on the screen,
+# reachable by a real tap, and switches the comment and tag underlines.
+open
+viewport 390 844 mobile
+goto /index.html
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;const text='Read <span class="cmt-anchor" data-cmt="c1">these open words</span> with <u>your own underline</u> past the <span class="tag-anchor" data-tag-cat="prop" data-tag-name="Camera" contenteditable="false">Camera</span>.';F.openFile(new File([JSON.stringify({schema:2,title:'Present underlines',rows:[{id:'r1',audioText:text,visualText:''}],comments:[{id:'c1',rowId:'r1',field:'audioText',anchorId:'c1',body:'Note',quotedText:'words',author:'Ann',createdAt:'2026-12-10T10:00:00.000Z',resolved:false,replies:[]}]})],'underlines.splitpage'));true
+wait F.state().title === 'Present underlines'
+eval window.Q=s=>document.querySelector(s);window.line=s=>Q('#prompter-content '+s);window.deco=el=>getComputedStyle(el).textDecorationLine;window.on=()=>Q('#pp-underlines').getAttribute('aria-pressed');window.hit=id=>{const b=Q(id),r=b.getBoundingClientRect(),at=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return r.left>=0&&r.right<=innerWidth&&r.bottom<=innerHeight&&b.contains(at)};true
+jsclick #btn-present
+wait !Q('#prompter').hidden && line('.cmt-anchor')
+eval document.querySelectorAll('#toast-host .toast').forEach(t=>t.dismiss());true
+wait !Q('#toast-host .toast')
+still
+expect on() === 'true'
+expect hit('#pp-underlines')
+expect hit('#pp-mirror') && hit('#pp-flip') && hit('#pp-close')
+expect deco(line('.cmt-anchor')) === 'underline'
+shot 2942-phone-on
+
+click #pp-underlines
+wait on() === 'false'
+expect deco(line('.cmt-anchor')) === 'none'
+expect getComputedStyle(line('.tag-anchor')).boxShadow === 'none'
+expect deco(line('u')) === 'underline'
+mouse hover ({x:195,y:100})
+shot 2942-phone-off

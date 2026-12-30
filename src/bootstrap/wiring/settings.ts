@@ -68,6 +68,7 @@ function writerSizePreference(): number | null { return preferences().writerSize
 const prompterSwitches: SettingsPorts["prompter"] = {
   mirror: (value) => { prompterControls()?.setPrompterMirror(value); },
   flip: (value) => { prompterControls()?.setPrompterFlip(value); },
+  underlines: (value) => { prompterControls()?.setPrompterUnderlines(value); },
   beatMode: (value) => { prompterControls()?.setPrompterBeatMode(value); }
 };
 

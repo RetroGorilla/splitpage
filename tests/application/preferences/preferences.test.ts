@@ -260,6 +260,17 @@ test("the prompter's three switches read on only for 1 and store 1 or 0", () => 
   assert.equal(prefs.prompterFlag("prompterMirror"), false);
 });
 
+test("the prompter's underlines read on unless 0 is stored", () => {
+  const { prefs, storage, announced } = setup();
+  assert.equal(prefs.prompterFlag("prompterUnderlines"), true);
+  assert.equal(prefs.nameOf("splitpage-prompter-underlines"), "prompterUnderlines");
+  prefs.setPrompterFlag("prompterUnderlines", false);
+  assert.equal(prefs.prompterFlag("prompterUnderlines"), false);
+  assert.deepEqual(announced, [{ key: "splitpage-prompter-underlines", value: "0" }]);
+  storage.items.set("splitpage-prompter-underlines", "no");
+  assert.equal(prefs.prompterFlag("prompterUnderlines"), true);
+});
+
 test("the script zoom reads 1 unless a value in range is stored, rounds writes and removes the default", () => {
   const { prefs, storage, announced } = setup();
   assert.equal(prefs.scriptScale(), 1);
@@ -335,6 +346,7 @@ test("the settings carried by Export app data keep their names, keys, order and 
     ["prompterMirror", "splitpage-prompter-mirror"],
     ["prompterFlip", "splitpage-prompter-flip"],
     ["prompterSceneMode", "splitpage-prompter-scene-mode"],
+    ["prompterUnderlines", "splitpage-prompter-underlines"],
     ["prompterColor", "splitpage-prompter-color"],
     ["rundownMin", "splitpage-rundown-min"],
     ["videoThumbs", "splitpage-video-thumbs"],
@@ -610,7 +622,7 @@ test("comments writes still announce when storage is unavailable", () => {
 
 test("app data owns comments sort validation, announces imports and preserves the export bytes", () => {
   const { prefs, storage, announced } = setup();
-  assert.equal(JSON.stringify(prefs.appDataExport(settingsAppData())), '{"onboarding":null,"tourDone":null,"commentAuthor":null,"writerSize":null,"taggingHelpDismissed":null,"autosave":null,"commentsSort":null,"panelGrouping":null,"theme":null,"clock":null,"personColor":null,"defaultWpm":null,"hideShot":null,"prompterMirror":null,"prompterFlip":null,"prompterSceneMode":null,"prompterColor":null,"rundownMin":null,"videoThumbs":null,"tagIcons":null,"compactBeats":null,"scriptScale":null,"tableColumnLayouts":null,"workspaceViews":null}');
+  assert.equal(JSON.stringify(prefs.appDataExport(settingsAppData())), '{"onboarding":null,"tourDone":null,"commentAuthor":null,"writerSize":null,"taggingHelpDismissed":null,"autosave":null,"commentsSort":null,"panelGrouping":null,"theme":null,"clock":null,"personColor":null,"defaultWpm":null,"hideShot":null,"prompterMirror":null,"prompterFlip":null,"prompterSceneMode":null,"prompterUnderlines":null,"prompterColor":null,"rundownMin":null,"videoThumbs":null,"tagIcons":null,"compactBeats":null,"scriptScale":null,"tableColumnLayouts":null,"workspaceViews":null}');
   for (const commentsSort of ["unknown", "Recent", "", 1, null]) {
     assert.deepEqual(prefs.appDataImport({ commentsSort }, []), []);
   }
