@@ -27,7 +27,7 @@ export interface DesktopMount extends DesktopHandOff {
 
 export interface DesktopPorts {
   readonly entry: DocumentEntryAdmission;
-  readonly opening: Pick<DocumentOpeningActivity, "track" | "protect">;
+  readonly opening: Pick<DocumentOpeningActivity, "track" | "chosen" | "protect">;
   readonly running: () => boolean;
   readonly shell: () => DesktopShell | null;
   readonly canOpenPrompterInBrowser: () => boolean;

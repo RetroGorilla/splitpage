@@ -53,7 +53,8 @@ export interface DocumentOpeningActivity {
   readonly track: <T>(work: () => T) => T;
   readonly openingPending: () => boolean;
   readonly bytesRead: (kind?: "automatic") => OpeningTicket;
-  readonly protect: (kind?: "automatic") => OpeningProtection;
+  readonly chosen: () => () => boolean;
+  readonly protect: (kind?: "automatic", endsLaterSession?: () => boolean) => OpeningProtection;
 }
 
 export interface OpeningTicket {
