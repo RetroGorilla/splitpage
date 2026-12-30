@@ -3,7 +3,7 @@ import { archivedBeats } from "../../../core/document/archive.ts";
 import { BROLL_EDIT_FIELDS, BROLL_NAME_MAX, BROLL_PROP_NAME_MAX, newBrollShot, normalizeBrollProps } from "../../../core/document/broll.ts";
 import type { BrollUnmergedEdit } from "../../../core/document/broll.ts";
 import { noFreeze } from "../../../core/document/freeze.ts";
-import { ensureTagIds, isTagId, isTagRepeatName, normalizeTagName, registryKey, TAG_STATUS_IDS, unmergedTagEdits } from "../../../core/document/tags.ts";
+import { ensureTagIds, isTagId, normalizeTagName, registryKey, TAG_STATUS_IDS, unmergedTagEdits } from "../../../core/document/tags.ts";
 import { hasLoneSurrogate, typedText, settledNames } from "../../../core/document/text-policy.ts";
 import type { DocumentShape, DocumentShot, DocumentTag, UnmergedTagEdit } from "../../../core/document/validated.ts";
 import { applyBrollRecords, brollInCell, planBrollRecordsInState } from "../../../core/production/broll.ts";
@@ -15,7 +15,7 @@ import { toPlainText } from "../../../core/text/projections.ts";
 import type { Run } from "../../../core/text/runs.ts";
 import type { NativeRoots } from "./roots.ts";
 import { NATIVE_TAG_FIELDS, nativeTagCopied, nativeTagCounter, nativeTagFields, readNativeTagAlternatives } from "./tag-fields.ts";
-import { decodeNativeValue, nativeFieldKey, sameNativeValue } from "./values.ts";
+import { sameNativeValue } from "./values.ts";
 import { nativeBrollClaims, nativeBrollMembers } from "./broll-claims.ts";
 
 interface RegistryCellRow {
@@ -299,23 +299,6 @@ function hydrateTagAlternatives(tag: DocumentTag, tags: NativeRoots["tags"], peo
   else delete tag.unmergedEdits;
 }
 
-// why: someone can label words again while a co-writer deletes their item, and a live label keeps its item's details
-function keepDeletedDetails(tag: DocumentTag, tags: NativeRoots["tags"], people: ReadonlySet<string>): void {
-  if (!isTagRepeatName(tag.name)) return;
-  let last = "";
-  for (const [id, record] of tags) {
-    const read = (field: string) => decodeNativeValue(record.get(nativeFieldKey(field)))?.value;
-    if (!(record instanceof Y.Map) || record.get("removed") !== true || registryKey(tag.cat, tag.name) !== registryKey(String(read("cat")), read("name"))) continue;
-    const place = String(record.get("rank")) + " " + id;
-    if (place < last) continue;
-    last = place;
-    for (const field of nativeTagFields) {
-      const value = read(field);
-      if (typeof value === "string" && (field !== "owner" || people.has(value))) tag[field] = value;
-    }
-  }
-}
-
 export function projectNativeTags(stored: DocumentShape["productionTags"], roots: Pick<NativeRoots, "people" | "tags" | "tagKeys" | "shots">, people: ReadonlySet<string>) {
   const tagsRemoved = hasRemoved(roots.tags) || stored.some(tag => tag && !tag.name);
   if (tagsRemoved) {
@@ -369,10 +352,7 @@ export function projectNativeRegistries(document: DocumentShape, roots: Pick<Nat
     ?? missingRegistryTags(document.rows, published, nativeRegistryProduction(readRows()).readers);
   if (derived.length) {
     ensureTagIds([...stored, ...derived]);
-    for (const tag of derived) {
-      keepDeletedDetails(tag, roots.tags, people);
-      hydrateTagAlternatives(tag, roots.tags, people);
-    }
+    for (const tag of derived) hydrateTagAlternatives(tag, roots.tags, people);
   }
   const groups = retired.length ? followRetired(retired, stored, derived, folds, roots) : folds;
   // why: a surviving keyed line seeds its default shot on core reload; unkeyed lines have their own command path

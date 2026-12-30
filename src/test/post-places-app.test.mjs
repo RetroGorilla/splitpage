@@ -13,7 +13,9 @@ import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { sharedUndoRoute } from "../bootstrap/wiring/undo.ts";
 import { closeWorkspace, openWorkspace, openWorkspaceInspector } from "../bootstrap/wiring/ports/workspace.ts";
 import { registryKey, tagRepeatName } from "../core/document/tags.ts";
-import { addTagItem, bulkDeleteSelected, deleteTagFromList, openProductionPanel, toggleCardSelection } from "../features/tags/panels.ts";
+import { openFormat4LiveSession } from "../adapters/collab/format4/live-session.ts";
+import { applyNativePeerUpdate } from "../adapters/collab/native/peer-update.ts";
+import { addTagItem, bulkDeleteSelected, openProductionPanel, removeTagLabel, toggleCardSelection } from "../features/tags/panels.ts";
 import { BEATS_MIME, buildBeatPayload } from "../features/clipboard/beat-clip.ts";
 import { setCellSelection } from "../features/common/cell-selection.ts";
 
@@ -29,12 +31,18 @@ const source = (cat = "vfx") => ({
 
 async function share(t) {
   const { ports, errors } = sharedAppPorts();
-  assert.deepEqual(await enterSharedSession(ports, (doc, failed) => openNativeEditor(ports, doc, failed).backend), { ok: true });
+  let native;
+  assert.deepEqual(await enterSharedSession(ports, (doc, failed) => {
+    const opened = openNativeEditor(ports, doc, failed);
+    native = opened.native;
+    return opened.backend;
+  }), { ok: true });
   t.after(() => {
     closeWorkspace();
     if (sharedSession()) assert.deepEqual(leaveRunningSharedSession(), { ok: true });
     assert.deepEqual(errors, []);
   });
+  return native;
 }
 
 const rows = () => [...document.querySelectorAll("#workspace tr.srow")];
@@ -420,26 +428,35 @@ test("a beat pasted from another script brings its effect's own details beside o
   assert.deepEqual(doc.productionTags.filter(tag => tag.name === "rapi").map(tag => [tag.notes, tag.status]), [["ours", "have"]]);
 });
 
-for (const mode of ["solo", "shared"]) for (const bulk of [false, true]) {
-  test(`${mode}: ${bulk ? "a bulk delete" : "Delete"} of a row takes the leftovers hidden behind it, in one Undo step`, { timeout: 20000 }, async t => {
-    const doc = source(), name = seed => tagRepeatName("vfx", "rapi", seed);
-    doc.rows[1].visualText = "a " + label(name("live"), "rapid zoom") + " here";
-    for (const row of [doc.rows[0], doc.rows[2]]) row.visualText = "none";
-    const item = (seed, details) => ({ id: "t_" + seed, cat: "vfx", name: name(seed), notes: "Keep it fast", ...details });
-    doc.productionTags = [item("one"), item("two"), item("three"), item("four"), item("live", { notes: "Live" }), { id: "t_lut", cat: "vfx", name: "LUT grade" }];
+for (const [order, mine, theirs] of [["higher", 3101, 3102], ["lower", 3102, 3101]]) {
+  test(`a co-writer's changes to an effect survive a bulk delete of an equal one, the co-writer's id is ${order}`, async t => {
+    const doc = source(), second = tagRepeatName("vfx", "rapi", "second");
+    doc.rows[1].visualText = "a " + label(second, "rapid zoom") + " here";
+    doc.rows[2].visualText = "none";
+    doc.productionTags.push({ id: "t_second", cat: "vfx", name: second, notes: "Keep it fast" });
     openSolo(t, doc);
     t.after(closeWorkspace);
-    if (mode === "shared") await share(t);
+    const app = await share(t);
+    const peer = openFormat4LiveSession({ kind: "state", state: app.encodeState() }, { actor: "Ben", sanitize: String });
+    t.after(peer.close);
+    app.ydoc.clientID = mine;
+    peer.ydoc.clientID = theirs;
     openProductionPanel();
-    const cards = () => [...document.querySelectorAll("#production-list .tag-entity")].map(card => card.dataset.key);
-    const before = structuredClone(currentDocument().productionTags), shown = cards().find(key => /rapi/.test(key) && key !== registryKey("vfx", name("live")));
-    assert.equal(cards().length, 3, "the four leftovers show as one row");
-    if (bulk) { toggleCardSelection(shown); bulkDeleteSelected(); } else deleteTagFromList(shown);
+    removeTagLabel(registryKey("vfx", second));
     await Promise.resolve();
-    assert.deepEqual(currentDocument().productionTags.map(tag => tag.name).sort(), ["LUT grade", name("live")].sort());
-    undo();
+    const fields = { status: "have", path: "ben.mov", notes: "Ben's note" };
+    const place = { cat: "vfx", name: second, rowId: "r2", field: "visualText", ordinal: 0 };
+    assert.equal(peer.commands.changeRegistry({ kind: "updatePlaces", places: [place], tags: [], fields }).kind, "written");
+    toggleCardSelection(registryKey("vfx", "rapi"));
+    bulkDeleteSelected();
     await Promise.resolve();
-    assert.deepEqual(currentDocument().productionTags, before);
+    assert.equal(currentDocument().productionTags.some(tag => tag.name === "rapi"), false);
+    const [ours, bens] = [app.encodeState(), peer.encodeState()];
+    assert.equal(applyNativePeerUpdate(app, bens), true);
+    assert.equal(applyNativePeerUpdate(peer, ours), true);
+    assert.deepEqual(app.document(), peer.document(), "copies agree");
+    const { status, path, notes } = app.document().productionTags.find(tag => tag.name === second) ?? {};
+    assert.deepEqual({ status, path, notes }, fields);
   });
 }
 

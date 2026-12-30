@@ -78,9 +78,9 @@ in owner, notes or path that another item of the same words does not say too. On
 item with a plain name stays under "Not in the script", since a person may have added it by hand. A repeat's name keeps
 60 characters of the words, so an item whose words may have been cut is never hidden either.
 
-Deleting an item from a list also deletes the leftovers that only it was hiding (`withHiddenPlaces`), in one Undo step.
-When a co-writer labels the words of such a leftover at the same moment, the label keeps the item's details: the reader
-takes them from the deleted record (`keepDeletedDetails` in `src/adapters/collab/native/registry-projection.ts`).
+Deleting an item from a list deletes only that item, because a co-writer may be working on one hidden behind it. So after
+"Tag all" and removing every label, one row shows, and deleting it shows the next leftover: Delete may be needed once for
+each.
 
 A leftover keeps the details it had. After the other item's file or note changes it no longer says the same, so it shows
 under "Not in the script", and tagging its words again returns to the old details. Tests:

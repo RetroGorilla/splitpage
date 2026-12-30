@@ -159,8 +159,8 @@
         "src/test/shared-native-record-refusal-parity-app.test.mjs"
       ],
       "file": "src/features/tags/panels.ts",
-      "find": "  if (!sharedRegistryLife()) (ports as TagPanelPorts).selection.clear();\n  if (removeTags(items, labelled.length > 0, all => deleteTagsCommand(",
-      "replace": "  (ports as TagPanelPorts).selection.clear();\n  if (removeTags(items, labelled.length > 0, all => deleteTagsCommand("
+      "find": "  if (!sharedRegistryLife()) (ports as TagPanelPorts).selection.clear();\n  if (removeTags(items, labelled.length > 0, () => deleteTagsCommand(",
+      "replace": "  (ports as TagPanelPorts).selection.clear();\n  if (removeTags(items, labelled.length > 0, () => deleteTagsCommand("
     },
     {
       "label": "removing a shared tag with no mentions omits the zero-count notice",

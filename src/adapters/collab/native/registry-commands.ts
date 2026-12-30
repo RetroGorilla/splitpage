@@ -32,7 +32,7 @@ import { NATIVE_SHOT_PROPS, OBSOLETE_SHOT_PROPS, newNativeShotProps } from "./sh
 import { encodeNativeEditStamp, nativeAvailability, writeNativeEditStamp } from "./text-commands.ts";
 import type { NativeEditStamp } from "./text-commands.ts";
 import { decodeNativeValue, encodeNativeValue, mintNativeId, mintNativeTagId, nativeFieldKey, recordBag, sameNativeValue } from "./values.ts";
-import { filledNativeTagFields, NATIVE_TAG_COPIED, NATIVE_TAG_FIELDS, nativeTagAlternativesKey, nativeTagCounter, nativeTagCounterKey, nativeTagFields, storedNativeTagAlternatives } from "./tag-fields.ts";
+import { NATIVE_TAG_COPIED, NATIVE_TAG_FIELDS, nativeTagAlternativesKey, nativeTagCounter, nativeTagCounterKey, nativeTagFields, storedNativeTagAlternatives } from "./tag-fields.ts";
 
 type Collection = "people" | "tags" | "shots";
 type Fields = Readonly<Record<string, unknown>>;
@@ -718,7 +718,7 @@ function set(script: NativeEditingScript, collection: Collection, ids: readonly 
         if (Object.hasOwn(owned, "name") && !rename) return refuseRecord("value");
         const created = createMentioned(script, mentioned, entries);
         if (typeof created !== "string") return created;
-        planCreatedTagFields(writes, script.roots.tags, created, { ...filledNativeTagFields(mentioned), ...owned });
+        planCreatedTagFields(writes, script.roots.tags, created, owned);
         if (rename) writes.push(...planNativePropRenames(script, [{ cat: mentioned.cat, from: mentioned.name, to: String(owned.name) }], created));
         continue;
       }
@@ -773,7 +773,7 @@ function updateTags(script: NativeEditingScript, tags: unknown, fields: unknown,
     }
     const created = add({ ...defaults("tags"), cat, name });
     if (typeof created !== "string") return created;
-    planCreatedTagFields(writes, root, created, { ...filledNativeTagFields(tag), ...owned, ...(cycle ? { status: nextTagStatus(tag?.status ?? "needed") } : {}) });
+    planCreatedTagFields(writes, root, created, { ...owned, ...(cycle ? { status: nextTagStatus("needed") } : {}) });
   }
   return planWrites(writes);
 }

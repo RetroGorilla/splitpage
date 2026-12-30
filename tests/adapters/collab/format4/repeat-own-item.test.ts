@@ -214,37 +214,6 @@ for (const file of [true, false]) test(`a live label keeps its item when the fir
   });
 });
 
-for (const fields of [{}, { path: "fx/ben.mov" }, { status: "have", owner: "p1" }]) for (const later of [false, true]) {
-  test(`a leftover someone labels again${Object.keys(fields).map(field => ", with its " + field).join("")} keeps its details while a co-writer deletes it${later ? ", also through a later change" : ""}`, () => {
-    race(source("vfx"), (ann, ben, settle) => {
-      label(ann, "vfx");
-      settle();
-      const name = places(ben, "vfx", "B")[0]?.name ?? "", id = ben.document().productionTags.find(tag => tag?.name === name)?.id ?? "";
-      const remove = () => ann.commands.changeRegistry({ kind: "remove", collection: "tags", ids: [id] });
-      written(ann.commands.undo());
-      settle();
-      label(ben, "vfx");
-      if (Object.keys(fields).length) change(ben, "vfx", "B", fields);
-      written(remove());
-      settle();
-      const kept = { status: "needed", owner: "", notes: "keep", path: "", ...fields };
-      assert.deepEqual([places(ann, "vfx", "B")[0]?.name, itemOf(ann, name)], [name, kept]);
-      if (later) {
-        change(ben, "vfx", "B", { notes: "Ben's note" });
-        settle();
-        assert.deepEqual(itemOf(ann, name), { ...kept, notes: "Ben's note" });
-      }
-      written(ann.commands.undo());
-      settle();
-      const { notes, unmergedEdits = [] } = places(ann, "vfx", "B")[0] ?? {};
-      assert.deepEqual({ ...itemOf(ann, name), notes: "keep" }, kept);
-      const offered = unmergedEdits.map(edit => edit.value);
-      // why: Undo brings the deleted record back beside the one Ben wrote on, so one note shows and the other is offered
-      assert.deepEqual([notes, ...offered].sort(), later ? ["Ben's note", "keep"] : ["keep"]);
-    });
-  });
-}
-
 test("a repeat joined into the beat above by a co-writer keeps its note when its tagging is undone", () => {
   race(source("vfx"), (ann, ben, settle) => {
     label(ann, "vfx");

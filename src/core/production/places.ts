@@ -36,12 +36,6 @@ function placeKey(itemKey: string, rowId: string, field: string, ordinal: number
 
 const DETAILS = ["owner", "notes", "path"] as const;
 
-const stemOf = (item: PlacedItem) => item.key.slice(0, item.key.indexOf(" ") + 1) + tagPlaceStem(item.name);
-
-function saysAll(other: PlacedItem, item: PlacedItem): boolean {
-  return DETAILS.every(field => !item[field] || item[field] === other[field]);
-}
-
 // why: a repeat has its own item from the start, so once its words are gone an item that says nothing more than
 // another one's is left over; an item with a plain name always stays, since a person may have added it by hand
 export function withoutSpentPlaces<T extends PlacedItem>(items: readonly T[]): readonly T[] {
@@ -49,21 +43,15 @@ export function withoutSpentPlaces<T extends PlacedItem>(items: readonly T[]): r
   const waiting = items.filter(item => isTagRepeatName(item.name) && keepsWholeTagWords(item.name) && !item.mentions.length && (item.status ?? "needed") === "needed" &&
     !item.unmergedEdits?.length).sort((a, b) => filled(b).length - filled(a).length);
   if (!waiting.length) return items;
+  const stemOf = (item: T) => item.key.slice(0, item.key.indexOf(" ") + 1) + tagPlaceStem(item.name);
   const spent = new Set(waiting), kept = grouped(items.filter(item => !spent.has(item)), stemOf);
   for (const item of waiting) {
     const stem = stemOf(item), others = kept.get(stem) ?? [];
-    if (others.some(other => saysAll(other, item))) continue;
+    if (others.some(other => filled(item).every(field => item[field] === other[field]))) continue;
     spent.delete(item);
     kept.set(stem, [...others, item]);
   }
   return items.filter(item => !spent.has(item));
-}
-
-// why: a leftover hidden behind a deleted row would take that row's place in the list
-export function withHiddenPlaces<T extends PlacedItem>(items: readonly T[], deleted: readonly T[]): readonly T[] {
-  const shown = new Set(withoutSpentPlaces(items)), gone = new Set(deleted.map(item => item.key));
-  const stay = [...shown].filter(item => !gone.has(item.key)), hides = (other: T, item: T) => stemOf(other) === stemOf(item) && saysAll(other, item);
-  return [...deleted, ...items.filter(item => !shown.has(item) && deleted.some(other => hides(other, item)) && !stay.some(other => hides(other, item)))];
 }
 
 function unplacedItems<T extends PlacedItem>(all: readonly T[]): T[] {
