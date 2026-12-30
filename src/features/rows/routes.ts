@@ -2,7 +2,7 @@ import { safeHref } from "../../core/document/text-policy.ts";
 import { closestTarget, idOf } from "../common/dom.ts";
 import { linkOpenedBy } from "../common/link-press.ts";
 import { jumpBehavior, restartAnimation } from "../common/motion.ts";
-import { closeRowMenus, fitOpenRowMenu } from "./row-menu.ts";
+import { closeRowMenus, fitOpenRowMenu, rowMenuKeydown } from "./row-menu.ts";
 import { onFileConflictChoice } from "../common/dialog-focus.ts";
 
 export interface RowRoutePorts {
@@ -116,9 +116,15 @@ export function mountRowRoutes(mount: RowRoutesMount): RowRoutes {
     ports.scroll(d.clientX, d.clientY);
   }
 
+  function onBodyKey(e: Event): void {
+    // why: a key with the focus on the page body never reaches the rows' own listener
+    if (e.target === doc.body) rowMenuKeydown(e as KeyboardEvent);
+  }
+
   mount.rows.addEventListener("dragstart", onDragStart);
   mount.rows.addEventListener("dragend", onDragEnd);
   doc.addEventListener("mouseup", onMouseUp);
+  doc.addEventListener("keydown", onBodyKey, true);
   realm.addEventListener("dragover", onWindowDragOver);
 
   return {
@@ -222,6 +228,7 @@ export function mountRowRoutes(mount: RowRoutesMount): RowRoutes {
       mount.rows.removeEventListener("dragstart", onDragStart);
       mount.rows.removeEventListener("dragend", onDragEnd);
       doc.removeEventListener("mouseup", onMouseUp);
+      doc.removeEventListener("keydown", onBodyKey, true);
       realm.removeEventListener("dragover", onWindowDragOver);
       if (!ports.dragging()) return;
       ports.setDragging(null);

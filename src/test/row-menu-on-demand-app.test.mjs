@@ -90,6 +90,26 @@ test("the keyboard opens the menu on its first item, and Escape returns to the b
   assert.equal(items().length, 0);
 });
 
+test("Escape closes a menu opened by a press and nothing behind it, wherever the press left the focus", async t => {
+  await open();
+  const panel = document.getElementById("comments-panel");
+  document.getElementById("btn-comments").click();
+  t.after(() => { if (!panel.hidden) document.getElementById("btn-comments").click(); });
+  const more = part("b", ".row-more");
+  for (const from of [() => more, () => document.body]) {
+    document.activeElement.blur();
+    mouse(more);
+    if (from() === more) more.focus();
+    assert.equal(part("b", ".row-menu").hidden, false);
+    assert.equal(press(from(), "Escape").defaultPrevented, true);
+    assert.equal(part("b", ".row-menu").hidden, true);
+    assert.equal(panel.hidden, false, "the panel behind the menu stays");
+    assert.ok(document.activeElement === more);
+  }
+  press(document.body, "Escape");
+  assert.equal(panel.hidden, true, "with no menu open, Escape still closes the panel");
+});
+
 test("Tab leaves the focused item in place until focus has moved on", async () => {
   await open();
   const more = part("b", ".row-more");

@@ -78,18 +78,26 @@ function placeRowMenu(menu: HTMLElement, btn: Element): void {
   menu.style.translate = "";
   const view = visibleView(window);
   const keyboard = view.bottom < window.innerHeight;
-  const top = view.top + 8;
-  const phoneBar = document.getElementById("phone-bar");
-  const floor = view.bottom - 8 - (keyboard ? 0 : phoneBar?.offsetHeight ?? 0);
-  if (keyboard) menu.style.maxHeight = Math.max(0, floor - top) + "px";
+  const barHeight = document.getElementById("phone-bar")?.offsetHeight ?? 0;
+  const bounded = keyboard || barHeight > 0;
+  const headerBottom = bounded ? document.querySelector(".topbar")?.getBoundingClientRect().bottom ?? 0 : 0;
+  const top = Math.max(view.top, headerBottom) + 8;
+  const floor = view.bottom - 8 - (keyboard ? 0 : barHeight);
+  if (bounded) menu.style.maxHeight = Math.max(0, floor - top) + "px";
   const r = menu.getBoundingClientRect();
   const above = r.top - r.height - (btn as HTMLElement).offsetHeight;
   if (r.bottom > floor && above > top) menu.classList.add("opens-up");
-  if (keyboard) {
+  if (bounded) {
     const box = menu.getBoundingClientRect();
     const fitted = Math.max(top, Math.min(box.top, floor - box.height));
     menu.style.translate = "0 " + (fitted - box.top) + "px";
   }
+}
+
+// why: a press leaves the focus on the ⋯ button, or on the page body in browsers that do not focus buttons
+function openMenuFrom(t: HTMLElement): HTMLElement | null {
+  if (!t.closest("#rows") && t !== t.ownerDocument.body) return null;
+  return t.ownerDocument.querySelector<HTMLElement>("#rows .row-menu:not([hidden])");
 }
 
 export function rowMenuKeydown(e: KeyboardEvent, armed?: BeatArmed, linkable?: BeatLinkable) {
@@ -101,7 +109,7 @@ export function rowMenuKeydown(e: KeyboardEvent, armed?: BeatArmed, linkable?: B
     if (m && m.hidden) toggleRowMenu(t, true, armed, linkable);
     return true;
   }
-  const menu = t.closest<HTMLElement>(".row-menu");
+  const menu = t.closest<HTMLElement>(".row-menu") ?? (e.key === "Escape" ? openMenuFrom(t) : null);
   if (!menu || menu.hidden) return false;
   if (stepMenuFocus(e, Array.from(menu.querySelectorAll<HTMLElement>(".row-menu-item")))) return true;
   const btn = (menu.parentNode as ParentNode).querySelector<HTMLElement>(".row-more");
