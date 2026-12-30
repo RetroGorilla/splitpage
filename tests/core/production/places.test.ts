@@ -162,14 +162,17 @@ test("an item left over from a repeat goes from the lists only when another repe
     return names;
   };
   assert.deepEqual(left(item(zoom, "zoom"), item(one)), [zoom]);
-  assert.deepEqual(left(item(zoom), item(one, "zoom")), [one], "the first item goes too when its own words are gone");
-  assert.deepEqual(left(item(one), item(zoom), item(two)), [zoom], "one of them stays when no words are left");
+  assert.deepEqual(left(item(zoom), item(one, "zoom")), [zoom, one], "the item with the plain name stays: a person may have added it by hand");
+  assert.deepEqual(left(item(one), item(zoom), item(two)), [zoom]);
+  assert.deepEqual(left(item(zoom, "zoom", { path: "zoom.mov" }), item(one, "", { notes: "" })), [zoom], "a blank detail says nothing more");
   assert.deepEqual(left(item(two), item(one)), [two]);
   for (const details of [{ notes: "Slow" }, { path: "zoom.mov" }, { owner: "p1" }, { status: "have" }, { unmergedEdits: [{ field: "notes", value: "Other" }] }]) {
     assert.deepEqual(left(item(zoom, "zoom"), item(one, "", details)), [zoom, one], JSON.stringify(details));
   }
   assert.deepEqual(left(item(zoom, "zoom"), item(one, "zoom"), item(added)), [zoom, one, added], "an item added by hand stays");
   assert.deepEqual(left(item(zoom), item(added, "zoom")), [zoom, added], "a script from before repeats had their own item reads as it did");
+  const long = "a long effect name that goes on well past the sixty letters a repeat keeps ", east = tagRepeatName("vfx", long + "east", "x");
+  assert.deepEqual(left(item(long + "east", "east"), item(east, "east"), item(long + "west")), [long + "east", east, long + "west"], "another effect that starts the same stays");
   assert.deepEqual(left(item("flare", "flare"), item(tagRepeatName("vfx", "zoom", "x"))), ["flare", tagRepeatName("vfx", "zoom", "x")]);
 });
 

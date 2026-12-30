@@ -16,7 +16,7 @@ import type { Plan, Replay, Stamp, CommandOutcome } from "../../../application/s
 import { format4Extras } from "./runtime.ts";
 import { applyOwnerSync, planOwnerSync, snapshotOwners } from "../../../core/production/owners.ts";
 import { createProductionReaders } from "../../../core/production/readers.ts";
-import { mentionedTagKeys, separatePlaces } from "../../../core/production/separate-places.ts";
+import { archivedTagKeys, mentionedTagKeys, separatePlaces } from "../../../core/production/separate-places.ts";
 import { noFreeze } from "../../../core/document/freeze.ts";
 import type { ProductionReaders } from "../../../core/production/ports.ts";
 import { toHtml } from "../../../core/text/html.ts";
@@ -365,7 +365,7 @@ function standaloneWrites(script: LiveScript) {
       const visual = target.field === "visualText", id = row.id;
       const field = visual ? "visualText" : "audioText";
       const from = cells(row[field] ?? "");
-      const places = separatePlaces(before.productionTags, () => mentionedTagKeys(script.reader.rows().flatMap(item => [item.visual, item.narration])),
+      const places = separatePlaces(before.productionTags, () => new Set([...archivedTagKeys(before), ...mentionedTagKeys(script.reader.rows().flatMap(item => [item.visual, item.narration]))]),
         () => mintNativeId(doc, "t") + "-" + String(places.tags().length));
       const to = places.separate(from, cells(copy[field] ?? ""));
       tags.push(...places.tags());

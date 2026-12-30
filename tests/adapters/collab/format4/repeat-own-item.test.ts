@@ -114,7 +114,8 @@ for (const cat of ["vfx", "sound"]) {
       const after = ann.document().productionTags;
       written(ann.commands.undo());
       settle();
-      assert.deepEqual(ann.document().productionTags, before);
+      assert.deepEqual([places(ann, cat, "B"), leftOver(ann, cat)], [[], []], "the lists read as before");
+      assert.deepEqual(ann.document().productionTags.filter(tag => tag?.name !== made), before);
       written(ann.commands.redo());
       settle();
       assert.deepEqual(ann.document().productionTags, after);
@@ -149,7 +150,96 @@ test("labelling several words in one command gives each its own item", () => {
     assert.equal(new Set(ids).size, 4);
     written(ann.commands.undo());
     settle();
-    assert.equal(ann.document().productionTags.length, 1);
+    assert.deepEqual([places(ann, "vfx", "B"), leftOver(ann, "vfx")], [[], []]);
+  });
+});
+
+const BEN = { status: "have", path: "fx/ben.mov", notes: "Ben's note" };
+const itemOf = (session: Session, name: string) => {
+  const { status = "needed", owner = "", notes = "", path = "" } = session.document().productionTags.find(tag => tag?.name === name) ?? { status: "gone" };
+  return { status, owner, notes, path };
+};
+
+for (const cat of ["vfx", "sound"]) for (const [title, fields] of [["status, file and note", BEN], ["owner alone", { owner: "p1" }]] as const) for (const heard of [true, false]) {
+  test(`${cat}: Undo of a tagging keeps the ${title} a co-writer set on the item, ${heard ? "heard before" : "arriving after"} the Undo`, () => {
+    race(source(cat), (ann, ben, settle) => {
+      label(ann, cat);
+      settle();
+      const name = places(ben, cat, "B")[0]?.name ?? "";
+      change(ben, cat, "B", fields);
+      if (heard) settle();
+      written(ann.commands.undo());
+      settle();
+      assert.deepEqual(places(ann, cat, "B"), []);
+      const kept = { status: "needed", owner: "", notes: "keep", path: "", ...fields };
+      assert.deepEqual(itemOf(ann, name), kept);
+      assert.deepEqual(leftOver(ann, cat), [name], "the item is in the list");
+      written(ann.commands.redo());
+      settle();
+      assert.deepEqual(places(ann, cat, "B").map(({ status, owner, notes, path }) => ({ status, owner, notes, path })), [kept]);
+    });
+  });
+}
+
+test("Undo of three taggings in one command keeps the three files a co-writer added", () => {
+  race(source("vfx", "zoom and zoom and zoom"), (ann, ben, settle) => {
+    const receipt = ann.captureTagRanges([0, 9, 18].map(from => ({ row: "B", cell: "visual", from, to: from + 4 })), () => true);
+    assert.ok(receipt);
+    assert.equal(ann.commands.tagRanges(receipt, "vfx", OLD, STAMP).kind, "written");
+    settle();
+    const names = places(ben, "vfx", "B").map(place => place.name);
+    for (const [index, name] of names.entries()) {
+      written(ben.commands.changeRegistry({ kind: "updatePlaces", places: [{ cat: "vfx", name, rowId: "B", field: "visualText", ordinal: 0 }], tags: [], fields: { path: `fx/${index}.mov` } }));
+    }
+    settle();
+    written(ann.commands.undo());
+    settle();
+    assert.deepEqual(names.map(name => itemOf(ann, name).path), ["fx/0.mov", "fx/1.mov", "fx/2.mov"]);
+    assert.deepEqual(new Set(leftOver(ann, "vfx")), new Set(names));
+  });
+});
+
+for (const file of [true, false]) test(`a live label keeps its item when the first tagging is undone, ${file ? "with a file set" : "untouched"}`, () => {
+  race(source("vfx"), (ann, ben, settle) => {
+    label(ann, "vfx");
+    settle();
+    const name = places(ben, "vfx", "B")[0]?.name ?? "";
+    written(ben.commands.changeRegistry({ kind: "untagPlace", place: { cat: "vfx", name, rowId: "B", field: "visualText", ordinal: 0 } }));
+    label(ben, "vfx");
+    if (file) change(ben, "vfx", "B", { path: "fx/ben.mov" });
+    settle();
+    ann.commands.undo();
+    settle();
+    assert.deepEqual(places(ann, "vfx", "B").map(({ notes, path }) => [notes, path]), [["keep", file ? "fx/ben.mov" : ""]]);
+  });
+});
+
+test("a repeat joined into the beat above by a co-writer keeps its note when its tagging is undone", () => {
+  race(source("vfx"), (ann, ben, settle) => {
+    label(ann, "vfx");
+    settle();
+    written(ben.commands.joinRow("B", "A", " "));
+    settle();
+    ann.commands.undo();
+    settle();
+    for (const place of places(ann, "vfx", "A")) assert.equal(place.notes, "keep", place.words);
+  });
+});
+
+test("a repeat tagged while the first mention is archived has its own item, also once the beat is back", () => {
+  race(source("vfx"), (ann, _ben, settle) => {
+    change(ann, "vfx", "A", { status: "have", path: "fx/a.mov" });
+    const beat = { kind: "editor-beat", id: "A", field: "beatArchived" } as const;
+    written(ann.commands.setField(beat, true));
+    settle();
+    label(ann, "vfx");
+    settle();
+    assert.deepEqual(places(ann, "vfx", "B").map(({ status, path }) => [status, path]), [["needed", "fx/a.mov"]]);
+    change(ann, "vfx", "B", { path: "fx/b.mov" });
+    written(ann.commands.clearField(beat));
+    settle();
+    assert.deepEqual(places(ann, "vfx", "A").map(({ status, path }) => [status, path]), [["have", "fx/a.mov"]]);
+    assert.deepEqual(places(ann, "vfx", "B").map(({ status, path }) => [status, path]), [["needed", "fx/b.mov"]]);
   });
 });
 

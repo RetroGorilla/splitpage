@@ -62,15 +62,20 @@ the plain name. Every later one, whether tagged, typed, labelled with "Tag all" 
 `<words> ~<16 characters>` (`tagRepeatName` in `src/core/document/tags.ts`), with the first item's owner, notes and path
 and the status `needed`. A mention that is cut and pasted, or moved with its beat, keeps its item. In a shared script the
 16 characters come from the first tagged letter's own id, so two people tagging the same words name one item. Two people
-who tag a new effect for the first time at the same moment in different places still share its item.
+who tag a new effect for the first time at the same moment in different places still share its item. A mention in an
+archived beat still counts as one, because the beat can come back.
 
 Scripts from before this rule can hold mentions that share one item. Opening them writes nothing. The first change to
 one of those places gives it an item of its own, as before. So does a change after a beat was split through a tag.
 
-An item can be left over when its words are deleted, its label is removed, or two items were made for the same place. The
-lists hide it (`withoutSpentPlaces` in `src/core/production/places.ts`) while it is `needed`, holds no unmerged edit, and
-another repeat of the same words has the same owner, notes and path. An item with details of its own, or one added by
-hand, stays under "Not in the script". Tests: `tests/adapters/collab/format4/repeat-own-item.test.ts`,
+In a shared script, Undo of a tagging takes the label and leaves the item, because a co-writer may have changed it, or
+changed it in an update that has not arrived yet. Tagging the same words again returns to that item, as it does after
+its label is removed. In a script with one writer, Undo removes both.
+
+So an item can be left over after Undo, when its words are deleted or its label is removed. The lists hide it
+(`withoutSpentPlaces` in `src/core/production/places.ts`) while it is `needed`, holds no unmerged edit, and says nothing
+in owner, notes or path that another item of the same words does not say too. Only a repeat's item is ever hidden. An
+item with a plain name stays under "Not in the script", since a person may have added it by hand. Tests: `tests/adapters/collab/format4/repeat-own-item.test.ts`,
 `tests/core/production/places.test.ts`.
 
 **Plain text is literal from schema 3.** Names, notes, paths, Packaging words

@@ -2,7 +2,7 @@ import * as Y from "yjs";
 import { isTagPlaceName, registryKey, sameTagPlaceStem, tagCategoryId, tagRepeatName } from "../../../core/document/tags.ts";
 import type { DocumentShape } from "../../../core/document/validated.ts";
 import { isPlaceCategory } from "../../../core/production/places.ts";
-import { mentionedTagKeys } from "../../../core/production/separate-places.ts";
+import { archivedTagKeys, mentionedTagKeys } from "../../../core/production/separate-places.ts";
 import { tagIds, tagNameOf } from "../../../core/text/runs.ts";
 import type { Run } from "../../../core/text/runs.ts";
 import { refuseRecord } from "./record-values.ts";
@@ -35,6 +35,7 @@ export function nativeMentionNames(script: NativeEditingScript, cat: string, nam
   if (!isPlaceCategory(cat)) return places.map(() => name);
   const document = script.reader.document(), solo = "strandCells" in script && !!script.standalone;
   const taken = mentionedTagKeys(script.reader.rows().flatMap(row => [row.visual, row.narration]));
+  for (const key of archivedTagKeys(document)) taken.add(key);
   const prior = namedTag(document, cat, name)?.name ?? name;
   const stored = new Set(solo ? document.productionTags.flatMap(tag => tag ? [registryKey(tag.cat, tag.name)] : []) : []);
   return places.map(place => {

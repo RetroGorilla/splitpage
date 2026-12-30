@@ -1,7 +1,7 @@
 import * as Y from "yjs";
 import { BROLL_MARKER_RE, BROLL_NAME_MAX, BROLL_PROPS_MAX, BROLL_PROP_NAME_MAX, BROLL_TEXT_MAX, brollStatusId, newBrollShot, normalizeBrollProps } from "../../../core/document/broll.ts";
 import type { BrollProp } from "../../../core/document/broll.ts";
-import { isRuledTagCategory, isTagId, isTagPlaceName, nextTagStatus, normalizeTagName, registryKey, TAG_STATUS_IDS, tagCategoryId, tagStatusId } from "../../../core/document/tags.ts";
+import { isRuledTagCategory, isTagId, isTagPlaceName, isTagRepeatName, nextTagStatus, normalizeTagName, registryKey, TAG_STATUS_IDS, tagCategoryId, tagStatusId } from "../../../core/document/tags.ts";
 import { PATH_MAX, cappedLongText, cappedName, cappedText, typedText } from "../../../core/document/text-policy.ts";
 import type { DocumentShape, DocumentShot, DocumentTag } from "../../../core/document/validated.ts";
 import { mergedTagDetails, PERSON_NAME_MAX } from "../../../core/production/records.ts";
@@ -139,9 +139,9 @@ function runWrites(writes: readonly Write[]): void {
   for (const write of writes) write();
 }
 
-// why: one place's own item has no use without its words, so Undo takes both; any other new entry stays for peers
+// why: a co-writer may be writing on a new item, or label words with it, so Undo leaves it; with one writer it goes too
 export function writeNativeTagRecord(script: NativeEditingScript, name: string, write: () => void): void {
-  if (isTagPlaceName(name)) write();
+  if (isTagPlaceName(name) && (!isTagRepeatName(name) || "strandCells" in script && script.standalone)) write();
   else writeAtomicNativeTagEntry(script, write);
 }
 
@@ -471,11 +471,11 @@ export function planNativePastedProduction(script: NativeEditingScript, input: N
     if (roots.tags.has(fresh)) return null;
     tags.set(id, fresh);
     rank = nativeRankBetween(rank, null);
-    const entries: Write[] = [];
+    const entries: Write[] = [], late: Write[] = [];
     appendTag(script, entries, fresh, { ...defaults("tags"), cat, name }, rank);
-    if ("strandCells" in script && script.standalone) writes.push(...entries);
-    else writes.push(() => writeNativeTagRecord(script, name, () => { runWrites(entries); }));
-    planCreatedTagFields(writes, roots.tags, fresh, fields);
+    planCreatedTagFields(isTagRepeatName(name) && !owners.has(owner) ? entries : late, roots.tags, fresh, fields);
+    if ("strandCells" in script && script.standalone) writes.push(...entries, ...late);
+    else writes.push(() => writeNativeTagRecord(script, name, () => { runWrites(entries); }), ...late);
     document.productionTags.push(tag);
   }
   const projected = projectedTagIds(script, existing);

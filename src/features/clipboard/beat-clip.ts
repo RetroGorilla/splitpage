@@ -42,7 +42,7 @@ import type { Run } from "../../core/text/runs.ts";
 import { normalizeBrollProps } from "../../core/document/broll.ts";
 import { mintTagId, normalizeTagName, registryKey } from "../../core/document/tags.ts";
 import { isPlaceCategory } from "../../core/production/places.ts";
-import { mentionedTagKeys, separatePlaces } from "../../core/production/separate-places.ts";
+import { archivedTagKeys, mentionedTagKeys, separatePlaces } from "../../core/production/separate-places.ts";
 import { pastedTagRemovalNotice, pastedTagWords } from "../../core/production/tag-rename.ts";
 import type { PastedTagRemoval } from "../../core/production/tag-rename.ts";
 import type { RegistryList } from "../../core/production/tags.ts";
@@ -457,7 +457,7 @@ export function insertBeats(clip: BeatClip, opts: BeatInsertOptions) {
   }
   const foreign = clip.source.docId !== (state as ValidatedDocument).docId;
   const places = separatePlaces(list("productionTags"), function () {
-    return mentionedTagKeys((state as ValidatedDocument).rows.flatMap(function (r) { return [r.visualText, r.audioText].map(function (html) { return (ports as BeatClipPorts).text.cellOf(html || ""); }); }));
+    return new Set([...archivedTagKeys(state), ...mentionedTagKeys((state as ValidatedDocument).rows.flatMap(function (r) { return [r.visualText, r.audioText].map(function (html) { return (ports as BeatClipPorts).text.cellOf(html || ""); }); }))]);
   }, function () { return mint("t"); }, function (key) {
     const here = list("productionTags").some(function (t) { return t && registryKey(t.cat, t.name) === key; });
     const tag = foreign || !here ? clip.productionTags.find(function (t) { return t && registryKey(t.cat, t.name) === key; }) : null;

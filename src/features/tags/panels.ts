@@ -1688,7 +1688,7 @@ export function addTagItem(cat: TagCategoryId, name: string, path: string): Reco
   const typedName = cappedText(name, 80);
   if (!typedName) return NOTHING_RAN;
   const p = ports as TagPanelPorts, known = findTagByKey(registryKey(cat, typedName));
-  const placed = !!known && (isPlacedItem(cat, known) || !withoutSpentPlaces(productionEntries()).includes(known));
+  const placed = !!known && isPlacedItem(cat, known);
   if (known && !placed) {
     p.notices.show(typedName + " is already in the list", "warn");
     return NOTHING_RAN;

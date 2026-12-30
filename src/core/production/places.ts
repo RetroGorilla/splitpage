@@ -1,4 +1,4 @@
-import { isTagPlaceName, isTagRepeatName, isTagSplitFrom, registryKey, tagCategoryId, tagPlaceStem, tagPlaceWords } from "../document/tags.ts";
+import { isTagRepeatName, isTagSplitFrom, registryKey, tagCategoryId, tagPlaceStem, tagPlaceWords } from "../document/tags.ts";
 import type { TagCategoryId } from "../document/tags.ts";
 import type { ProductionReaders, ProductionRow } from "./ports.ts";
 import { TAG_FIELDS } from "./tags.ts";
@@ -34,25 +34,22 @@ function placeKey(itemKey: string, rowId: string, field: string, ordinal: number
   return JSON.stringify([itemKey, rowId, field, ...(words.length > 1 ? [ordinal, words.length, words[ordinal]] : [])]);
 }
 
-function sameDetails(a: PlacedItem, b: PlacedItem): boolean {
-  return (["owner", "notes", "path"] as const).every(field => (a[field] ?? "") === (b[field] ?? ""));
-}
+const DETAILS = ["owner", "notes", "path"] as const;
 
 // why: a repeat has its own item from the start, so once its words are gone an item that says nothing more than
-// another repeat's is left over; one with details of its own, or added by hand, stays in the list
+// another one's is left over; an item with a plain name always stays, since a person may have added it by hand
 export function withoutSpentPlaces<T extends PlacedItem>(items: readonly T[]): readonly T[] {
-  const stemOf = (item: T) => item.key.slice(0, item.key.indexOf(" ") + 1) + tagPlaceStem(item.name);
-  const repeats = new Set(items.filter(item => isTagRepeatName(item.name)).map(stemOf));
-  const canGo = (item: T) => !item.mentions.length && (item.status ?? "needed") === "needed" && !item.unmergedEdits?.length &&
-    (isTagRepeatName(item.name) || !isTagPlaceName(item.name)) && repeats.has(stemOf(item));
-  const waiting = repeats.size ? items.filter(canGo) : [];
+  const filled = (item: T) => DETAILS.filter(field => item[field]);
+  const waiting = items.filter(item => isTagRepeatName(item.name) && !item.mentions.length && (item.status ?? "needed") === "needed" &&
+    !item.unmergedEdits?.length).sort((a, b) => filled(b).length - filled(a).length);
   if (!waiting.length) return items;
-  const left = new Set(waiting), kept = grouped(items.filter(item => !left.has(item) && repeats.has(stemOf(item))), stemOf);
-  const spent = new Set<T>();
-  for (const item of [...waiting].sort((a, b) => Number(isTagRepeatName(a.name)) - Number(isTagRepeatName(b.name)))) {
+  const stemOf = (item: T) => item.key.slice(0, item.key.indexOf(" ") + 1) + tagPlaceStem(item.name);
+  const spent = new Set(waiting), kept = grouped(items.filter(item => !spent.has(item)), stemOf);
+  for (const item of waiting) {
     const stem = stemOf(item), others = kept.get(stem) ?? [];
-    if (others.some(other => sameDetails(item, other) && (isTagRepeatName(item.name) || isTagRepeatName(other.name)))) spent.add(item);
-    else kept.set(stem, [...others, item]);
+    if (others.some(other => filled(item).every(field => item[field] === other[field]))) continue;
+    spent.delete(item);
+    kept.set(stem, [...others, item]);
   }
   return items.filter(item => !spent.has(item));
 }

@@ -4,7 +4,8 @@ import * as Y from "yjs";
 import { dom } from "../../../../src/test/_dom.mjs";
 import type { openFormat4LiveSession } from "../../../../src/adapters/collab/format4/live-session.ts";
 import { upgradeNativeToFormat4 } from "../../../../src/adapters/collab/format4/convert.ts";
-import { isTagPlaceName, isTagRepeatName } from "../../../../src/core/document/tags.ts";
+import { isTagPlaceName, isTagRepeatName, registryKey } from "../../../../src/core/document/tags.ts";
+import { withoutSpentPlaces } from "../../../../src/core/production/places.ts";
 import { namedTagId, tagNameOf, tagStack } from "../../../../src/core/text/runs.ts";
 import { cells } from "../native/helpers.ts";
 import { seed, written } from "../native/restore-harness.ts";
@@ -64,7 +65,7 @@ function pair(state: Uint8Array, run: (writer: Session, peer: Session, deliver: 
 }
 
 for (const [name, html, run] of COMMANDS) {
-  test(`${name} with an effect under way gives the new words their own Needed item, which leaves and returns with them`, () => {
+  test(`${name} with an effect under way gives the new words their own Needed item, which leaves the lists and returns with them`, () => {
     pair(source("have", html), (writer, peer, deliver) => {
       const before = writer.document();
       assert.equal(run(writer).kind, "written");
@@ -78,7 +79,10 @@ for (const [name, html, run] of COMMANDS) {
       const after = peer.document();
       written(writer.commands.undo());
       deliver();
-      assert.deepEqual(peer.document().productionTags, before.productionTags);
+      assert.deepEqual(peer.document().productionTags.filter(tag => tag?.name !== made), before.productionTags);
+      assert.deepEqual(items(peer).find(tag => tag?.name === made), own, "a co-writer may be writing on the item, so it stays");
+      const listed = items(peer).flatMap(tag => tag ? [{ ...tag, key: registryKey(tag.cat, tag.name), mentions: tag.name === OLD ? [{}] : [] }] : []);
+      assert.deepEqual(withoutSpentPlaces(listed).map(tag => tag.name), [OLD], "the lists read as before");
       assert.deepEqual(effects(peer, "B"), []);
       written(writer.commands.redo());
       deliver();

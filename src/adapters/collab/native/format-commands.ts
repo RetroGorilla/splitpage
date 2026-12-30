@@ -215,7 +215,7 @@ function writeLabel(script: NativeEditingScript, cat: TagCategoryId, name: strin
   const record = records.get(name), own = isTagPlaceName(name);
   if (record && !own) writeNativeTagEntries(script, record);
   script.doc.transact(() => {
-    if (own) record?.();
+    if (own && record) writeNativeTagRecord(script, name, record);
     write();
   }, script.origin);
   return RECORD_WRITTEN;

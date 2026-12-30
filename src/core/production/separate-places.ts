@@ -1,9 +1,11 @@
+import { archivedBeats } from "../document/archive.ts";
 import { cappedName } from "../document/text-policy.ts";
 import { mintTagId, registryKey, tagCategoryId, tagRepeatName } from "../document/tags.ts";
 import type { DocumentTag } from "../document/validated.ts";
 import { cuesInCell } from "../text/cues.ts";
 import { explode, implode } from "../text/edits.ts";
 import type { Char } from "../text/edits.ts";
+import { replaceTagAnchorLabels } from "../text/html.ts";
 import { namedTagId, tagIds, tagNameOf, tagStack, withTagStack } from "../text/runs.ts";
 import type { Run } from "../text/runs.ts";
 import { isPlaceCategory } from "./places.ts";
@@ -30,6 +32,15 @@ function keyOf(id: string): string | null {
 export function mentionedTagKeys(cells: readonly (readonly Run[])[]): Set<string> {
   return new Set(cells.flatMap(cell => [...tagIds(cell).flatMap(id => keyOf(id) ?? []),
     ...cuesInCell(cell).map(cue => registryKey("sound", cappedName(cue.name, 80)))]));
+}
+
+// why: an archived beat can come back, so its effects still use their items
+export function archivedTagKeys(document: Parameters<typeof archivedBeats>[0]): string[] {
+  const keys: string[] = [];
+  for (const { visualText, audioText } of archivedBeats(document)) for (const html of [visualText, audioText]) {
+    replaceTagAnchorLabels(html ?? "", (cat, name) => { keys.push(registryKey(cat, name)); return null; });
+  }
+  return keys;
 }
 
 function keysOf(char: Char): (string | null)[] {
