@@ -15,7 +15,6 @@ import type { NoticeKind } from "../effects/ports.ts";
 import type { FileSaveCheck } from "../files/local-file-access.ts";
 import type { Home } from "../location/document-location.ts";
 import type { DocumentView } from "../session/document-session.ts";
-import type { Capability } from "../session/ports.ts";
 import type { Operations } from "../session/operation.ts";
 import type { AutoSaveChange } from "./autosave.ts";
 import type { DestinationKey, LastWords, PickedWrite, SaveJob, SaveLanding, WriterResult } from "./coordinator.ts";
@@ -28,9 +27,9 @@ import type { BundleSaveWindow, FileSaveHandle, FileSavePorts, FileSaveRequest, 
 import type { AutoSaveTarget } from "./status.ts";
 
 interface WriteOptions {
-  readonly saveAs?: boolean;
-  readonly auto?: boolean;
-  readonly force?: boolean;
+  readonly saveAs: boolean;
+  readonly auto: boolean;
+  readonly force: boolean;
 }
 
 type FileSavingBaseline = NonNullable<Home["diskBase"]>;
@@ -190,24 +189,22 @@ function landedSave({ job, captured, published, forkDocId, docIdAtSave, seqAtSav
   };
 }
 
-async function writeDoc(opts: WriteOptions | null | undefined, job: SaveJob<FileSaveRequest>): Promise<WriterResult> {
+async function writeDoc(opts: WriteOptions, job: SaveJob<FileSaveRequest>): Promise<WriterResult> {
   const can = mountedPorts().capability.saveDestinations();
   if (!can.allowed) return { kind: "refused", reason: can.reason };
-  const canAuto = opts?.auto ? mountedPorts().capability.autosave() : null;
+  const canAuto = opts.auto ? mountedPorts().capability.autosave() : null;
   if (canAuto && !canAuto.allowed) return { kind: "refused", reason: canAuto.reason };
-  opts = opts || {};
-  const auto = !!opts.auto;
   const converting = !opts.saveAs && currentHome().kind === "file" && currentHome().format === "html";
-  const saveAs = !!opts.saveAs || converting;
+  const saveAs = opts.saveAs || converting;
   const picking = saveAs || !writableHome();
   if (picking && !job.sameDocument()) return CANCELLED;
-  if (!auto) mountedPorts().saves.resume();
+  if (!opts.auto) mountedPorts().saves.resume();
 
   if (converting) {
     showToast("Older .html projects are saved as Markdown from now on — choose where to keep it.", "ok");
   }
 
-  if (!saveAs || !job.owns()) return writeCaptured(opts, job, saveAs, picking, auto, null, can, canAuto);
+  if (!saveAs || !job.owns()) return writeCaptured(opts, job, saveAs, picking, null);
   const bundles = mountedPorts().bundles.beginSave();
   try {
     // why: no copy into the old folder may still be running once the bytes that carry the folder along are captured
@@ -217,7 +214,7 @@ async function writeDoc(opts: WriteOptions | null | undefined, job: SaveJob<File
     // why: the save clears undo history at its commit, so an undo before then would land in a history about to go
     const release = mountedPorts().history.hold();
     try {
-      return await writeCaptured(opts, job, saveAs, picking, auto, bundles, can, canAuto);
+      return await writeCaptured(opts, job, saveAs, picking, bundles);
     } finally {
       release();
     }
@@ -297,9 +294,8 @@ function leftCopyFailed(name: string, why: string): string {
   return "Could not save to " + name + " — " + why + (/[.!?]$/.test(why) ? "" : ".") + " Look for your last changes in Version history.";
 }
 
-async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, saveAs: boolean, picking: boolean, auto: boolean, bundles: BundleSaveWindow | null, can: Capability, canAuto: Capability | null): Promise<WriterResult> {
-  if (!can.allowed) return { kind: "refused", reason: can.reason };
-  if (canAuto && !canAuto.allowed) return { kind: "refused", reason: canAuto.reason };
+async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, saveAs: boolean, picking: boolean, bundles: BundleSaveWindow | null): Promise<WriterResult> {
+  const { auto } = opts;
   const forkDocId = (saveAs && opts.saveAs && documentLocation().writtenOut()) ? mountedPorts().ids.docId() : null;
   const docIdAtSave = (currentDocument() as { readonly docId: string }).docId;
   const homeAtSave = currentHome();
