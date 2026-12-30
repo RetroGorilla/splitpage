@@ -39,6 +39,7 @@ export type LegacyDocumentSources = DocumentSources<LegacyOpening>;
 interface PendingOpening {
   readonly epoch: number;
   readonly shared: boolean;
+  readonly choices: number;
   readonly settled: Promise<void>;
   readonly finish: () => void;
 }
@@ -124,7 +125,13 @@ export function startTransitions(ports: LegacyTransitionPorts, beforeFileReplace
   const transitions: Transitions<DocumentDestination> = {
     open: arrival => {
       beforeFileReplacement?.();
-      const open = () => entered(() => original.open(arrival), true);
+      const open = () => {
+        const arrived = entered(() => original.open(arrival), true);
+        // why: the newest choice wins, so a file chosen earlier is over even if its read never answers
+        const landed = mine.tickets.fileLanded();
+        for (const context of mine.openings) if (context.choices < landed) context.finish();
+        return arrived;
+      };
       // why: a reload replaces the script because the writer asked, so nothing went unnoticed
       return arrival.reload || arrival.replacedFile ? open() : tellingNotSaved(open);
     },
@@ -210,14 +217,14 @@ export function captureDocumentOpeningLifetime(): { readonly signal: AbortSignal
 
 export const documentOpenings: DocumentOpeningActivity = {
   openingPending: () => started !== null && started.openings.size > 0,
-  bytesRead: kind => running().tickets.bytesRead(kind),
+  bytesRead: (kind, chosen) => running().tickets.bytesRead(kind, chosen),
   protect: kind => running().tickets.protect(kind),
   track: work => {
     const mine = running();
     let resolveOpening = (): void => {};
     const settled = new Promise<void>(resolve => { resolveOpening = resolve; });
     const context: PendingOpening = {
-      epoch: liveSession().epoch(), shared: sharedSession(), settled,
+      epoch: liveSession().epoch(), shared: sharedSession(), choices: mine.tickets.choices(), settled,
       finish: () => { mine.openings.delete(context); resolveOpening(); }
     };
     mine.openings.add(context);

@@ -53,7 +53,7 @@ async function openProjectFile(input: LocalFileData | null | undefined | (() => 
   let protection = asBefore ?? ports.opening.protect();
   const reload = !!opts.reload;
   let reopening = false;
-  const { current: readingNow, parse, admit } = createProjectRead(ports, { active: () => active, reading }, opts.automatic);
+  const { current: readingNow, parse, admit } = createProjectRead(ports, { active: () => active, reading }, opts.automatic, protection);
   const unchanged = () => reload ? reloadUnchanged(protection) : !reopening || reopenUnchanged(file?.name || handle?.name || "That file", protection);
   const permitted = () => readingNow() && asked.permitted() && unchanged();
   let file = typeof input === "function" ? undefined : input;

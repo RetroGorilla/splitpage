@@ -279,6 +279,49 @@ for (const picked of [false, true]) test("a file still being read when the share
   } finally { input.read.resolve(JSON.stringify(TARGET)); await opening.catch(() => {}); stop(); close(); }
 });
 
+for (const slow of ["script", "document", "script read from its handle"]) test("a file chosen later ends an earlier slow opening of a " + slow + ", which no longer keeps sharing out or lands", async () => {
+  await share(); const input = heldFile(slow === "document" ? "Slow.txt" : "Slow.splitpage");
+  const words = slow === "document" ? "Slow words" : JSON.stringify({ ...TARGET, docId: "d" + "3".repeat(32), title: "Slow" });
+  const handle = { name: "Slow.splitpage", getFile: async () => input.file };
+  const first = openDocument(slow.endsWith("handle") ? { kind: "file", read: async () => { await input.file.text(); return input.file; }, handle } : { kind: "file", file: input.file, handle: null });
+  try {
+    await atRead(input.ready.promise, first);
+    assert.deepEqual(leaveRunningSharedSession(), { ok: true });
+    assert.equal(await openDocument({ kind: "file", file: new File([JSON.stringify(TARGET)], "Target.splitpage"), handle: null }), true);
+    const next = switcher();
+    await enterAfterLanding(next, "Opened target");
+    const session = sharedRecoverySession();
+    input.read.resolve(words); assert.equal(await first, false);
+    assert.deepEqual([sharedSession(), sharedRecoverySession() === session, currentDocument()?.title, next.log.includes("leave")], [true, true, "Opened target", false]);
+  } finally { input.read.resolve(words); await first.catch(() => {}); close(); }
+});
+
+test("a slow file that answers after a later one has landed leaves the later one on screen, and sharing works", async () => {
+  await share(); const input = heldFile("Slow.splitpage"), words = JSON.stringify({ ...TARGET, docId: "d" + "3".repeat(32), title: "Slow" });
+  const first = openDocument({ kind: "file", file: input.file, handle: null });
+  try {
+    await atRead(input.ready.promise, first);
+    assert.deepEqual(leaveRunningSharedSession(), { ok: true });
+    assert.equal(await openDocument({ kind: "file", file: new File(["Later words"], "Later.txt"), handle: null }), true);
+    input.read.resolve(words); assert.equal(await first, false);
+    await enterAfterLanding(switcher(), "Later");
+  } finally { input.read.resolve(words); await first.catch(() => {}); close(); }
+});
+
+test("a file chosen earlier that lands first leaves the later choice pending, and the later choice still lands", async () => {
+  await share(); const early = heldFile("Early.splitpage"), late = heldFile("Target.splitpage");
+  const words = JSON.stringify({ ...TARGET, docId: "d" + "3".repeat(32), title: "Early" });
+  const first = openDocument({ kind: "file", file: early.file, handle: null }), second = openDocument({ kind: "file", file: late.file, handle: null });
+  try {
+    await atRead(early.ready.promise, first); await atRead(late.ready.promise, second);
+    early.read.resolve(words); assert.equal(await first, true);
+    assert.deepEqual([currentDocument()?.title, sharedSession()], ["Early", false]);
+    assert.deepEqual(await switcher().enter(), { ok: false, reason: "opening-pending" });
+    late.read.resolve(JSON.stringify(TARGET)); assert.equal(await second, true);
+    await enterAfterLanding(switcher(), "Opened target");
+  } finally { early.read.resolve(words); late.read.resolve(JSON.stringify(TARGET)); await Promise.allSettled([first, second]); close(); }
+});
+
 test("New script while a file is read ends the shared session, and the chosen file still replaces the new script", async () => {
   await share(); const input = heldFile("Target.splitpage"), opening = openDocument({ kind: "file", file: input.file, handle: null });
   try {

@@ -52,7 +52,7 @@ export interface DocumentEntryAdmission {
 export interface DocumentOpeningActivity {
   readonly track: <T>(work: () => T) => T;
   readonly openingPending: () => boolean;
-  readonly bytesRead: (kind?: "automatic") => OpeningTicket;
+  readonly bytesRead: (kind?: "automatic", chosen?: OpeningProtection) => OpeningTicket;
   readonly protect: (kind?: "automatic") => OpeningProtection;
 }
 

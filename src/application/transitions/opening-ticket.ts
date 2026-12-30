@@ -10,6 +10,13 @@ export function createOpeningTickets(operations: Operations, edits: () => number
   let latest: OpeningCancellation | null = null;
   let userRead = 0;
   let latestIsUser = false;
+  let choices = 0, reading = 0, landed = 0;
+  const chosen = new WeakMap<OpeningProtection, number>();
+
+  function fileLanded(): number {
+    landed = Math.max(landed, reading);
+    return landed;
+  }
 
   function invalidate(): void {
     latest?.abort();
@@ -17,7 +24,14 @@ export function createOpeningTickets(operations: Operations, edits: () => number
     latestIsUser = false;
   }
 
-  function bytesRead(kind?: "automatic"): OpeningTicket {
+  function bytesRead(kind?: "automatic", protection?: OpeningProtection): OpeningTicket {
+    const choice = (protection && chosen.get(protection)) ?? ++choices;
+    if (choice < landed) {
+      const over = cancellation();
+      over.abort();
+      return { signal: over.signal };
+    }
+    reading = choice;
     invalidate();
     latest = cancellation();
     latestIsUser = kind !== "automatic";
@@ -30,15 +44,17 @@ export function createOpeningTickets(operations: Operations, edits: () => number
     const context = operations.capture();
     const changes = edits();
     const beforeUserRead = latestIsUser ? null : userRead;
-    return () => {
+    const protection: OpeningProtection = () => {
       if (!operations.stillOwns(context)) return "superseded";
       if (kind === "automatic" && beforeUserRead !== userRead) return "superseded";
       settle();
       return changes !== edits() ? "edited" : null;
     };
+    chosen.set(protection, ++choices);
+    return protection;
   }
 
-  return { bytesRead, protect, invalidate };
+  return { bytesRead, protect, invalidate, fileLanded, choices: () => choices };
 }
 
 export function projectReadAdmission(bytesRead: () => OpeningTicket) {
@@ -50,7 +66,7 @@ export function projectReadAdmission(bytesRead: () => OpeningTicket) {
     admit: (permitted: () => boolean) => {
       if (!current() || !permitted()) return null;
       ticket ??= bytesRead();
-      return { signal: ticket.signal, permitted };
+      return current() ? { signal: ticket.signal, permitted } : null;
     }
   };
 }

@@ -4,6 +4,7 @@ import { FILE_CHANGED, previousNotSaved } from "../save/file-conflict.ts";
 import type { FileWriteInFlight } from "../save/save-state.ts";
 import type { LocalFilesOwnerPorts } from "./local-files-ports.ts";
 import { projectReadAdmission } from "./opening-ticket.ts";
+import type { OpeningProtection } from "./ports.ts";
 
 export interface OpeningAsk {
   readonly permitted: () => boolean;
@@ -42,8 +43,8 @@ export function createReadNotices(busy: LocalFilesOwnerPorts["notices"]["busy"])
   };
 }
 
-export function createProjectRead({ opening, imports }: Pick<LocalFilesOwnerPorts, "opening" | "imports">, { active, reading }: OpeningWaitsHost, automatic?: boolean) {
-  const admission = projectReadAdmission(() => opening.bytesRead(automatic ? "automatic" : undefined));
+export function createProjectRead({ opening, imports }: Pick<LocalFilesOwnerPorts, "opening" | "imports">, { active, reading }: OpeningWaitsHost, automatic?: boolean, chosen?: OpeningProtection) {
+  const admission = projectReadAdmission(() => opening.bytesRead(automatic ? "automatic" : undefined, chosen));
   const current = () => active() && admission.current();
   function admit(permitted: () => boolean, finish: () => void) {
     const ready = admission.admit(permitted);
