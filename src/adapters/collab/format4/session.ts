@@ -43,7 +43,7 @@ export function attachFormat4Session(
   roots: Format4Session["roots"],
 ): Format4Session {
   const { meta, fields, order, narration, visuals, headings, comments, replies, people, tags, shots, packaging } = roots;
-  const undoManager = trackNativeChanges(doc, shots, [
+  const undoManager = trackNativeChanges(doc, roots, [
     meta, fields, order, narration, visuals, headings, comments, replies, people, tags, shots, packaging
   ], LOCAL);
   const spans = strandIndex(roots.narration);
