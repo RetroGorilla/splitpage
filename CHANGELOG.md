@@ -120,6 +120,8 @@ If you have shared a script with linked videos, read **Security** below.
 - In a shared script, undoing a B-roll line keeps the shot's **Filmed** mark,
   note and other details when a co-writer added to it, and undoing a new owner
   keeps that person while a co-writer has items or shots assigned to them.
+- In a shared script, undoing a person, packaging title or thumbnail you added
+  keeps it once someone else has changed it.
 - In a shared script, Undo after two people renamed the same B-roll shot no
   longer clears its note, owner, location, props and **Filmed** mark, in the
   B-roll list or in saved files.
