@@ -9,7 +9,7 @@ import type { TagPanelPorts } from "./ports.ts";
 import type { RemoveTagPorts, RenameTagPorts } from "../../application/commands/production-actions.ts";
 import type { TagChange, OwnerChoice } from "../../application/commands/production-records.ts";
 import type { RegistryEditor, SharedTagRenameRun, TagPlaceRef } from "../../application/commands/registry-editor.ts";
-import { PLACE_CATEGORIES, isPlacedItem, productionPlaces, shownTagName } from "../../core/production/places.ts";
+import { PLACE_CATEGORIES, isPlacedItem, productionPlaces, shownTagName, withoutSpentPlaces } from "../../core/production/places.ts";
 import type { ProductionPlace } from "../../core/production/places.ts";
 import type { Command, DeepReadonly, DocumentView } from "../../application/session/document-session.ts";
 import type { PresentedProductionEntry } from "../../core/production/index.ts";
@@ -1041,7 +1041,7 @@ const tagBoxes: OpenBoxGroup = Object.freeze({
 function renderProductionPanel() {
   const panel = document.getElementById("production-panel");
   if (!panel || panel.hidden || !(ports as TagPanelPorts).document.current()) return;
-  const entries = productionEntries();
+  const entries = withoutSpentPlaces(productionEntries());
   if ((ports as TagPanelPorts).selection.selectedKeys().length) (ports as TagPanelPorts).selection.prune(entries);
   renderProductionList(entries);
   renderBulkBar(entries);

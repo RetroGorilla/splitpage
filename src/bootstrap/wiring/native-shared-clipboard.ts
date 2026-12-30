@@ -7,7 +7,7 @@ import type { DocumentView } from "../../application/session/document-session.ts
 import { copyFlowClipboard, pasteFlowClipboard } from "../../features/clipboard/flow-clip.ts";
 import { migrateRows } from "../document-ports.ts";
 import { isPlaceCategory } from "../../core/production/places.ts";
-import { mentionedTagKeys, separatePlaces } from "../../core/production/separate-places.ts";
+import { archivedTagKeys, mentionedTagKeys, separatePlaces } from "../../core/production/separate-places.ts";
 import { pastedTagRemovalNotice, pastedTagWords } from "../../core/production/tag-rename.ts";
 import type { PastedTagRemoval } from "../../core/production/tag-rename.ts";
 import { newBrollShot } from "../../core/document/broll.ts";
@@ -200,7 +200,7 @@ export function writeSharedTextCopy(data: DataTransfer, piece: readonly Run[]): 
 
 function separatePastedPlaces(doc: DocumentShape, rest: readonly Run[], from: number, pasted: readonly Run[], brought?: ReadonlySet<string>) {
   const places = separatePlaces(doc.productionTags,
-    () => mentionedTagKeys(doc.rows.flatMap(row => [scriptCellOf(row.visualText), scriptCellOf(row.audioText)])), () => randomIds.id("t"));
+    () => new Set([...archivedTagKeys(doc), ...mentionedTagKeys(doc.rows.flatMap(row => [scriptCellOf(row.visualText), scriptCellOf(row.audioText)]))]), () => randomIds.id("t"));
   const after = [...sliceCell(rest, 0, from), ...pasted, ...sliceCell(rest, from)];
   const to = from + cellLength(pasted);
   const runs = sliceCell(places.separate(rest, after, brought?.size ? { from, to, keys: brought } : undefined), from, to);

@@ -9,7 +9,7 @@ import { commentsOutsideArchive } from "../../core/document/archive.ts";
 import { compareCommentPositions } from "../../core/document/comments.ts";
 import { RECORD_CONFLICT_FIELD, conflictRecordPlace } from "../../core/document/record-conflict.ts";
 import { normalizeTagName, tagPlaceWords } from "../../core/document/tags.ts";
-import { isPlaceCategory, placeRows, shownTagName } from "../../core/production/places.ts";
+import { isPlaceCategory, placeRows, shownTagName, withoutSpentPlaces } from "../../core/production/places.ts";
 import { hasSetLength } from "../../core/document/timing.ts";
 import { brollSortedForList } from "../../core/production/broll.ts";
 import { sendableAssetPath } from "../../core/production/asset-path.ts";
@@ -147,7 +147,7 @@ export function breakdownRows(doc: ExportDocument, project = false): BreakdownRo
   groupTagsByCategory(capturedEntries(doc)).forEach(function (g) {
     const placed = isPlaceCategory(g.cat.id);
     // why: saved Markdown's breakdown is a frozen format, so it keeps one row per item
-    const items = !placed ? g.items : project ? g.items.map(item => ({ ...item, name: tagPlaceWords(item.name) })) : placeRows(g.items);
+    const items = !placed ? g.items : project ? withoutSpentPlaces(g.items).map(item => ({ ...item, name: tagPlaceWords(item.name) })) : placeRows(g.items);
     items.forEach(function (item) {
       const beats: string[] = [];
       const seen: Record<number, boolean> = {};

@@ -11,6 +11,7 @@ import { SHARED_ADMISSION_ANNOUNCED } from "../application/session/shared-sessio
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { sanitizeHtml } from "../bootstrap/richtext.ts";
 import { createNativeEditorFind } from "../bootstrap/wiring/native-shared-find.ts";
+import { isTagRepeatName, tagPlaceStem } from "../core/document/tags.ts";
 import { beatPos } from "../core/flow/flow.ts";
 import { openNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
 import { appActions } from "../bootstrap/wiring/ports/actions.ts";
@@ -981,7 +982,11 @@ for (const owned of [false, true]) test("Split: whole beat paste imports Product
   assert.deepEqual(app(), pasted);
   pasteClippedBeats(f.place("r3", 1), payload);
   assert.equal(app().rows.length, 5);
-  assert.deepEqual(app().productionTags, pasted.productionTags);
+  const own = app().productionTags.filter(item => isTagRepeatName(item.name));
+  assert.deepEqual(own.map(item => [tagPlaceStem(item.name), item.cat, item.notes, item.status, item.owner]),
+    [["rain", "sound", "Evening", "needed", person]], "the second paste's sound has its own item");
+  assert.equal(app().rows[4].audioText, tag("sound", own[0].name, "drizzle"));
+  assert.deepEqual(app().productionTags.filter(item => item.id !== own[0].id), pasted.productionTags);
   assert.deepEqual(app().people, pasted.people);
 });
 
