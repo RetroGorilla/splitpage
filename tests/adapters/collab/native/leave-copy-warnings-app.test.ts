@@ -73,6 +73,7 @@ test("Save a copy first warns about a left-out picture once the copy is written,
   const steps: string[] = [];
   useDesktopForTest({
     setDocumentState: () => {},
+    writeDraft: () => Promise.resolve({ ok: true, seq: 1, bytes: 1 }),
     async saveFileDialog({ suggestedName }) {
       assert.deepEqual(shown(), []);
       steps.push("choose");
@@ -115,6 +116,7 @@ test("Save a copy, from the menu and before leaving, writes the words still in a
   let copy = "";
   useDesktopForTest({
     setDocumentState: () => {},
+    writeDraft: () => Promise.resolve({ ok: true, seq: 1, bytes: 1 }),
     saveFileDialog: ({ suggestedName }) => Promise.resolve({ id: "fixture", name: String(suggestedName) }),
     writeFile: (_id, bytes) => { copy = new TextDecoder().decode(bytes); return Promise.resolve({ lastModified: 1, size: bytes.byteLength }); }
   });

@@ -127,6 +127,7 @@ async function harness(directory: string, failure: "changed" | "unavailable" | "
   return {
     enter, depart, original, replacement, outside, originalBytes, documentReader, currentHome, mergeBase, unsavedChanges, copies, name, modes,
     facts: () => ({ choices, deletes, erased }),
+    refuseDrafts: () => { Object.assign(desktop, { writeDraft: () => Promise.resolve({ ok: false, code: "ENOSPC" }) }); },
     async reopen() {
       await rewireRunningApp({});
       await finishStartup();
@@ -185,6 +186,27 @@ for (const departure of ["leave", "stop"] as const) {
         } finally { await h.close(); await rm(directory, { recursive: true, force: true }); }
       });
     }
+  }
+}
+
+for (const departure of ["leave", "stop"] as const) {
+  for (const choice of ["continue", "new"] as const) {
+    test(`${departure} with refused drafts ${choice === "new" ? "erases the shared copy once its file is written" : "keeps the shared copy"}`, { timeout: 20_000 }, async () => {
+      const directory = await mkdtemp(join(tmpdir(), "splitpage-file-refused-draft-"));
+      const h = await harness(directory, "changed", choice, departure);
+      try {
+        assert.deepEqual(await h.enter(), { ok: true });
+        h.refuseDrafts();
+        await h.depart();
+        assert.deepEqual(h.facts(), { choices: 1, deletes: departure === "stop" ? 1 : 0, erased: choice === "new" ? 1 : 0 });
+        assert.match(h.documentReader.current()?.rows[0]?.audioText ?? "", /Current shared narration/);
+        if (choice === "new") assert.match(await readFile(h.replacement, "utf8"), /Current shared narration/);
+        else {
+          assert.deepEqual(await h.reopen(), { ok: true });
+          assert.match(h.documentReader.current()?.rows[0]?.audioText ?? "", /Current shared narration/);
+        }
+      } finally { await h.close(); await rm(directory, { recursive: true, force: true }); }
+    });
   }
 }
 

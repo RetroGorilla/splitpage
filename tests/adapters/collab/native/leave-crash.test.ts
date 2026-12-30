@@ -1,0 +1,114 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const CHILD = fileURLToPath(new URL("./leave-crash-process.mjs", import.meta.url));
+
+interface Settings {
+  readonly format?: 1 | 2 | 3 | 4;
+  readonly killAt?: string;
+  readonly typing?: true;
+  readonly refuse?: string;
+  readonly hang?: true;
+}
+interface Left {
+  readonly killed?: string;
+  readonly outcome?: { readonly ok: boolean; readonly reason?: string };
+  readonly ms?: number;
+  readonly shared?: boolean;
+  readonly notices?: readonly string[];
+}
+interface Found {
+  readonly launch: string;
+  readonly source: string;
+  readonly listed: boolean;
+  readonly copy: { readonly words: boolean; readonly role?: string } | null;
+  readonly onScreen: boolean;
+  readonly shared: boolean;
+}
+
+function run(settings: Settings & { readonly phase: string; readonly directory: string }): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [CHILD, JSON.stringify(settings)], { stdio: ["ignore", "pipe", "pipe"], timeout: 40_000 });
+    let out = "", errors = "";
+    child.stdout.setEncoding("utf8").on("data", (text: string) => { out += text; });
+    child.stderr.setEncoding("utf8").on("data", (text: string) => { errors += text; });
+    child.on("error", reject);
+    child.on("close", () => {
+      const line = out.split("\n").findLast(each => each.startsWith("REPORT "));
+      if (line) resolve(JSON.parse(line.slice(7)));
+      else reject(new Error("The app process reported nothing.\n" + errors.slice(-4000)));
+    });
+  });
+}
+
+async function leaveAndRestart(settings: Settings): Promise<{ left: Left; found: Found }> {
+  const directory = await mkdtemp(join(tmpdir(), "splitpage-leave-crash-"));
+  try {
+    const left = await run({ ...settings, phase: "leave", directory }) as Left;
+    const found = await run({ phase: "restart", directory }) as Found;
+    return { left, found };
+  } finally { await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
+}
+
+const COPY = { words: true, role: "owner" };
+const STILL_SHARED = { launch: "open-shared", source: "shared", listed: true, copy: COPY };
+const DRAFT_AND_COPY = { launch: "restore-draft", source: "blank", listed: true, copy: COPY, onScreen: true, shared: false };
+const DRAFT_ONLY = { ...DRAFT_AND_COPY, listed: false, copy: null };
+const COPY_IN_RECENT = { launch: "blank", source: "blank", listed: true, copy: COPY, onScreen: false, shared: false };
+
+describe("leaving a shared script on the desktop", { concurrency: 3 }, () => {
+  for (const [killAt, expected, what] of [
+    ["before-leave", STILL_SHARED, "the shared copy"],
+    ["draft-not-written", STILL_SHARED, "the shared copy"],
+    ["draft-half-written", STILL_SHARED, "the shared copy"],
+    ["draft-written", DRAFT_AND_COPY, "the ordinary script, with the shared copy only in Recent"],
+    ["before-erase", DRAFT_AND_COPY, "the ordinary script, with the shared copy only in Recent"],
+    ["copy-erased", { ...DRAFT_ONLY, listed: true }, "the ordinary script"]
+  ] as const) {
+    test(`a crash at "${killAt}" leaves the next start ${what}`, { timeout: 90_000 }, async () => {
+      const { left, found } = await leaveAndRestart({ killAt });
+      assert.equal(left.killed, killAt);
+      assert.deepEqual({ ...found, ...expected }, found);
+    });
+  }
+
+  for (const [name, settings] of [
+    ["a crash right after Leave", {}],
+    ["a crash right after leaving with typing going on", { typing: true }],
+    ["a crash right after leaving an older read-only copy", { format: 3 }]
+  ] as const) {
+    test(`${name} restores the ordinary script`, { timeout: 90_000 }, async () => {
+      const { left, found } = await leaveAndRestart(settings);
+      assert.deepEqual(left.outcome, { ok: true });
+      assert.deepEqual(found, DRAFT_ONLY);
+    });
+  }
+
+  test("an older read-only copy survives a crash before its draft is written", { timeout: 90_000 }, async () => {
+    const { left, found } = await leaveAndRestart({ format: 1, killAt: "draft-not-written" });
+    assert.equal(left.killed, "draft-not-written");
+    assert.deepEqual({ ...found, ...STILL_SHARED }, found);
+  });
+
+  for (const [refuse, reason] of [["ENOSPC", "this disk is full"], ["EPERM", "this computer would not let Splitpage write it"]] as const) {
+    test(`a draft refused with ${refuse} keeps the shared copy and says so`, { timeout: 90_000 }, async () => {
+      const { left, found } = await leaveAndRestart({ refuse });
+      assert.deepEqual(left.outcome, { ok: false, reason: "shared-copy-erase-failed" });
+      assert.equal(left.shared, false, "the script on screen is the ordinary one");
+      assert.ok(left.notices?.some(notice => notice.includes("Crash recovery is paused") && notice.includes(reason)), JSON.stringify(left.notices));
+      assert.deepEqual(found, COPY_IN_RECENT);
+    });
+  }
+
+  test("a drive that never answers does not hang Leave and keeps the shared copy", { timeout: 90_000 }, async () => {
+    const { left, found } = await leaveAndRestart({ hang: true });
+    assert.deepEqual(left.outcome, { ok: false, reason: "shared-copy-erase-failed" });
+    assert.ok(Number(left.ms) >= 4500 && Number(left.ms) < 15_000, `Leave took ${left.ms} ms`);
+    assert.deepEqual({ ...found, copy: COPY, listed: true }, found);
+  });
+});

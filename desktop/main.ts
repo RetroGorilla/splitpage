@@ -2498,7 +2498,7 @@ const { registerTabStripIpc, routeSharedRecent } = createTabStripIpc({
 });
 
 const { registerDocumentIpc } = createDocumentIpc({
-  documentStateChanged: scheduleTabSuspension, contentShown,
+  documentStateChanged: scheduleTabSuspension, contentShown, detachSharedTab,
   tabOf, tabs, pathToTabId, tabOnFile, fileKeys, fileIds, unindexTabSource, indexTabSource, recents, windowsById, applyWindowTitle,
   pushShellState, persistShellState, docClaims, testMode: TEST_MODE, flushPendingPayload, deliverPendingJoin, deliverMenuCommand, restoreNotice,
   routeOpenPath, isFileCopy: absPath => !!fileCopies?.recorded(absPath), noticeRefusedFiles,

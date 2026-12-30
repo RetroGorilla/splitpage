@@ -32,6 +32,7 @@ import { bindNativeEditor } from "./native-shared-session.ts";
 import { bindSharedPictures } from "./shared-picture-session.ts";
 import { STORAGE_UNAVAILABLE } from "../../../shared/collaboration-durability.ts";
 import { holdMergeBase, holdSessionCommands, sessionEntryRefusal, sharedSession } from "./session-owner.ts";
+import { eraseOnceKept } from "./left-script.ts";
 import { enterSharedSession, leaveRunningSharedSession, SHARED_ALREADY, SHARED_ENTER_FAILED, SHARED_NOT_RUNNING } from "./shared-session.ts";
 import type { SharedEditorBackend, SharedSwitchOutcome, SharedSwitchPorts } from "./shared-session.ts";
 import type { NativeMembershipRecord } from "../../../shared/native-replica.d.ts";
@@ -1096,8 +1097,7 @@ async function finishRetainedLeave(copy: RetainedReplica, written?: FileCopyWrit
   // why: once sharing has stopped, or for an older format, this copy is the only one the writer has
   if (only && !written) holdMergeBase(null);
   if (typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI && written) keepLandedFile(written);
-  // why: only the closing writer may erase this copy, before its lease is released
-  return await copy.discardOnClose?.() ? { ok: true } : { ok: false, reason: "shared-copy-erase-failed" };
+  return eraseOnceKept(kept => copy.discardOnClose?.(kept));
 }
 
 export function retainedSharedScriptActive(): boolean {

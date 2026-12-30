@@ -48,7 +48,7 @@ export type NativeLocalStoreOpen = NativeLocalStoreFailure | {
   readonly restored: boolean;
   readonly seed: (state: Uint8Array) => boolean;
   readonly membership?: NativeReplicaMembership;
-  readonly discardOnClose?: () => Promise<boolean>;
+  readonly discardOnClose?: (replaced?: Promise<boolean>) => Promise<boolean>;
   readonly hasUnstoredChanges: () => boolean;
   readonly generation: number;
   readonly session: ReturnType<typeof openNativeSession>;
@@ -190,7 +190,7 @@ export async function attachNativeLocalStore(
   const listeners = new Set<(receipt: NativeLocalStoreReceipt) => void>();
   const closed = deferred<NativeLocalStoreClose>();
   let rememberedRestore = retained ? replicaJournal.storedRestore() : undefined;
-  let discard: ReturnType<typeof deferred<boolean>> | undefined;
+  let discard: ReturnType<typeof deferred<boolean>> | undefined, discardWhen: Promise<boolean> | undefined;
   let released = false;
   let drained = deferred<NativeLocalStoreClose>();
   let recovering = false, handoff: ReturnType<typeof deferred<Session>> | undefined;
@@ -393,7 +393,7 @@ export async function attachNativeLocalStore(
         return;
       } catch (error) { requested.reject(error); }
     }
-    const discarded = discard && forget ? await forget().then(() => true, () => false) : false;
+    const discarded = discard && forget && await (discardWhen ?? true) ? await forget().then(() => true, () => false) : false;
     try { await release(); }
     catch (error) {
       if (result.kind === "stored") result = { ...nativeLocalStoreFailure(error), generation: next, committed };
@@ -469,7 +469,7 @@ export async function attachNativeLocalStore(
     kind: "opened", restored: retained, generation, seed, get session() { return session; },
     persistent: persistent(),
     ...(membership && { membership }),
-    ...(forget && { discardOnClose: () => discard?.promise ?? (released ? Promise.resolve(false) : (discard = deferred<boolean>()).promise) }),
+    ...(forget && { discardOnClose: (replaced?: Promise<boolean>) => { discardWhen ??= replaced; return discard?.promise ?? (released ? Promise.resolve(false) : (discard = deferred<boolean>()).promise); } }),
     hasUnstoredChanges: () => next > committed || pending.length > 0 || recovery !== undefined,
     flush: () => session.isClosingOrClosed() ? drained.promise : flush(),
     reopen,
