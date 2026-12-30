@@ -38,7 +38,7 @@ function restoredValues({ store }: Y.Doc): ReadonlyMap<string, Y.ID> {
 }
 
 function nativeAuthorship({ store }: Y.Doc, own: ReadonlySet<number>, restored: ReadonlyMap<string, Y.ID>): Authorship {
-  const valueOf =(id: Y.ID): unknown => {
+  const valueOf = (id: Y.ID): unknown => {
     const item = Y.getItem(store, id);
     return item instanceof Y.Item ? item.content.getContent()[id.clock - item.id.clock] : undefined;
   };

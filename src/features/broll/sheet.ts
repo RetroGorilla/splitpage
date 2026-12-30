@@ -1,7 +1,7 @@
 import { isTableColumnLayoutCustom } from "../../application/preferences/table-column-layout.ts";
 import type { TableColumnDef, TableColumnLayout } from "../../application/preferences/table-column-layout.ts";
 import type { ShotListSelection } from "../../application/preferences/broll-view.ts";
-import { escapeHtml, typedText } from "../../core/document/text-policy.ts";
+import { escapeHtml } from "../../core/document/text-policy.ts";
 import type { BrollEntry } from "../../core/production/broll.ts";
 import { brollGroups } from "../../core/production/broll-view.ts";
 import { personById } from "../../core/production/records.ts";
@@ -13,7 +13,7 @@ import { boxName, createPausedNotes, holdBox, onScreen, returnBox, typedFrom } f
 import { bindTableColumns } from "../common/table-columns.ts";
 import type { TableColumnController } from "../common/table-columns.ts";
 import type { BrollSheetPorts } from "./ports.ts";
-import { createBrollShotInspector } from "./sheet-inspector.ts";
+import { createBrollShotInspector, INSPECTOR_UNSAVED_WHAT } from "./sheet-inspector.ts";
 import type { BrollShotInspector } from "./sheet-inspector.ts";
 import { createSheetGrouping } from "./sheet-grouping.ts";
 import type { SheetGrouping } from "./sheet-grouping.ts";
@@ -60,7 +60,7 @@ export interface BrollSheetView {
   readonly dispose: () => void;
 }
 
-export const BROLL_SHEET_TABLE = "broll";
+const BROLL_SHEET_TABLE = "broll";
 
 export const BROLL_SHEET_COLUMNS: readonly TableColumnDef[] = Object.freeze([
   { id: "shot", label: "Shot", defaultWidth: 90, minWidth: 68 },
@@ -73,7 +73,6 @@ export const BROLL_SHEET_COLUMNS: readonly TableColumnDef[] = Object.freeze([
 ]);
 
 const NOTES_BOX = "broll-sheet-notes-input";
-const UNSAVED_WHAT: Record<string, string> = { "broll-insp-rename-input": "new name", "broll-insp-prop-input": "prop" };
 const SHEET_BOXES = ["broll-sheet-add-input", "broll-sheet-notes-input"];
 
 interface NoteFocus {
@@ -128,7 +127,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
   });
 
   function unsavedLabel({ box, record }: TypedDraft): string {
-    const what = UNSAVED_WHAT[box] ?? "note", shot = writers.entry(record);
+    const what = INSPECTOR_UNSAVED_WHAT[box] ?? "note", shot = writers.entry(record);
     return shot ? (shot.name || "Untitled shot") + ": unsaved " + what : removedShotText(what);
   }
 
@@ -204,14 +203,6 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
     syncNote(input, id, false);
   }
 
-  function noteSave(id: string): TypedSave {
-    return text => {
-      const run = writers.setNotes(id, text);
-      if (run === "gone") return typedText(text).trim() ? "gone" : "saved";
-      return heldWrite(run);
-    };
-  }
-
   function commitNote(input: HTMLTextAreaElement, stay = false, paused = false): void {
     const id = input.getAttribute("data-id") ?? "";
     if (!paused) pausedNotes.clear();
@@ -220,7 +211,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
       input.removeAttribute("data-unsaved");
       return;
     }
-    const save = noteSave(id), recorded: TypedSave = (text, quiet) => {
+    const save = writers.noteSave(id), recorded: TypedSave = (text, quiet) => {
       if (paused) pausedNotes.wrote(id, input.defaultValue, input.value);
       return save(text, quiet);
     };
@@ -266,7 +257,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
     if (noteFocus === focus) noteFocus = null;
     const text = drafts.draft(NOTES_BOX, focus.id);
     if (text === null) return;
-    const save = noteSave(focus.id);
+    const save = writers.noteSave(focus.id);
     const failed: unknown[] = [];
     const stored = writers.entry(focus.id)?.notes ?? null, over = draftBox(drafts, NOTES_BOX, focus.id, text, stored);
     const wrote = submitShotField(shotSubmit(drafts, ports, "broll-sheet-notes-input", focus.id, (draft, quiet) => {
@@ -330,7 +321,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
       const input = noteFocus?.id === record && noteFocus.el.isConnected ? noteFocus.el : noteInputs(document, record)[0];
       if (input) { commitNote(input, true, paused); continue; }
       const stored = writers.entry(record)?.notes ?? null, over = draftBox(drafts, NOTES_BOX, record, text, stored);
-      noteWritten(over, record, submitShotField(shotSubmit(drafts, ports, "broll-sheet-notes-input", record, noteSave(record), paused), "notes", over, stored));
+      noteWritten(over, record, submitShotField(shotSubmit(drafts, ports, "broll-sheet-notes-input", record, writers.noteSave(record), paused), "notes", over, stored));
     }
   }
 
@@ -502,7 +493,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
     const table = {
       tableId: BROLL_SHEET_TABLE, columns: BROLL_SHEET_COLUMNS, order: layout().order, selectMode: c.selectMode, inspectedId: c.inspectedId, selection, ownerName,
       cuts: cuts.html,
-      groups: brollGroups(shown, grouping.current(),{ rows: doc?.rows ?? [], people: doc?.people ?? [] })
+      groups: brollGroups(shown, grouping.current(), { rows: doc?.rows ?? [], people: doc?.people ?? [] })
     };
 
     const root = document.createElement("div");

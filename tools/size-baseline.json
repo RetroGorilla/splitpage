@@ -22,7 +22,7 @@
     {"file":"shared/history-store.ts","lines":886},
     {"file":"shared/history-store.ts","function":"createHistoryStore","lines":473},
 
-    {"file":"src/adapters/collab/format4/live-reader.ts","function":"liveReader","lines":387},
+    {"file":"src/adapters/collab/format4/live-reader.ts","function":"liveReader","lines":385},
 
     {"file":"src/adapters/collab/native/editing-session.ts","function":"openEditingSession","lines":653},
 
@@ -30,7 +30,7 @@
 
     {"file":"src/adapters/collab/native/reader.ts","lines":1841},
 
-    {"file":"src/adapters/collab/native/registry-commands.ts","lines":1084},
+    {"file":"src/adapters/collab/native/registry-commands.ts","lines":1083},
 
     {"file":"src/adapters/collab/native/relay.ts","function":"openEditingRelay","lines":515},
     {"file":"src/adapters/collab/native/relay.ts","function":"openEditingRelay > attach","lines":375},
@@ -71,9 +71,9 @@
 
     {"file":"src/features/broll/panel.ts","lines":1729},
 
-    {"file":"src/features/broll/sheet-inspector.ts","function":"createBrollShotInspector","lines":532},
+    {"file":"src/features/broll/sheet-inspector.ts","function":"createBrollShotInspector","lines":524},
 
-    {"file":"src/features/broll/sheet.ts","function":"createBrollSheetView","lines":490},
+    {"file":"src/features/broll/sheet.ts","function":"createBrollSheetView","lines":482},
 
     {"file":"src/features/clipboard/beat-select.ts","lines":858},
 
