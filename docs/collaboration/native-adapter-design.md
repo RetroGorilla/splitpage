@@ -1445,7 +1445,10 @@ the tracked origin (section 2).
 - Undoing a creation removes everything written into it, seen or unseen (E11, E14); see section 10 for a row cut
   and restored meanwhile. B-roll shots are the exception (Owner, 2026-12-29): when the undoer has received a detail
   someone else put on the shot, the shot stays with all its details, and Redo links the line to it again. A detail
-  still on its way is lost with the shot. If two people closed the same line, the other's shot carries on instead. The undo manager's `deleteFilter` decides this while Undo runs and stores
+  the undoer changed and brought back with Undo still counts as the other person's; one its writer took back does
+  not. A detail still on its way is lost with the shot. If two people closed the same line, the other's shot carries
+  on instead. When keeping the shot leaves nothing else to undo, the press ends there with the notice for a used-up
+  step, and no older edit is undone. The undo manager's `deleteFilter` decides this while Undo runs and stores
   nothing (`shot-undo.ts`).
 
 ## 5. Accepted losses

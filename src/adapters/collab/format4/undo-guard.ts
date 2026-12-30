@@ -1,4 +1,5 @@
 import type { UndoManager } from "yjs";
+import { nativeStepKeptShot } from "../native/shot-undo.ts";
 import { takeStep } from "../native/undo-commands.ts";
 import type { NativeUndoStop } from "../native/undo-commands.ts";
 import { copyBounds, localCopyOffset } from "./runtime.ts";
@@ -55,6 +56,7 @@ export function takeHistory(s: HistoryOwner, action: "undo" | "redo", stop?: Nat
     if (guard && !validCopy(s, guard[action])) return { kind: "skipped", reason: "peer-modified" } as const;
     // why: Yjs skips empty items internally, which could otherwise execute an unchecked copy underneath.
     const item = takeStep(s.doc, u, action, next) as typeof next | null;
+    if (!item && nativeStepKeptShot(next)) break;
     if (!item) continue;
     if (guard) other.at(-1)?.meta.set("copy", guard);
     return item;

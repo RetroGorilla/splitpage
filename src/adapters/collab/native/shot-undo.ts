@@ -6,10 +6,14 @@ import { sameNativeValue } from "./values.ts";
 
 type Shots = NativeRoots["shots"];
 
-const keptShots = new WeakSet<object>();
+const keptShots = new WeakSet<object>(), stepsKeepingShots = new WeakSet<object>();
 
 export function nativeShotKeptByUndo(record: Y.Map<unknown>): boolean {
   return keptShots.has(record);
+}
+
+export function nativeStepKeptShot(step: object): boolean {
+  return stepsKeepingShots.has(step);
 }
 
 function shotItemOf(shots: Shots, item: Y.Item): Y.Item | null {
@@ -18,19 +22,44 @@ function shotItemOf(shots: Shots, item: Y.Item): Y.Item | null {
   return at;
 }
 
-// why: undoing one's own change writes the earlier value again, so a co-writer's undone detail is not theirs any more
-function repeatsOwnValue(item: Y.Item, own: ReadonlySet<number>): boolean {
-  let prior = item.left;
-  while (prior && !own.has(prior.id.client)) prior = prior.left;
-  return !!prior && !(item.content instanceof Y.ContentType) && sameNativeValue(prior.content.getContent(), item.content.getContent());
+type Authorship = (id: Y.ID) => boolean;
+const idKey = ({ client, clock }: Y.ID) => client + ":" + clock;
+
+function nativeAuthorship({ store }: Y.Doc, own: ReadonlySet<number>): Authorship {
+  const restored = new Map<string, Y.ID>();
+  for (const items of store.clients.values()) for (const item of items) {
+    if (!(item instanceof Y.Item) || !item.redone || item.parentSub === null) continue;
+    const { id, redone } = item;
+    for (let at = 0; at < item.length; at++) restored.set(idKey(Y.createID(redone.client, redone.clock + at)), Y.createID(id.client, id.clock + at));
+  }
+  const valueOf = (id: Y.ID): unknown => {
+    const item = Y.getItem(store, id);
+    return item instanceof Y.Item ? item.content.getContent()[id.clock - item.id.clock] : undefined;
+  };
+  // why: `origin` names the value a write replaced on its writer's copy, whatever else arrived in between
+  const replacedBy = (id: Y.ID): Y.ID | null => {
+    const item = Y.getItem(store, id);
+    if (!(item instanceof Y.Item)) return null;
+    return id.clock > item.id.clock ? Y.createID(id.client, id.clock - 1) : item.origin;
+  };
+  return function byAnother(id): boolean {
+    // why: Yjs writes a value that Undo brings back under the presser's id, and only `redone` still names its writer
+    for (let first = restored.get(idKey(id)); first; first = restored.get(idKey(id))) id = first;
+    if (own.has(id.client)) return false;
+    let prior = replacedBy(id);
+    while (prior && !own.has(prior.client)) prior = replacedBy(prior);
+    // why: a co-writer who undoes their own change writes the earlier value again, which is not a detail of theirs
+    return !prior || !sameNativeValue(valueOf(prior), valueOf(id)) || byAnother(prior);
+  };
 }
 
-function writtenByAnother(type: Y.AbstractType<unknown>, own: ReadonlySet<number>): boolean {
-  for (const item of type._map.values()) {
+function writtenByAnother(map: Y.Map<unknown>, byAnother: Authorship): boolean {
+  for (const item of map._map.values()) {
     if (item.deleted) continue;
-    if (!own.has(item.id.client)) {
-      if (!repeatsOwnValue(item, own)) return true;
-    } else if (item.content instanceof Y.ContentType && writtenByAnother(item.content.type as Y.AbstractType<unknown>, own)) return true;
+    const inner = item.content instanceof Y.ContentType ? item.content.type : null;
+    if (!(inner instanceof Y.Map)) {
+      if (byAnother(item.lastId)) return true;
+    } else if (!(inner.get("removed") === true && byAnother(item.lastId)) && writtenByAnother(inner as Y.Map<unknown>, byAnother)) return true;
   }
   return false;
 }
@@ -58,11 +87,14 @@ export function trackNativeChanges(doc: Y.Doc, shots: Shots, scope: ConstructorP
     // why: Yjs has taken the step off its stack when it asks, so the stack's length is that step's old place
     const step = steps[manager.undoStack.length], shot = step && shotItemOf(shots, item);
     if (!shot || !Y.isDeleted(step.insertions, shot.id) || !(shot.content instanceof Y.ContentType)) return false;
-    const record = shot.content.type as Y.AbstractType<unknown>;
+    const record = shot.content.type as Y.Map<unknown>;
     // why: Yjs asks about each field before the shot itself, and deleting some fields must not change the answer
-    const keeps = answers.get(shot) ?? (writtenByAnother(record, new Set([shot.id.client, doc.clientID])) && !hasOtherShot(shots, shot.parentSub));
+    const keeps = answers.get(shot) ?? (writtenByAnother(record, nativeAuthorship(doc, new Set([shot.id.client, doc.clientID]))) && !hasOtherShot(shots, shot.parentSub));
     answers.set(shot, keeps);
-    if (keeps) keptShots.add(record);
+    if (keeps) {
+      keptShots.add(record);
+      stepsKeepingShots.add(step);
+    }
     return keeps;
   }
   return manager;
