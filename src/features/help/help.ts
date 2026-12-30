@@ -229,6 +229,8 @@ function renderTourStep() {
   if (taggingHelp) setShown(taggingHelp, !!step.showTaggingHelp);
 
   const target = tourTarget(step);
+  // why: closing a panel holds the script's place for some frames, which would scroll back over the step
+  (ports as HelpPorts).releaseScriptPlace();
   if (target && target.scrollIntoView) target.scrollIntoView({ block: "center" });
   positionTourStep();
 }
@@ -243,6 +245,9 @@ function startTour() {
   (ports as HelpPorts).sidePanels.closeAll();
   (ports as HelpPorts).sidePanels.close("newtab-page");
   (ports as HelpPorts).showScript();
+  const root = document.getElementById("root");
+  // why: the highlight is measured at once, so the closed panel's room must be given back to the script first
+  if (root?.getAnimations) root.getAnimations().forEach(function (animation) { animation.finish(); });
   tourSuspendedAt = -1;
   closeHelp();
   const taggingHelp = document.getElementById("tagging-help");

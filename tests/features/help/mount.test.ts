@@ -42,7 +42,7 @@ function setup() {
   const shownScript = { count: 0 };
   const given: HelpPorts = {
     document: reader.document, notices: notices.notices,
-    preferences: preferences.preferences, viewFlags, sidePanels: panels.sidePanels, showScript: () => { shownScript.count++; }
+    preferences: preferences.preferences, viewFlags, sidePanels: panels.sidePanels, showScript: () => { shownScript.count++; }, releaseScriptPlace: () => {}
   };
   const holder: { current: ReturnType<typeof help.startHelp> | null } = { current: null };
   const unregister = registerAll(registry, helpActions(() => holder.current, { screen: view.screen, desktop: () => false }));
