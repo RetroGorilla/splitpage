@@ -3,7 +3,7 @@ import type { ExportDocument } from "../../core/document/export-document.ts";
 import type { ImportedRow } from "../../application/formats/import-formats.ts";
 import type { TableCell } from "./export-projections.ts";
 import { audioDirectionsHtml } from "./audio-import.ts";
-import { scriptColumn } from "./script-column.ts";
+import { audioColumn, scriptColumn } from "./script-column.ts";
 import { beatFacts, breakdownRows, breakdownTable, brollTable, commentBodyText } from "./export-projections.ts";
 import { exportBrollBeats, exportComments, exportFacts } from "./export-kit.ts";
 import { makeId } from "../identity/ids.ts";
@@ -228,7 +228,9 @@ export function csvToRows(text: unknown): ImportedRow[] {
   const namedVisual = scriptColumn(head, "visual", c => /^(visual|video|picture|image|shot|action)s?$/.test(c));
   const namedAudio = head.findIndex(function (c) { return /^(audio|voice|vo|narration|dialogue|script|line)s?\b/.test(c); });
   const cutaways = head.findIndex(function (c) { return /^(b-?roll|screen)s?$/.test(c); });
-  const ha = scriptColumn(head, "audio", (c, i) => i === namedAudio || /^voiceovers?$/.test(c));
+  const filled = (column: number) => table.some((row, at) => at > 0 && !!row[column]?.trim());
+  const ha = audioColumn(head, namedVisual === -1 ? cutaways : namedVisual,
+    (c, i) => i === namedAudio || /^voiceovers?$/.test(c), filled);
   const hv = namedVisual === -1 && cutaways !== -1 && ha !== -1 ? cutawaysAsVisual(table, head, cutaways, ha) : namedVisual;
   // why: "B-roll" or "Voiceover" alone may be a first beat's own words, so only the two together make a header.
   const looksLikeHeader = namedVisual !== -1 || namedAudio !== -1 || cutaways !== -1 && ha !== -1 ||
@@ -239,7 +241,7 @@ export function csvToRows(text: unknown): ImportedRow[] {
   } else {
     const numbered = first.length >= 2 && looksLikeIndexColumn(table, looksLikeHeader ? 1 : 0);
     // why: an audio prefix by itself can label a different column, such as "Voice actor".
-    const audio = looksLikeHeader ? scriptColumn(head, "audio", name => CSV_AUDIO_HEADING.test(name)) : -1;
+    const audio = looksLikeHeader ? audioColumn(head, hv, name => CSV_AUDIO_HEADING.test(name), filled) : -1;
     if (hv !== -1 && !(hv === 0 && numbered)) {
       vi = hv; ai = inferCsvColumn(table, head, hv, numbered);
     } else if (audio !== -1 && !(audio === 0 && numbered)) {

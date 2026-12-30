@@ -220,7 +220,7 @@ function parseTabDelimited(text: string) {
   if (!rows.length) return [];
   let visualIdx = 0, audioIdx = 1, startIdx = 0;
   const header = (rows[0] as string[]).map(function (c) { return c.toLowerCase(); });
-  const idxs = columnIndicesFromHeader(header);
+  const idxs = columnIndicesFromHeader(header, rows.slice(1));
   if (idxs.visualIdx !== -1 || idxs.audioIdx !== -1) {
     startIdx = 1;
     if (idxs.visualIdx !== -1) visualIdx = idxs.visualIdx;

@@ -12,6 +12,8 @@ import { strBytes } from "../adapters/formats/bytes.ts";
 import { zipRead, zipWrite } from "../adapters/formats/zip.ts";
 import { htmlToPlainText } from "../bootstrap/plain-text.ts";
 import { buildDocx, buildNarrationDocx, docxToRows } from "../adapters/formats/docx.ts";
+import { csvToRows } from "../adapters/formats/csv.ts";
+import { parseImportRows } from "../adapters/formats/import-text.ts";
 import { loadTestDocument } from "./_document.mjs";
 
 initTags();
@@ -264,6 +266,69 @@ test("Word prefers exact script columns over earlier aliases and production note
     ]))));
     assert.deepEqual(plainRows(imported.rows), [{ v: "Wide", a: "Welcome" }], other);
   }
+});
+
+const tabbed = rows => rows.map(row => row.join("\t")).join("\n");
+const piped = ([head, ...body]) => [head, head.map(() => "---"), ...body].map(row => "| " + row.join(" | ") + " |").join("\n");
+const readers = {
+  sheet: rows => parseImportRows(tabbed(rows), "twocolumn"),
+  markdown: rows => parseImportRows(piped(rows), "twocolumn"),
+  csv: rows => csvToRows(rows.map(row => row.join(",")).join("\n")),
+  word: async rows => (await docxToRows(asFile(foreignDocx(table("TableGrid", rows))))).rows
+};
+
+async function assertSpoken(head, chosen, { empty = [], only = Object.keys(readers) } = {}) {
+  const visual = head.indexOf("Visual");
+  const body = ["a", "b"].map(beat => head.map((_, i) => empty.includes(i) ? "" : beat + i));
+  for (const name of only) {
+    const read = await readers[name]([head, ...body]);
+    assert.deepEqual(plainRows(read), body.map(row => ({ v: row[visual], a: row[chosen] })), name + ": " + head.join(" | "));
+  }
+}
+
+test("every reader takes a column of spoken words over an Audio column, in either order", async () => {
+  const spoken = ["Dialogue", "Dialog", "Dialogues", "Narration", "NARRATION", " Narration ", "Narration:", "VO", "VO:", "V.O.",
+    "Voice over", "Voice-over", "Script", "Narration (VO)", "Dialogue / VO"];
+  for (const name of spoken) {
+    await assertSpoken(["Visual", name, "Audio"], 1);
+    await assertSpoken(["Visual", "Audio", name], 2);
+  }
+  await assertSpoken(["Visual", "Narration", "Audio:"], 1);
+  await assertSpoken(["Visual", "Audio:", "Dialogue"], 2);
+  await assertSpoken(["Visual", "Voice actor", "Dialogue", "Audio"], 2);
+  await assertSpoken(["Visual", "Audio", "Voice actor", "Dialogue"], 3);
+  await assertSpoken(["Visual", "Narration", "Dialogue", "Audio"], 1);
+});
+
+test("every reader keeps Audio over a column that only mentions the spoken words", async () => {
+  for (const name of ["Voice actor", "Audio notes", "Line number", "Script notes", "VO notes", "Narrator", "Voice", "Line", "Speech", "Copy"]) {
+    await assertSpoken(["Visual", name, "Audio"], 2);
+    await assertSpoken(["Visual", "Audio", name], 1);
+  }
+});
+
+test("left of Visual, a Script or VO column is a label and Dialogue or Narration still the words", async () => {
+  for (const name of ["Script", "VO", "Voiceover", "Voice over"]) await assertSpoken([name, "Visual", "Audio"], 2);
+  for (const name of ["Dialogue", "Narration"]) await assertSpoken([name, "Visual", "Audio"], 0);
+});
+
+test("an empty column of spoken words does not beat an Audio column with text", async () => {
+  await assertSpoken(["Visual", "Dialogue", "Audio"], 2, { empty: [1] });
+  await assertSpoken(["Visual", "Audio", "Script"], 1, { empty: [2] });
+  await assertSpoken(["Visual", "Dialogue", "Narration", "Audio"], 2, { empty: [1] });
+});
+
+test("a Word section label merged over an empty Dialogue column does not put it ahead of Audio", async () => {
+  const merged = '<w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr>' + para("Act two") + "</w:tc>";
+  const body = table("TableGrid", [["Visual", "Notes", "Dialogue", "Audio"], ["Wide", "", "", "Hello."]])
+    .replace("</w:tbl>", "<w:tr>" + cell("") + cell("") + merged + "</w:tr></w:tbl>");
+  const imported = await docxToRows(asFile(foreignDocx(body)));
+  assert.deepEqual(plainRows(imported.rows), [{ v: "Wide", a: "Hello." }, { v: "", a: "Act two" }]);
+});
+
+test("a Voiceover column beats Audio everywhere but in Word, which keeps Audio", async () => {
+  await assertSpoken(["Visual", "Voiceover", "Audio"], 1, { only: ["sheet", "markdown", "csv"] });
+  await assertSpoken(["Visual", "Voiceover", "Audio"], 2, { only: ["word"] });
 });
 
 test("Word keeps the columns main chose when newly supported aliases also appear", async () => {

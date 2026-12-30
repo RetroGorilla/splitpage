@@ -1,4 +1,4 @@
-import { scriptColumn } from "./script-column.ts";
+import { audioColumn, scriptColumn } from "./script-column.ts";
 
 const VISUAL_HEAD = /^(?:video|visual|picture|image|shots?|action|camera|b-?roll|screen|graphics?)\b/;
 const AUDIO_HEAD = /^(?:audio|voice|vo|narration|narrator|dialogue|dialog|script|lines?|copy|speech)\b/;
@@ -107,15 +107,26 @@ function usualRow(rows: readonly (readonly DocxTableCell[])[]): readonly DocxTab
   return rows.find(row => row.length === count) ?? rows[0] ?? [];
 }
 
+function filledBelow(rows: readonly (readonly DocxTableCell[])[], column: number): boolean {
+  const reference = rows[0] ?? [];
+  return rows.slice(1).some(row => {
+    const columns = columnsOfCells(reference, row);
+    // why: a merged cell, such as a section label, does not show that this column is in use.
+    return row.some((cell, i) => columns[i]?.length === 1 && columns[i]?.[0] === column && !!cell.text.trim());
+  });
+}
+
 export function mapTableColumns(rows: readonly (readonly DocxTableCell[])[], pictureInFirstRow: boolean): TableMapping | null {
   const firstRow = rows[0] || [];
   const head = firstRow.map(cell => cell.directText.toLowerCase().trim());
   if (isBreakdownHeader(head)) return null;
   const knownVi = scriptColumn(head, "visual", cell => VISUAL_HEAD.test(cell));
-  const knownAi = scriptColumn(head, "audio", cell => AUDIO_HEAD.test(cell));
-  const visual = knownVi === -1 ? expandedHeaderColumn(head, VISUAL_HEAD) : null;
+  const vi = (knownVi === -1 ? expandedHeaderColumn(head, VISUAL_HEAD) : null) ?? knownVi;
+  // why: Word has always taken Audio over a bare "Voiceover" column.
+  const knownAi = audioColumn(head, vi, cell => AUDIO_HEAD.test(cell),
+    column => !VOICEOVER_HEAD.test(head[column] ?? "") && filledBelow(rows, column));
   const audio = knownAi === -1 ? expandedHeaderColumn(head, AUDIO_HEAD, VOICEOVER_HEAD) : null;
-  const vi = visual ?? knownVi, ai = audio ?? knownAi;
+  const ai = audio ?? knownAi;
   if (vi !== -1 && ai !== -1 && vi !== ai) {
     const hasHeader = head.includes("#") || readsAsLabel(head[vi] ?? "") && readsAsLabel(head[ai] ?? "");
     return { reference: firstRow, vi, ai, hasHeader };
