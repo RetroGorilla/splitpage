@@ -8,7 +8,6 @@ import { migrateRows } from "../bootstrap/document-ports.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { cellSelection, setCellSelection } from "../features/common/cell-selection.ts";
 import { posToDom } from "../features/common/cell-dom.ts";
-import { convertJoinHead } from "../adapters/collab/native/convert-joins.ts";
 import { openNativeSession } from "../adapters/collab/native/session.ts";
 import { scriptCellOf, sanitizeHtml } from "../bootstrap/richtext.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
@@ -59,12 +58,12 @@ export function nativeBytes(doc, command) {
     return native.encodeState();
   } finally { native.close(); }
 }
-export async function enter(t, rows = [{ id: "r1", audioText: "Hello", visualText: "Look" }], command, sections, upgraded = false, { legacy = false } = {}) {
+export async function enter(t, rows = [{ id: "r1", audioText: "Hello", visualText: "Look" }], command, sections) {
   const doc = migrateRows({ schema: 2, title: "Native script", rows, sections });
   adoptReplacement(doc);
   const show = t.mock.method(notices, "show", () => {});
-  const bytes = command || upgraded || legacy ? nativeBytes(doc, command) : null;
-  assert.deepEqual(await (bytes ? hook.enterFrom(upgraded ? convertJoinHead(bytes).state : bytes) : hook.enter()), { ok: true });
+  const bytes = command ? nativeBytes(doc, command) : null;
+  assert.deepEqual(await (bytes ? hook.enterFrom(bytes) : hook.enter()), { ok: true });
   t.after(cleanSession);
   return show;
 }
@@ -98,7 +97,7 @@ export function assignWriterVisual(text) {
 }
 export async function rejoinedWriter(t) {
   const show = await enter(t, [{ id: "r1", audioText: "abc", visualText: "VA" }, { id: "r2", audioText: "def", visualText: "VB" }],
-    native => assert.equal(native.commands.joinRow("r2", "r1", " / ").kind, "written"), undefined, true);
+    native => assert.equal(native.commands.joinRow("r2", "r1", " / ").kind, "written"));
   const view = writer(t);
   view.caret("r1", 0, 7);
   assignWriterVisual("Desk");

@@ -1,4 +1,3 @@
-import { legacyNativeState } from "./_legacy-native-state.mjs";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
@@ -18,10 +17,10 @@ const writer = () => document.querySelector('#writer-doc .wr-beat[data-id="r1"]'
 const dir = text => `<span class="stage-dir">${text}</span>`;
 const shown = html => html.replace(/\u200b/g, "").replace(/&nbsp;|\u00a0/g, " ");
 
-async function enter(t, audioText, { next = "Next beat", visualText = "", legacy = false } = {}) {
+async function enter(t, audioText, { next = "Next beat", visualText = "" } = {}) {
   adoptReplacement(migrateRows({ title: "Stage directions", paragraphsDecided: true,
     rows: [{ id: "r1", audioText, visualText }, { id: "r2", audioText: next }] }));
-  assert.deepEqual(await (legacy ? shared.enterFrom(legacyNativeState()) : shared.enter()), { ok: true });
+  assert.deepEqual(await shared.enter(), { ok: true });
   t.after(() => {
     writerControls().closeWriter();
     assert.deepEqual(shared.leave(), { ok: true });
@@ -129,16 +128,16 @@ test("single brackets and Visual text stay as typed", async t => {
 });
 
 test("a direction whose brackets span joined beats converts in one undo step", async t => {
-  await enter(t, "Say ((soft", { next: "voice) now", legacy: true });
+  await enter(t, "Say ((soft", { next: "voice) now" });
   assert.equal(peer.join("r2", "r1").kind, "written");
   await check(audio, "Say ((soft voice) now");
   place(audio, 17);
   type(audio, ")");
-  await check(audio, "Say " + dir("soft") + " " + dir("voice") + " now");
+  await check(audio, "Say " + dir("soft voice") + " now");
   history(audio);
   await check(audio, "Say ((soft voice)) now");
   history(audio, true);
-  await check(audio, "Say " + dir("soft") + " " + dir("voice") + " now");
+  await check(audio, "Say " + dir("soft voice") + " now");
 });
 
 test("a co-writer's words inside the brackets join the direction", async t => {

@@ -6,6 +6,7 @@ import { scriptCellOf } from "../../../../src/bootstrap/richtext.ts";
 import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
 import type { DocumentShape, ValidatedDocument } from "../../../../src/core/document/validated.ts";
 import type { Run } from "../../../../src/core/text/runs.ts";
+import { documentToFormat4 } from "../../../../src/adapters/collab/format4/convert.ts";
 import { convertToNativeScript } from "../../../../src/adapters/collab/native/convert.ts";
 import { readNativeOnce } from "../../../../src/adapters/collab/native/reader.ts";
 import { openNativeScript } from "../../../../src/adapters/collab/native/script.ts";
@@ -50,6 +51,10 @@ export function convertedScript(document: ValidatedDocument, clientID = 1): Nati
   const script = openNativeScript(doc);
   convertToNativeScript(script, document, { cells, creation: "creation-1", at: "2026-11-19T00:00:00Z", by: "converter" });
   return script;
+}
+
+export function sharedState(document: DocumentShape): Uint8Array {
+  return documentToFormat4(document, cells);
 }
 
 export function joinedScript(from: NativeScript, clientID: number): NativeScript {

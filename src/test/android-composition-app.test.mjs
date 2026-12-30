@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
-import { legacyNativeState } from "./_legacy-native-state.mjs";
 import { openSolo, put, splitCell, textOf } from "./_solo-format4.mjs";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
@@ -388,7 +387,7 @@ for (const [what, first, second, glue, next, expected] of [
   test(`a word ${what} in a joined beat changes in place, and one Undo takes it back`, async t => {
     openSolo(t, { title: "Standby", rows: [] }, { format4: false });
     adoptReplacement(migrateRows({ title: "Script", rows: [{ id: "r1", audioText: first, visualText: "" }, { id: "r2", audioText: second, visualText: "" }] }));
-    assert.deepEqual(await hook.enterFrom(legacyNativeState()), { ok: true });
+    assert.deepEqual(await hook.enter(), { ok: true });
     t.after(() => { if (sharedSession() && !hook.leave().ok) forceLeaveSharedSession(); });
     assert.equal(hook.nativePeer.join("r2", "r1", glue).kind, "written");
     await wait(5);
@@ -571,7 +570,7 @@ for (const [what, compose, expected] of [
     openSolo(t, { title: "Standby", rows: [] }, { format4: false });
     adoptReplacement(migrateRows({ title: "Script", rows: [{ id: "r1", audioText: "Say hel", visualText: "" },
       { id: "r2", audioText: "lo today", visualText: "" }, { id: "r3", audioText: "There", visualText: "" }] }));
-    assert.deepEqual(await hook.enterFrom(legacyNativeState()), { ok: true });
+    assert.deepEqual(await hook.enter(), { ok: true });
     t.after(() => { if (sharedSession() && !hook.leave().ok) forceLeaveSharedSession(); });
     assert.equal(hook.nativePeer.join("r2", "r1", "").kind, "written");
     await wait(5);

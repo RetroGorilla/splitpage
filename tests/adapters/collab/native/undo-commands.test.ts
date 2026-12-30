@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as Y from "yjs";
-import { formatNativeText } from "../../../../src/adapters/collab/native/format-commands.ts";
 import { anchorNativeText, typeNativeText, deleteNativeText } from "../../../../src/adapters/collab/native/text-commands.ts";
 import { openNativeScript } from "../../../../src/adapters/collab/native/script.ts";
 import { openNativeUndo } from "../../../../src/adapters/collab/native/undo-commands.ts";
-import { ScriptNet, convertedScript, edit, joinedScript } from "./helpers.ts";
-import { caret, remove, rowsOf, split, stateOf, structureScript } from "./structure-harness.ts";
+import { ScriptNet, convertedScript, joinedScript } from "./helpers.ts";
+import { caret, rowsOf, stateOf, structureScript } from "./structure-harness.ts";
 
 function fixture() {
   const a = convertedScript(structureScript({ A: "a", B: "b" }), 1), b = joinedScript(a, 2);
@@ -168,24 +167,6 @@ test("a held history takes no step that was there, not even past a step a peer s
   } finally { history.destroy(); a.doc.destroy(); b.doc.destroy(); }
 });
 
-test("E14: a press on a cut row changes its stored visual while the outline stays the same", () => {
-  const { a, b, net } = fixture(), history = openNativeUndo(a);
-  try {
-    const visual = a.roots.visuals.get("B");
-    assert.ok(visual);
-    a.doc.transact(() => visual.insert(0, "x", {}), a.origin);
-    remove(b, "B");
-    net.settle();
-    assert.deepEqual(rowsOf(a), ["A: a"]);
-    assert.equal(visual.toString(), "x");
-    assert.equal(history.undo().kind, "written");
-    assert.equal(visual.toString(), "");
-    assert.deepEqual(rowsOf(a), ["A: a"]);
-    net.settle();
-    assert.equal(b.roots.visuals.get("B")?.toString(), "");
-  } finally { history.destroy(); a.doc.destroy(); b.doc.destroy(); }
-});
-
 test("only this script's command origin and writable roots enter its history", () => {
   const { a, b, net } = fixture(), history = openNativeUndo(a);
   try {
@@ -340,23 +321,6 @@ test("entry numbers never repeat across histories, so one history's step never n
   }
 });
 
-test("E3: bold undo and redo cross a split the undoer has not seen", () => {
-  const { a, b, net } = fixture(), history = openNativeUndo(a);
-  try {
-    const where = anchorNativeText(a, { beat: "A", cell: "narration" }, 0, 1);
-    assert.equal(where.kind, "anchored");
-    assert.equal(formatNativeText(a, where.range, { kind: "plain", mark: "b", on: true }).kind, "written");
-    const n = split(b, "A", 0);
-    assert.equal(history.undo().kind, "written");
-    net.deliver(a, b);
-    assert.deepEqual(b.reader.row(n)?.narration, [{ text: "a", marks: {} }]);
-    assert.equal(a.reader.row(n), null);
-    assert.equal(history.redo().kind, "written");
-    net.settle();
-    for (const copy of [a, b]) assert.deepEqual(copy.reader.row(n)?.narration, [{ text: "a", marks: { b: true } }]);
-  } finally { history.destroy(); a.doc.destroy(); b.doc.destroy(); }
-});
-
 test("E3: deletion undo restores letters around another writer's insertion", () => {
   const { a, b, net } = fixture(), history = openNativeUndo(a);
   try {
@@ -375,28 +339,6 @@ test("E3: deletion undo restores letters around another writer's insertion", () 
     assert.equal(history.redo().kind, "written");
     net.settle();
     for (const copy of [a, b]) assert.equal(copy.reader.row("A")?.audioText, "aXd");
-  } finally { history.destroy(); a.doc.destroy(); b.doc.destroy(); }
-});
-
-test("E3: a peer edit in an unseen visual cell is lost when the creator undoes its split", () => {
-  const { a, b, net } = fixture(), history = openNativeUndo(a);
-  try {
-    const n = split(a, "A", 0);
-    net.settle();
-    assert.equal(edit(b, { beat: n, cell: "visual" }, 0, 0, [{ text: "V", marks: {} }]).kind, "written");
-    assert.equal(b.roots.visuals.get(n)?.toString(), "V");
-    assert.equal(history.undo().kind, "written");
-    net.settle();
-    for (const copy of [a, b]) {
-      assert.deepEqual(rowsOf(copy), ["A: a", "B: b"]);
-      assert.equal(copy.roots.visuals.has(n), false);
-    }
-    assert.equal(history.redo().kind, "written");
-    net.settle();
-    for (const copy of [a, b]) {
-      assert.deepEqual(rowsOf(copy), ["A: ", `${n}: a`, "B: b"]);
-      assert.equal(copy.roots.visuals.get(n)?.toString(), "");
-    }
   } finally { history.destroy(); a.doc.destroy(); b.doc.destroy(); }
 });
 

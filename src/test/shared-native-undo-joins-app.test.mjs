@@ -22,7 +22,7 @@ for (const shared of [false, true]) test("An identical paste over a join leaves 
     await enter(t, ["abc", "def", "ghi", "jkl"].map((audioText, i) => ({ id: "r" + (i + 1), audioText })), native => {
       assert.equal(native.commands.joinRow("r2", "r1", " / ").kind, "written");
       assert.equal(native.commands.joinRow("r4", "r3", " / ").kind, "written");
-    }, undefined, true);
+    });
   } else adoptReplacement(migrateRows({ schema: 2, title: "Slashes", rows: [
     { id: "r1", audioText: "abc / def" }, { id: "r3", audioText: "ghi / jkl" }
   ] }));
@@ -59,24 +59,15 @@ for (const shared of [false, true]) test("An identical paste over a join leaves 
       assert.deepEqual(hook.nativePeer.freshSnapshot("peer"), app);
     }
   }
-  if (shared) {
-    assert.equal(hook.nativePeer.unjoin("r4").kind, "written");
-    await flushed();
-    assert.deepEqual(hook.read().app.rows.map(r => r.audioText), ["abc  def", "ghi", "jkl"]);
-    assert.equal(hook.nativePeer.join("r4", "r3", " ").kind, "written");
-    await flushed();
-    assert.deepEqual(hook.read().app.rows.map(r => r.audioText), ["abc  def", "ghi jkl"]);
-    assert.deepEqual(hook.nativePeer.freshSnapshot("peer"), hook.read().app);
-  }
 });
 
 for (const [name, surface] of Object.entries(views)) {
   test(name + ": pasting the selected words across a join preserves a concurrent deletion", async t => {
-    const show = await enter(t, [{ id: "r1", audioText: "abc" }, { id: "r2", audioText: "def" }], joined, undefined, true);
+    const show = await enter(t, [{ id: "r1", audioText: "abc" }, { id: "r2", audioText: "def" }], joined);
     const view = surface.open(t);
     surface.caret(view, "r1", 2, 5);
     hook.nativePeer.hold("updates");
-    assert.equal(hook.nativePeer.delete("r2", 1, 2).kind, "written");
+    assert.equal(hook.nativePeer.delete("r1", 4, 5).kind, "written");
     assert.equal(peer(), "abc ef");
     const before = hook.snapshot();
     assert.equal(pastePlain(surface.surface("r1"), "c d"), true);
@@ -99,7 +90,7 @@ for (const [name, surface] of Object.entries(views)) {
   });
 
   test(name + ": pasting an identical word within a joined member keeps Redo available", async t => {
-    await enter(t, [{ id: "r1", audioText: "abc" }, { id: "r2", audioText: "def" }], joined, undefined, true);
+    await enter(t, [{ id: "r1", audioText: "abc" }, { id: "r2", audioText: "def" }], joined);
     const view = surface.open(t);
     surface.caret(view, "r1", 0);
     const target = () => surface.surface("r1");
@@ -123,7 +114,7 @@ for (const [name, surface] of Object.entries(views)) {
 }
 
 test("Split: pasting the same joined words with different marks remains undoable", async t => {
-  await enter(t, [{ id: "r1", audioText: "abc" }, { id: "r2", audioText: "def" }], joined, undefined, true);
+  await enter(t, [{ id: "r1", audioText: "abc" }, { id: "r2", audioText: "def" }], joined);
   views.Split.caret(null, "r1", 2, 5);
   const { clipboard, transfer } = visualClipboard();
   clipboard.set("text/plain", "c d");
@@ -474,7 +465,7 @@ for (const [media, PICTURE, run] of findMedia) for (const [where, offset, replac
   });
 }
 
-for (const unjoin of [true, false]) test("Split: a link in a later Visual checks its joined row, unjoin " + unjoin, async t => {
+test("Split: a link in a later joined Visual is written and undone", async t => {
   const show = await enter(t, [{ id: "r1", audioText: "First", visualText: "See Red" }, { id: "r2", audioText: "Second", visualText: "Fox now" }], joined);
   const visual = () => document.querySelector('#rows .cell-editable[data-id="r1"][data-field="visualText"]');
   visual().focus();
@@ -482,16 +473,10 @@ for (const unjoin of [true, false]) test("Split: a link in a later Visual checks
   const wrap = visual().closest(".field-wrap");
   const input = openLink(wrap);
   input.value = "example.org/script";
-  if (unjoin) assert.equal(hook.nativePeer.unjoin("r2").kind, "written");
   await flushed();
   const before = hook.read();
   press(input, "Enter", { ctrlKey: false });
   await flushed();
-  if (unjoin) {
-    assert.deepEqual(hook.read(), before);
-    assert.equal(show.mock.calls.length, 1);
-    return;
-  }
   const linked = 'See Red<br>F<a href="https://example.org/script" target="_blank" rel="noopener">ox</a> now';
   assert.equal(hook.read().app.rows[0].visualText, linked);
   assert.deepEqual(hook.read().app, hook.read().peer);
@@ -519,7 +504,7 @@ test("Split: links across a joined Visual retain the line break", async t => {
   assert.equal(press(input, "Enter", { ctrlKey: false }), true);
   await flushed();
   const linked = text => '<a href="https://example.org/script" target="_blank" rel="noopener">' + text + '</a>';
-  const expected = "See " + linked("Red") + "<br>" + linked("Fox") + " now";
+  const expected = "See " + linked("Red<br>Fox") + " now";
   assert.equal(hook.read().app.rows[0].visualText, expected);
   assert.deepEqual(hook.read().app, hook.read().peer);
   assert.deepEqual(cellSelection(visual()), { from: 11, to: 11 });
@@ -545,7 +530,7 @@ for (const [name, kind] of Object.entries(views)) {
     visual().focus();
     setCellSelection(visual(), 4, 11);
     const start = hook.read().app.rows[0].visualText;
-    const bold = "See <strong>Red</strong><br><strong>Fox</strong> now";
+    const bold = "See <strong>Red<br>Fox</strong> now";
     const plain = "See Red<br>Fox now";
     for (const [command, expected] of [["b", bold], ["b", plain], ["z", bold], ["z", start], ["y", bold], ["y", plain]]) {
       assert.equal(press(visual(), command), true);
@@ -558,13 +543,13 @@ for (const [name, kind] of Object.entries(views)) {
   });
 
   for (const [key, tag] of [["b", "strong"], ["i", "em"], ["u", "u"]]) {
-    for (const [glue, upgraded] of [["", false], [" / ", false], [" / ", true]]) test(name + ": toggle " + tag + " across a joined selection with " + JSON.stringify(glue) + (upgraded ? " after upgrade" : ""), async t => {
+    for (const glue of ["", " / "]) test(name + ": toggle " + tag + " across a joined selection with " + JSON.stringify(glue), async t => {
       const show = await enter(t, [{ id: "r1", audioText: "See Red" }, { id: "r2", audioText: "Fox now" }],
-        native => assert.equal(native.commands.joinRow("r2", "r1", glue).kind, "written"), undefined, upgraded);
+        native => assert.equal(native.commands.joinRow("r2", "r1", glue).kind, "written"));
       const view = kind.open(t), end = 10 + glue.length;
       kind.caret(view, "r1", 4, end);
       const mark = text => "<" + tag + ">" + text + "</" + tag + ">";
-      const marked = "See " + (glue && !upgraded ? mark("Red") + glue + mark("Fox") : mark("Red" + glue + "Fox")) + " now";
+      const marked = "See " + mark("Red" + glue + "Fox") + " now";
       const plain = "See Red" + glue + "Fox now";
       for (const [command, expected] of [[key, marked], [key, plain], ["z", marked], ["z", plain], ["y", marked], ["y", plain]]) {
         assert.equal(press(kind.surface(), command), true);
@@ -576,7 +561,7 @@ for (const [name, kind] of Object.entries(views)) {
     });
   }
 
-  for (const action of ["apply", "prefix", "cancel", "unjoin"]) test(name + ": link inside a later joined beat after " + action, async t => {
+  for (const action of ["apply", "prefix", "cancel"]) test(name + ": link inside a later joined beat after " + action, async t => {
     const show = await enter(t, [{ id: "r1", audioText: "See Red" }, { id: "r2", audioText: "Fox now" }], joined);
     const view = kind.open(t);
     kind.caret(view, "r1", 9, 11);
@@ -587,16 +572,10 @@ for (const [name, kind] of Object.entries(views)) {
     input.value = "example.org/script";
     const prefix = action === "prefix" ? "Now " : "";
     if (prefix) assert.equal(hook.nativePeer.type("r1", 0, prefix).kind, "written");
-    if (action === "unjoin") assert.equal(hook.nativePeer.unjoin("r2").kind, "written");
     await flushed();
     const before = hook.read();
     press(input, action === "cancel" ? "Escape" : "Enter", { ctrlKey: false });
     await flushed();
-    if (action === "unjoin") {
-      assert.deepEqual(hook.read(), before);
-      assert.equal(show.mock.calls.length, 1);
-      return;
-    }
     const at = () => {
       assert.equal(document.activeElement === kind.surface(), true);
       const { anchor, head } = readSelection(kind.host("r1"), document.getSelection());
@@ -624,9 +603,9 @@ for (const [name, kind] of Object.entries(views)) {
     assert.deepEqual(show.mock.calls.map(call => call.arguments), []);
   });
 
-  for (const [glue, upgraded] of [["", false], [" ", false], [" ", true]]) test(name + ": add a link across joined words with separator " + JSON.stringify(glue) + (upgraded ? " after upgrade" : ""), async t => {
+  for (const glue of ["", " "]) test(name + ": add a link across joined words with separator " + JSON.stringify(glue), async t => {
     const show = await enter(t, [{ id: "r1", audioText: "See Red" }, { id: "r2", audioText: "Fox now" }],
-      native => assert.equal(native.commands.joinRow("r2", "r1", glue).kind, "written"), undefined, upgraded);
+      native => assert.equal(native.commands.joinRow("r2", "r1", glue).kind, "written"));
     const view = kind.open(t), end = 10 + glue.length;
     const original = "See Red" + glue + "Fox now";
     assert.equal(app(), original);
@@ -641,7 +620,7 @@ for (const [name, kind] of Object.entries(views)) {
     box.innerHTML = app();
     assert.equal(box.textContent, original);
     const words = [...box.querySelectorAll('a[href="https://example.org/script"]')].map(node => node.textContent);
-    assert.deepEqual(words, glue && !upgraded ? ["Red", "Fox"] : ["Red" + glue + "Fox"]);
+    assert.deepEqual(words, ["Red" + glue + "Fox"]);
     assert.deepEqual(kind.at(view), ["r1", end, end]);
     const linked = app();
     assert.equal(press(kind.surface(), "z"), true);
@@ -655,7 +634,7 @@ for (const [name, kind] of Object.entries(views)) {
     assert.deepEqual(show.mock.calls.map(call => call.arguments), []);
   });
 
-  for (const action of ["prefix", "unjoin", "insert", "cancel"]) test(name + ": joined link selection after " + action, async t => {
+  for (const action of ["prefix", "insert", "cancel"]) test(name + ": joined link selection after " + action, async t => {
     const show = await enter(t, [{ id: "r1", audioText: "See Red" }, { id: "r2", audioText: "Fox now" }], joined);
     const view = kind.open(t);
     kind.caret(view, "r1", 4, 11);
@@ -663,8 +642,7 @@ for (const [name, kind] of Object.entries(views)) {
     const input = openLink(wrap);
     input.value = "example.org/script";
     if (action === "prefix") assert.equal(hook.nativePeer.type("r1", 0, "Now ").kind, "written");
-    if (action === "unjoin") assert.equal(hook.nativePeer.unjoin("r2").kind, "written");
-    if (action === "insert") assert.equal(hook.nativePeer.type("r2", 1, "X").kind, "written");
+    if (action === "insert") assert.equal(hook.nativePeer.type("r1", 9, "X").kind, "written");
     await flushed();
     const before = hook.read();
     press(input, action === "cancel" ? "Escape" : "Enter", { ctrlKey: false });

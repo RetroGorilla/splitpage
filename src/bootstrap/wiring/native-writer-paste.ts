@@ -1,5 +1,5 @@
 import type { openNativeSession } from "../../adapters/collab/native/session.ts";
-import type { NativeWriterEdit } from "../../adapters/collab/native/writer-edit.ts";
+import type { NativeWriterEdit } from "../../adapters/collab/native/session-edits.ts";
 import type { DocumentView } from "../../application/session/document-session.ts";
 import type { ReportPort } from "../../application/session/ports.ts";
 import { orderedRange, pasteText } from "../../core/flow/flow.ts";

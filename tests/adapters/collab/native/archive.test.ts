@@ -1,34 +1,45 @@
-import { joinNativeRow } from "../../../../src/adapters/collab/native/structure-commands.ts";
-import { moveNativeHeading } from "../../../../src/adapters/collab/native/move-commands.ts";
-import { createFirstNativeBeat } from "../../../../src/adapters/collab/native/insert-commands.ts";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
+import * as Y from "yjs";
 import { dom } from "../../../../src/test/_dom.mjs";
 import { archiveAt, archivedBeats, restoreArchived } from "../../../../src/core/document/archive.ts";
-import { clearNativeField, setNativeField } from "../../../../src/adapters/collab/native/record-commands.ts";
-import { typeNativeText } from "../../../../src/adapters/collab/native/text-commands.ts";
-import { caret, copiesOf, structureScript } from "./structure-harness.ts";
+import type { ValidatedDocument } from "../../../../src/core/document/validated.ts";
+import { openLive } from "../format4/fixtures.ts";
+import { sharedState } from "./helpers.ts";
+import { anchor, written } from "./restore-harness.ts";
+import { structureScript } from "./structure-harness.ts";
 
 after(() => { dom.window.close(); });
 
 const target = { kind: "editor-beat", id: "B", field: "beatArchived" } as const;
+type Copy = ReturnType<typeof openLive>;
+
+function copies(document: ValidatedDocument): [Copy, Copy, () => void] {
+  const state = sharedState(document), a = openLive(state, 2), b = openLive(state, 3);
+  return [a, b, () => {
+    const left = a.encodeState(), right = b.encodeState();
+    Y.applyUpdate(a.ydoc, right, "peer");
+    Y.applyUpdate(b.ydoc, left, "peer");
+    assert.deepEqual(a.document(), b.document());
+  }];
+}
+
 const scene = { id: "H", name: "Ending", before: "B" };
 
 test("archiving keeps a concurrent edit and restoring on the other copy returns the same beat", () => {
-  const { net, all: [a, b] } = copiesOf(structureScript({ A: "a", B: "b", C: "c" }, {}, [scene]));
-  assert.ok(a && b);
-  assert.equal(setNativeField(a, target, true).kind, "written");
-  assert.equal(typeNativeText(b, caret(b, "B", 1), "x", {}).kind, "written");
-  net.settle();
+  const [a, b, settle] = copies(structureScript({ A: "a", B: "b", C: "c" }, {}, [scene]));
+  written(a.commands.setField(target, true));
+  written(b.commands.typeText(anchor(b, 1, 1, "B"), "x", {}));
+  settle();
   for (const copy of [a, b]) {
-    const doc = copy.reader.document();
+    const doc = copy.document();
     assert.deepEqual(doc.rows.map(row => row.id), ["A", "C"]);
     assert.equal(archivedBeats(doc)[0]?.audioText, "bx");
   }
-  assert.equal(clearNativeField(b, target).kind, "written");
-  net.settle();
+  written(b.commands.clearField(target));
+  settle();
   for (const copy of [a, b]) {
-    const doc = copy.reader.document();
+    const doc = copy.document();
     assert.deepEqual(doc.rows.map(row => row.id), ["A", "B", "C"]);
     assert.equal(doc.rows[1]?.audioText, "bx");
     assert.equal(doc.archivedBeats, undefined);
@@ -41,14 +52,13 @@ test("a saved archive becomes restorable shared beats without duplicating them i
   const doc = structureScript({ A: "a", B: "b", C: "c" }, {}, [scene]);
   archiveAt(doc, 1);
   archiveAt(doc, 1);
-  const { all: [copy] } = copiesOf(doc, [2]);
-  assert.ok(copy);
-  assert.deepEqual(copy.reader.document().rows.map(row => row.id), ["A"]);
-  assert.equal(archivedBeats(copy.reader.document()).length, 2);
-  assert.doesNotMatch(String(copy.roots.meta.get("extra")), /archivedBeats/);
-  assert.equal(clearNativeField(copy, target).kind, "written");
-  assert.equal(clearNativeField(copy, { ...target, id: "C" }).kind, "written");
-  assert.deepEqual(copy.reader.document().rows.map(row => row.id), ["A", "B", "C"]);
+  const copy = openLive(sharedState(doc), 2);
+  assert.deepEqual(copy.document().rows.map(row => row.id), ["A"]);
+  assert.equal(archivedBeats(copy.document()).length, 2);
+  assert.doesNotMatch(JSON.stringify(copy.ydoc.getMap("meta")), /archivedBeats/);
+  written(copy.commands.clearField(target));
+  written(copy.commands.clearField({ ...target, id: "C" }));
+  assert.deepEqual(copy.document().rows.map(row => row.id), ["A", "B", "C"]);
   assert.deepEqual(doc.rows.map(row => row.id), ["A"]);
   copy.close();
 });
@@ -79,68 +89,65 @@ test("adjacent archives restore in any order with their original scene boundarie
 });
 
 test("a shared script with only archived beats accepts an undoable first beat", () => {
-  const { all: [a], undo: [undo] } = copiesOf(structureScript({ B: "b" }), [2]);
-  assert.ok(a && undo);
-  assert.equal(setNativeField(a, target, true).kind, "written");
-  assert.equal(createFirstNativeBeat(a, "new").kind, "written");
-  assert.equal(a.reader.document().rows[0]?.audioText, "new");
-  undo.undo();
-  assert.equal(a.reader.document().rows.length, 0);
-  assert.equal(archivedBeats(a.reader.document())[0]?.audioText, "b");
-  undo.redo();
-  assert.equal(a.reader.document().rows.length, 1);
+  const a = openLive(sharedState(structureScript({ B: "b" })), 2);
+  written(a.commands.setField(target, true));
+  written(a.commands.createFirstBeat("new"));
+  assert.equal(a.document().rows[0]?.audioText, "new");
+  written(a.commands.undo());
+  assert.equal(a.document().rows.length, 0);
+  assert.equal(archivedBeats(a.document())[0]?.audioText, "b");
+  written(a.commands.redo());
+  assert.equal(a.document().rows.length, 1);
   a.close();
 });
 
 test("visible neighbors join across an archive and undo together on both copies", () => {
-  const { net, all: [a, b], undo: [undo] } = copiesOf(structureScript({ A: "a", B: "b", C: "c" }));
-  assert.ok(a && b && undo);
-  assert.equal(setNativeField(a, target, true).kind, "written");
-  assert.equal(joinNativeRow(a, "C", "A", " ").kind, "written");
-  net.settle();
-  assert.deepEqual(b.reader.document().rows.map(row => row.audioText), ["a c"]);
-  undo.undo();
-  net.settle();
-  assert.deepEqual(b.reader.document().rows.map(row => row.id), ["A", "C"]);
-  undo.redo();
-  net.settle();
-  assert.equal(clearNativeField(b, target).kind, "written");
-  net.settle();
+  const [a, b, settle] = copies(structureScript({ A: "a", B: "b", C: "c" }));
+  written(a.commands.setField(target, true));
+  written(a.commands.joinRow("C", "A", " "));
+  settle();
+  assert.deepEqual(b.document().rows.map(row => row.audioText), ["a c"]);
+  written(a.commands.undo());
+  settle();
+  assert.deepEqual(b.document().rows.map(row => row.id), ["A", "C"]);
+  written(a.commands.redo());
+  settle();
+  written(b.commands.clearField(target));
+  settle();
   for (const copy of [a, b]) {
-    assert.deepEqual(copy.reader.document().rows.map(row => row.audioText), ["a c", "b"]);
+    assert.deepEqual(copy.document().rows.map(row => row.audioText), ["a c", "b"]);
     copy.close();
   }
 });
 
 test("moving to the visible opening preserves its archived lead and undoes as one edit", () => {
-  const { all: [a], undo: [undo] } = copiesOf(structureScript({ A: "a", B: "b", C: "c" }, {}, [{ ...scene, before: "C" }]), [2]);
-  assert.ok(a && undo);
+  const a = openLive(sharedState(structureScript({ A: "a", B: "b", C: "c" }, {}, [{ ...scene, before: "C" }])), 2);
   const lead = { ...target, id: "A" };
-  assert.equal(setNativeField(a, lead, true).kind, "written");
-  assert.equal(moveNativeHeading(a, "H", { kind: "beat", id: "B" }, "O").kind, "written");
-  assert.deepEqual(a.reader.document().rows.map(row => row.id), ["C", "B"]);
-  undo.undo();
-  assert.deepEqual(a.reader.document().rows.map(row => row.id), ["B", "C"]);
-  undo.redo();
-  assert.equal(clearNativeField(a, lead).kind, "written");
-  assert.deepEqual(a.reader.document().rows.map(row => row.id), ["C", "A", "B"]);
+  written(a.commands.setField(lead, true));
+  written(a.commands.moveHeading("H", { kind: "beat", id: "B" }, "O"));
+  assert.deepEqual(a.document().rows.map(row => row.id), ["C", "B"]);
+  written(a.commands.undo());
+  assert.deepEqual(a.document().rows.map(row => row.id), ["B", "C"]);
+  written(a.commands.redo());
+  written(a.commands.clearField(lead));
+  assert.deepEqual(a.document().rows.map(row => row.id), ["C", "A", "B"]);
   a.close();
 });
 
 test("typing reuses the archive until an archived row or its placement changes", () => {
-  const { all: [a] } = copiesOf(structureScript({ A: "a", B: "b", C: "c" }, {}, [scene]), [2]);
-  assert.ok(a);
-  assert.equal(setNativeField(a, target, true).kind, "written");
-  const original = a.reader.document();
-  assert.equal(JSON.stringify(a.reader.document()), JSON.stringify(original));
-  assert.equal(typeNativeText(a, caret(a, "A", 1), "x", {}).kind, "written");
-  const edited = a.reader.document();
+  const [a, b, settle] = copies(structureScript({ A: "a", B: "b", C: "c" }, {}, [scene]));
+  written(a.commands.setField(target, true));
+  const original = a.document();
+  written(a.commands.typeText(anchor(a, 1), "x", {}));
+  const edited = a.document();
   assert.equal(edited.rows[0]?.audioText, "ax");
   assert.equal(edited.archivedBeats, original.archivedBeats);
-  assert.equal(typeNativeText(a, caret(a, "B", 1), "y", {}).kind, "written");
-  assert.equal(archivedBeats(a.reader.document())[0]?.audioText, "by");
+  written(b.commands.typeText(anchor(b, 1, 1, "B"), "y", {}));
+  settle();
+  assert.equal(archivedBeats(a.document())[0]?.audioText, "by");
   assert.equal(archivedBeats(original)[0]?.audioText, "b");
   a.close();
+  b.close();
 });
 
 test("an archived lead follows edits to the visible heading while a fully hidden heading survives", () => {

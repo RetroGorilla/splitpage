@@ -1,4 +1,3 @@
-import { legacyNativeState } from "./_legacy-native-state.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { enterPeerTyping, written } from "./_peer-typing.mjs";
@@ -93,36 +92,34 @@ test("Hide filmed, shared: a co-writer joining your beat into one that is alread
   await f.agree(["one twoX", "xthree"]);
 });
 
-for (const [format, stored] of [["Format 4", undefined], ["an earlier format", legacyNativeState]]) {
-  test("Hide filmed, shared, " + format + ": undo and redo open the hidden beat they put the caret in", async t => {
-    const f = await enterPeerTyping(t, "Split", [["r1", "one"], ["r2", "two"], ["r3", "three"]], stored);
-    const settled = filmedClock(t.mock.timers);
-    const press = direction => { sharedUndoRoute().replay(direction); };
-    setHideShotBeats(true);
-    t.after(() => { setHideShotBeats(false); });
-    f.place("r2", 0);
-    await filmed(f, "r1");
-    f.press("deleteContentBackward");
-    assert.equal(document.activeElement, f.cell("r1"));
-    f.type("X");
-    const leave = async () => {
-      f.place("r3", 0);
-      await settled();
-      assert.equal(shown().startsWith("[r1]"), true, shown());
-    };
-    await leave();
-    press("undo");
-    assert.equal(shown(), "r1 r3");
-    assert.equal(document.activeElement, f.cell("r1"));
-    await leave();
-    press("undo");
-    assert.equal(shown(), "[r1] r2 r3");
-    assert.equal(document.activeElement, f.cell("r2"));
-    await leave();
-    press("redo");
-    assert.equal(shown(), "r1 r3");
-    assert.equal(document.activeElement, f.cell("r1"));
-    f.type("Y");
-    await f.agree(["one Ytwo", "xthree"]);
-  });
-}
+test("Hide filmed, shared: undo and redo open the hidden beat they put the caret in", async t => {
+  const f = await enterPeerTyping(t, "Split", [["r1", "one"], ["r2", "two"], ["r3", "three"]]);
+  const settled = filmedClock(t.mock.timers);
+  const press = direction => { sharedUndoRoute().replay(direction); };
+  setHideShotBeats(true);
+  t.after(() => { setHideShotBeats(false); });
+  f.place("r2", 0);
+  await filmed(f, "r1");
+  f.press("deleteContentBackward");
+  assert.equal(document.activeElement, f.cell("r1"));
+  f.type("X");
+  const leave = async () => {
+    f.place("r3", 0);
+    await settled();
+    assert.equal(shown().startsWith("[r1]"), true, shown());
+  };
+  await leave();
+  press("undo");
+  assert.equal(shown(), "r1 r3");
+  assert.equal(document.activeElement, f.cell("r1"));
+  await leave();
+  press("undo");
+  assert.equal(shown(), "[r1] r2 r3");
+  assert.equal(document.activeElement, f.cell("r2"));
+  await leave();
+  press("redo");
+  assert.equal(shown(), "r1 r3");
+  assert.equal(document.activeElement, f.cell("r1"));
+  f.type("Y");
+  await f.agree(["one Ytwo", "xthree"]);
+});

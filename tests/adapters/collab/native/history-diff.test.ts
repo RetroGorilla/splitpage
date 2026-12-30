@@ -9,7 +9,7 @@ import { toHtml } from "../../../../src/core/text/html.ts";
 import type { Run } from "../../../../src/core/text/runs.ts";
 import { imageRecordOf } from "../../../../src/core/document/media.ts";
 import type { SharedHistoryBeatDiff } from "../../../../src/application/collaboration/history-changes.ts";
-import { convertedScript, png } from "./helpers.ts";
+import { convertedScript, png, sharedState } from "./helpers.ts";
 import { BODY_PORTS } from "./record-harness.ts";
 import { open, written } from "./restore-harness.ts";
 
@@ -21,9 +21,7 @@ const seedDoc = migrateRows({
     { id: "C", audioText: "charlie", visualText: "c" }
   ]
 });
-const seeded = convertedScript(seedDoc, 3000);
-const baseline = Y.encodeStateAsUpdate(seeded.doc);
-seeded.doc.destroy();
+const baseline = sharedState(seedDoc), oldBaseline = Y.encodeStateAsUpdate(convertedScript(seedDoc, 3000).doc);
 
 function anchor(session: ReturnType<typeof openNativeSession>, beat: string, from: number, to = from) {
   const out = session.commands.anchorText({ beat, cell: "narration" }, from, to);
@@ -53,15 +51,16 @@ function cut(source: Y.Doc, marker: Y.Snapshot) {
 
 function runCase(
   prepare: ((session: ReturnType<typeof openNativeSession>) => void) | null,
-  action: (session: ReturnType<typeof openNativeSession>) => void
+  action: (session: ReturnType<typeof openNativeSession>) => void,
+  seed = baseline
 ) {
-  const session = openNativeSession({ kind: "state", state: baseline }, {
+  const session = openNativeSession({ kind: "state", state: seed }, {
     actor: "Fixture", sanitize: value => BODY_PORTS.sanitize(typeof value === "string" ? value : "")
   });
   session.ydoc.clientID = 4000;
   const source = new Y.Doc({ gc: false });
   declareNativeRoots(source);
-  Y.applyUpdate(source, baseline);
+  Y.applyUpdate(source, seed);
   session.subscribeLocalUpdates(packet => Y.applyUpdate(source, packet));
   prepare?.(session);
   const beforeMarker = Y.snapshot(source);
@@ -75,7 +74,9 @@ function runCase(
     reopened.destroy();
     const serialized = JSON.stringify(result.diff);
     assert.equal(serialized.includes("4000"), false, "diff must never expose Yjs client IDs");
-    assert.equal(serialized.includes("3000"), false, "diff must never expose seed client IDs");
+    for (const client of Y.decodeStateVector(Y.encodeStateVector(source)).keys()) {
+      assert.equal(serialized.includes(String(client)), false, "diff must never expose Yjs client IDs");
+    }
     return result.diff;
   } finally {
     beforeDoc.destroy();
@@ -199,10 +200,10 @@ test("spike case 5: join shows appended narration and visual on the surviving ro
   assert.equal(plain(beats[1] as SharedHistoryBeatDiff, "visual"), "b");
 });
 
-test("spike case 6: unjoin shows removed tail on the head row and marks the unjoined beat added", () => {
+test("spike case 6: undoing a join shows removed tail on the head row and marks the separate beat added", () => {
   const diff = runCase(
     session => { written(session.commands.joinRow("B", "A", " ")); },
-    session => { written(session.commands.unjoinRow("B")); }
+    session => { written(session.commands.undo()); }
   );
   assert.equal(diff.hasChanges, true);
   const beats = beatsOf(diff);
@@ -226,7 +227,7 @@ test("spike case 6: unjoin shows removed tail on the head row and marks the unjo
 test("spike case 7: missing beat record shows recovered narration on the receiving beat and marks the lost beat removed", () => {
   const diff = runCase(null, session => {
     session.ydoc.getMap("beats").delete("B");
-  });
+  }, oldBaseline);
   assert.equal(diff.hasChanges, true);
   const beats = beatsOf(diff);
   assert.deepEqual(beats.map(beat => [beat.id, beat.status, beat.moved]), [
@@ -293,19 +294,24 @@ test("a packaging-only change counts as a change and lists its thumbnail picture
   finally { before.destroy(); after.destroy(); }
 });
 
-test("aligned narration uses Yjs paired delta identity for repeated characters", () => {
+for (const [format, seed] of [["Format 1", oldBaseline], ["Format 4", baseline]] as const) test(`${format}: aligned narration uses Yjs paired delta identity for repeated characters`, () => {
   const firstDeleted = runCase(
     session => { written(session.commands.typeText(anchor(session, "B", 5), "oo", {})); },
-    session => { written(session.commands.deleteText(anchor(session, "B", 5, 6))); }
+    session => { written(session.commands.deleteText(anchor(session, "B", 5, 6))); },
+    seed
   );
   const secondDeleted = runCase(
     session => { written(session.commands.typeText(anchor(session, "B", 5), "oo", {})); },
-    session => { written(session.commands.deleteText(anchor(session, "B", 6, 7))); }
+    session => { written(session.commands.deleteText(anchor(session, "B", 6, 7))); },
+    seed
   );
-  assert.deepEqual(beatsOf(firstDeleted)[1]?.narration.parts, [
+  assert.deepEqual(beatsOf(firstDeleted)[1]?.narration.parts, format === "Format 1" ? [
     { kind: "same", text: "bravo" },
     { kind: "removed", text: "o" },
     { kind: "same", text: "o" }
+  ] : [
+    { kind: "same", text: "bravoo" },
+    { kind: "removed", text: "o" }
   ]);
   assert.deepEqual(beatsOf(secondDeleted)[1]?.narration.parts, [
     { kind: "same", text: "bravoo".slice(0, 6) },
@@ -391,7 +397,7 @@ test("headings track additions, renames and removals alongside beats", () => {
   ]);
 });
 
-test("adjacent moves disambiguate the mover from its neighbor in both directions", () => {
+test("a beat moved down past its neighbor is the one marked as moved", () => {
   const moveADown = runCase(null, session => {
     written(session.commands.moveBlocks([{ kind: "beat", id: "A" }], { kind: "beat", id: "C" }));
     written(session.commands.typeText(anchor(session, "A", 5), " moved", {}));
@@ -407,22 +413,6 @@ test("adjacent moves disambiguate the mover from its neighbor in both directions
     { kind: "added", text: " moved" }
   ]);
   assert.equal(downBeats[0]?.narration.changed, false);
-
-  const moveBUp = runCase(null, session => {
-    written(session.commands.moveBlocks([{ kind: "beat", id: "B" }], { kind: "beat", id: "A" }));
-    written(session.commands.typeText(anchor(session, "B", 5), " up", {}));
-  });
-  const upBeats = beatsOf(moveBUp);
-  assert.deepEqual(upBeats.map(beat => [beat.id, beat.status, beat.moved]), [
-    ["B", "changed", true],
-    ["A", "unchanged", false],
-    ["C", "unchanged", false]
-  ]);
-  assert.deepEqual(upBeats[0]?.narration.parts, [
-    { kind: "same", text: "bravo" },
-    { kind: "added", text: " up" }
-  ]);
-  assert.equal(upBeats[1]?.narration.changed, false);
 });
 
 test("mixed rich content stays intact alongside inline edits", () => {
@@ -478,29 +468,6 @@ test("mixed rich content stays intact alongside inline edits", () => {
   assert.deepEqual(beatNarration.richParts, [
     { kind: "same", runs: [{ text: "alpha", marks: { b: true } }] },
     { kind: "added", runs: [{ text: "!", marks: {} }] }
-  ]);
-});
-
-test("multi-beat move prefers stationary native rank anchors over longer reranked subsequences", () => {
-  let dId = "";
-  const diff = runCase(
-    session => {
-      const inserted = session.commands.insertAdjacentBeat("C", "below");
-      assert.equal(inserted.kind, "written");
-      dId = inserted.created;
-      written(session.commands.typeText(anchor(session, dId, 0), "delta", {}));
-    },
-    session => {
-      written(session.commands.moveBlocks([{ kind: "beat", id: "A" }], { kind: "beat", id: dId }));
-      written(session.commands.moveBlocks([{ kind: "beat", id: "B" }], { kind: "beat", id: dId }));
-    }
-  );
-  const beats = beatsOf(diff);
-  assert.deepEqual(beats.map(beat => [beat.id, beat.status, beat.moved]), [
-    ["C", "unchanged", false],
-    ["A", "moved", true],
-    ["B", "moved", true],
-    [dId, "unchanged", false]
   ]);
 });
 

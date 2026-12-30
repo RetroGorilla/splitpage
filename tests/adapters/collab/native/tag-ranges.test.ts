@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as Y from "yjs";
-import { nativeJoinOf, writeNativeSeparator } from "../../../../src/adapters/collab/native/join-separators.ts";
-import { declareNativeRoots } from "../../../../src/adapters/collab/native/roots.ts";
 import { cellOf, scriptCellOf } from "../../../../src/bootstrap/richtext.ts";
 import type { Frozen } from "../../../../src/core/document/freeze.ts";
 import { normalizeTagName } from "../../../../src/core/document/tags.ts";
@@ -10,7 +8,7 @@ import { createProductionReaders } from "../../../../src/core/production/readers
 import { retagCell, tagFieldOccurrences, tagOccurrences } from "../../../../src/core/production/tags.ts";
 import { namedTagId, projection, withTagStack } from "../../../../src/core/text/runs.ts";
 import type { Run } from "../../../../src/core/text/runs.ts";
-import { convertedScript } from "./helpers.ts";
+import { sharedState } from "./helpers.ts";
 import { noticeCopy, noticeDeliver, noticeRange } from "./notice-harness.ts";
 import { registrySource } from "./registry-harness.ts";
 import { prng as seeded } from "../../../../src/test/_paste-gen.mjs";
@@ -26,8 +24,7 @@ const link = (inner: string) => `<a href="https://example.com/">${inner}</a>`;
 const shownLink = (inner: string) => `<a href="https://example.com/" target="_blank" rel="noopener">${inner}</a>`;
 
 function seed(rows: readonly Row[], productionTags?: readonly Record<string, unknown>[]): Uint8Array {
-  const script = convertedScript(registrySource({ rows, ...productionTags ? { productionTags } : {} }));
-  try { return Y.encodeStateAsUpdate(script.doc); } finally { script.doc.destroy(); }
+  return sharedState(registrySource({ rows, ...productionTags ? { productionTags } : {} }));
 }
 
 function pair(rows: readonly Row[], productionTags?: readonly Record<string, unknown>[]): [Copy, Copy] {
@@ -287,7 +284,7 @@ test("a phrase with no mention left, or no words, writes nothing", t => {
 for (const writerFirst of [true, false]) {
   test("tagging every mention of a phrase while a co-writer types inside one mention skips it, keeps both edits and converges, " +
     (writerFirst ? "writer" : "co-writer") + " delivered first", t => {
-    const [writer, peer] = pair(ROWS);
+    const [peer, writer] = pair(ROWS);
     t.after(() => { writer.close(); peer.close(); });
     const receipt = writer.captureTagMentions(writer.document().rows, "lamp");
     assert.ok(receipt);
@@ -312,23 +309,24 @@ for (const writerFirst of [true, false]) {
   });
 }
 
+function joinAll(copy: Copy, rows: readonly Row[], glue: () => string, visualGlue: () => string): void {
+  const head = rows[0]?.id ?? "";
+  for (const row of rows.slice(1)) {
+    const seam = shownText(copy, head, "visual").length, lower = shownText(copy, row.id, "visual").length;
+    assert.equal(copy.commands.joinRow(row.id, head, glue()).kind, "written");
+    const text = visualGlue();
+    if (!seam || !lower || text === "\n") continue;
+    const kind = copy.commands.replaceText(noticeRange(copy, head, "visual", seam, seam + 1), text ? [{ text, marks: {} }] : []).kind;
+    assert.equal(kind, "written");
+  }
+}
+
 function joinedCopies(rows: readonly Row[], glue: string, visualGlue: string, prepare?: (copy: Copy) => void): [Copy, Copy] {
   const [writer, peer] = pair(rows);
   prepare?.(writer);
-  for (const [index, row] of rows.entries()) {
-    if (index) assert.equal(writer.commands.joinRow(row.id, rows[index - 1]?.id ?? "", glue).kind, "written");
-  }
-  if (visualGlue !== "\n") {
-    const beats = declareNativeRoots(writer.ydoc).beats;
-    writer.ydoc.transact(() => {
-      for (const row of rows.slice(1)) {
-        const record = beats.get(row.id), join = nativeJoinOf(record);
-        assert.ok(record && join);
-        writeNativeSeparator(record, join, true, visualGlue);
-      }
-    });
-    assert.equal(String(writer.document().rows[0]?.visualText ?? "").includes("<br>"), false);
-  }
+  joinAll(writer, rows, () => glue, () => visualGlue);
+  assert.equal(writer.document().rows.length, 1);
+  assert.equal(String(writer.document().rows[0]?.visualText ?? "").includes("<br>"), visualGlue === "\n");
   noticeDeliver(writer, peer);
   return [writer, peer];
 }
@@ -347,7 +345,7 @@ for (const cell of ["visual", "narration"] as const) {
     assert.equal(complete("[Red Ca").kind, "written");
     const result = 'Near <span class="tag-anchor" data-tag-cat="prop" data-tag-name="Red Camera" contenteditable="false">Red Camera</span> tail end';
     assert.equal(read(writer), result);
-    assert.equal(peer.commands.typeText(noticeRange(peer, "J1", cell, 7), "!", {}).kind, "written");
+    assert.equal(peer.commands.typeText(noticeRange(peer, "J0", cell, 17), "!", {}).kind, "written");
     const check = (text: string) => {
       noticeDeliver(peer, writer);
       noticeDeliver(writer, peer);
@@ -391,7 +389,7 @@ test("a shared person across joined Visuals stays a single atom through peer edi
   assert.equal(complete("@Sa", "Sam", "narration").kind, "refused");
   assert.deepEqual(writer.encodeState(), before);
   assert.equal(complete("@Sa").kind, "written");
-  assert.equal(peer.commands.typeText(noticeRange(peer, "J1", "visual", 6), "!", {}).kind, "written");
+  assert.equal(peer.commands.typeText(noticeRange(peer, "J0", "visual", 13), "!", {}).kind, "written");
   const check = (text: string) => {
     noticeDeliver(peer, writer);
     noticeDeliver(writer, peer);
@@ -467,12 +465,12 @@ for (const { label, rows, phrase, glue, visualGlue } of JOINED) {
   });
 
   for (const writerFirst of [true, false]) {
-    test(`tagging mentions across ${label} while a co-writer unjoins converges with every letter kept, ` +
+    test(`tagging mentions across ${label} while a co-writer splits the row again converges with every letter kept, ` +
       (writerFirst ? "writer" : "co-writer") + " delivered first", t => {
       const [writer, peer] = joinedCopies(rows, glue, visualGlue);
       t.after(() => { writer.close(); peer.close(); });
       const kept = letters(writer), offered = mentions(writer, phrase).length;
-      assert.equal(peer.commands.unjoinRow(rows[1]?.id ?? "").kind, "written");
+      assert.equal(peer.commands.splitRow(noticeRange(peer, "J1", "narration", (rows[0]?.audioText + glue).length)).kind, "written");
       assert.deepEqual(tagPhrase(writer, phrase, "prop", phrase), { kind: "written", hits: offered });
       if (writerFirst) { noticeDeliver(writer, peer); noticeDeliver(peer, writer); } else { noticeDeliver(peer, writer); noticeDeliver(writer, peer); }
       assert.deepEqual(peer.document(), writer.document());
@@ -584,14 +582,14 @@ for (const inside of [true, false]) {
 for (const { label, rows, phrase, glue, visualGlue } of JOINED) {
   for (const cell of ["visual", "narration"] as const) {
     for (const writerFirst of [true, false]) {
-      test(`tagging one ${cell} occurrence across ${label} while a co-writer unjoins converges with every letter kept, ` +
+      test(`tagging one ${cell} occurrence across ${label} while a co-writer splits the row again converges with every letter kept, ` +
         (writerFirst ? "writer" : "co-writer") + " delivered first", t => {
         const [writer, peer] = joinedCopies(rows, glue, visualGlue);
         t.after(() => { writer.close(); peer.close(); });
         const kept = letters(writer), text = shownText(writer, "J1", cell), from = text.toLowerCase().indexOf(phrase);
         assert.ok(from >= 0);
         const before = texts(writer), expected = standaloneOne(before, { row: "J1", cell, words: phrase, from, to: from + phrase.length }, "gear", phrase);
-        assert.equal(peer.commands.unjoinRow(rows[1]?.id ?? "").kind, "written");
+        assert.equal(peer.commands.splitRow(noticeRange(peer, "J1", "narration", (rows[0]?.audioText + glue).length)).kind, "written");
         assert.deepEqual(tagOne(writer, { row: "J1", cell, words: phrase, from, to: from + phrase.length }, "gear", phrase), { kind: "written", hits: 1 });
         assert.deepEqual(texts(writer), expected);
         if (writerFirst) { noticeDeliver(writer, peer); noticeDeliver(peer, writer); } else { noticeDeliver(peer, writer); noticeDeliver(writer, peer); }
@@ -687,16 +685,7 @@ test("for generated joined rows and separators, every caller is offered exactly 
     for (const kind of ["field", "visual"] as const) {
       const [writer, peer] = pair(rows);
       try {
-        for (const [index, row] of rows.entries()) {
-          if (index) assert.equal(writer.commands.joinRow(row.id, rows[index - 1]?.id ?? "", pick(glues)).kind, "written");
-        }
-        const beats = declareNativeRoots(writer.ydoc).beats;
-        writer.ydoc.transact(() => {
-          for (const row of rows.slice(1)) {
-            const record = beats.get(row.id), join = nativeJoinOf(record);
-            if (record && join) writeNativeSeparator(record, join, true, pick([...glues, "\n"]));
-          }
-        });
+        joinAll(writer, rows, () => pick(glues), () => pick([...glues, "\n"]));
         const before = texts(writer), plain = before.map(([, visual, audio]) => [plainText(visual), plainText(audio)]);
         const receipt = kind === "field" ? writer.captureTagMentions(writer.document().rows, "red cup") : writer.captureBulkTags(writer.document().rows, "red cup", false);
         assert.ok(receipt);
@@ -727,7 +716,7 @@ for (const writerFirst of [true, false]) {
     if (writerFirst) { noticeDeliver(writer, peer); noticeDeliver(peer, writer); } else { noticeDeliver(peer, writer); noticeDeliver(writer, peer); }
   };
 
-  test("two writers tagging the same mention across a separator at once both write the separator, keep every letter once, and both Undos give back the row, " + order, t => {
+  test("two writers tagging the same mention across a joined line at once keep every letter once, and both Undos give back the row, " + order, t => {
     const [writer, peer] = joinedCopies(SAME_MOMENT, " ", "\n");
     t.after(() => { writer.close(); peer.close(); });
     const before = texts(writer);
@@ -736,7 +725,7 @@ for (const writerFirst of [true, false]) {
     assert.deepEqual(tagPhrase(peer, "red cup", "prop", "red cup"), { kind: "written", hits: 1 });
     exchange(writer, peer);
     assert.deepEqual(peer.document(), writer.document());
-    assert.deepEqual(texts(writer), [["J1", "red<br>cup", "the " + tag("prop", "red cup", "red  cup") + " now"]]);
+    assert.deepEqual(texts(writer), [["J1", "red<br>cup", "the " + tag("prop", "red cup", "red cup") + " now"]]);
     assert.equal(writer.commands.undo().kind, "written");
     assert.equal(peer.commands.undo().kind, "written");
     exchange(writer, peer);
@@ -752,7 +741,7 @@ for (const writerFirst of [true, false]) {
     assert.deepEqual(tagPhrase(peer, "red cup", "prop", "red cup"), { kind: "written", hits: 2 });
     exchange(writer, peer);
     assert.deepEqual(peer.document(), writer.document());
-    assert.deepEqual(texts(writer), [["J1", tag("prop", "red cup", "red  cup"), "the " + tag("prop", "red cup", "red  cup") + " now"]]);
+    assert.deepEqual(texts(writer), [["J1", tag("prop", "red cup", "red cup"), "the " + tag("prop", "red cup", "red cup") + " now"]]);
     assert.equal(writer.commands.undo().kind, "written");
     assert.equal(peer.commands.undo().kind, "written");
     exchange(writer, peer);

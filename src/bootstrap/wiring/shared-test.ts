@@ -80,7 +80,6 @@ function mountHook(invitationStatus: () => { readonly connected: boolean; readon
       replaceHtml: (...args: Parameters<ReturnType<typeof createNativeTestPeer>["replaceHtml"]>) => nativePeer?.replaceHtml(...args),
       field: (...args: Parameters<NonNullable<typeof nativePeer>["field"]>) => nativePeer?.field(...args),
       join: (lower: string, upper: string, glue?: string) => nativePeer?.join(lower, upper, glue),
-      unjoin: (lower: string) => nativePeer?.unjoin(lower),
       split: (beat: string, offset: number) => nativePeer?.split(beat, offset),
       createFirstBeat: (narration?: string) => nativePeer?.createFirstBeat(narration),
       removeBeat: (id: string) => nativePeer?.removeBeat(id),

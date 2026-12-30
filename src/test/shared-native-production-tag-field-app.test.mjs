@@ -17,7 +17,6 @@ import { cellSelection, setCellSelection } from "../features/common/cell-selecti
 import { openProductionPanel } from "../features/tags/panels.ts";
 import { closeFindBar, findQueryChanged, openBulkTag, openFindBar, pickBulkTagCat, runBulkTag } from "../features/find/find.ts";
 import { tagFieldOccurrences } from "../features/tags/production-tags.ts";
-import { nativeJoinOf, writeNativeSeparator } from "../adapters/collab/native/join-separators.ts";
 import { tagPickMemory } from "../features/tags/plain-tags.ts";
 
 function fieldKey(key, init = {}) {
@@ -364,11 +363,11 @@ for (const side of ["start", "end"]) {
         { id: "r1", visualText: visualJoin ? first : "red cup", audioText: first },
         { id: "r2", visualText: visualJoin ? second : "tail", audioText: second }
       ];
-      const { native, peer } = await start(t, "", { rows, productionTags: path === "production" ? [{ id: "t1", cat: "prop", name: "red cup" }] : [] }, true);
+      const { native, peer } = await start(t, "", { rows, productionTags: path === "production" ? [{ id: "t1", cat: "prop", name: "red cup" }] : [] });
       assert.equal(native.commands.joinRow("r2", "r1", visualJoin ? " " : separator).kind, "written");
       if (visualJoin) {
-        const record = native.ydoc.getMap("beats").get("r2");
-        native.ydoc.transact(() => writeNativeSeparator(record, nativeJoinOf(record), true, separator));
+        const at = first.length, seam = native.commands.anchorText({ beat: "r1", cell: "visual" }, at, at + 1);
+        assert.equal(native.commands.typeText(seam.range, separator, {}).kind, "written");
       }
       await exchange(native, peer);
       const before = cellsOf(currentDocument());
@@ -1234,9 +1233,9 @@ const JOINED_TAGS = [
 async function joinedScript(t, field, glue, members) {
   const rows = members.map((words, index) => ({ id: "r" + (index + 1), audioText: field === "audioText" ? words : "Line " + index,
     visualText: field === "visualText" ? words : "Shot " + index }));
-  const { native, peer } = await start(t, "", { rows }, true);
+  const { native, peer } = await start(t, "", { rows });
   for (const [index, row] of rows.entries()) {
-    if (index) assert.equal(peer.commands.joinRow(row.id, rows[index - 1].id, glue).kind, "written");
+    if (index) assert.equal(peer.commands.joinRow(row.id, "r1", glue).kind, "written");
   }
   if (field === "visualText" && glue !== "\n") {
     const seams = [...scriptCellOf(String(peer.document().rows[0].visualText)).map(run => run.text ?? "").join("").matchAll(/\n/g)];

@@ -2,8 +2,6 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import { select } from "./_shared-writer.mjs";
-import { convertJoinHead } from "../adapters/collab/native/convert-joins.ts";
-import { seed } from "../../tests/adapters/collab/native/restore-harness.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { adoptReplacement, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
@@ -21,7 +19,7 @@ async function openJoinedWriter(t, rows = [
   { id: "r1", audioText: "ab" },
   { id: "r2", audioText: "cd", visualText: "shot" },
   { id: "r3", audioText: "ef", paragraphStart: true }
-], glue = " ", upgraded = false) {
+], glue = " ") {
   const doc = migrateRows({ title: "Script", paragraphsDecided: true, rows });
   adoptReplacement(doc);
   const writer = writerControls();
@@ -29,7 +27,7 @@ async function openJoinedWriter(t, rows = [
     writer.closeWriter();
     if (sharedSession()) assert.deepEqual(hook.leave(), { ok: true });
   });
-  assert.deepEqual(await hook.enterFrom(upgraded ? convertJoinHead(seed(doc)).state : seed(doc)), { ok: true });
+  assert.deepEqual(await hook.enter(), { ok: true });
   assert.equal(peer.join("r2", "r1", glue).kind, "written");
   if (rows.some(row => row.id === "r4")) assert.equal(peer.join("r4", "r3", glue).kind, "written");
   await Promise.resolve();
@@ -57,7 +55,7 @@ async function assertRows(rows) {
   assert.deepEqual(app.rows.map(row => [row.audioText, row.visualText]), rows);
 }
 
-test("Writer Cut removes the whole joined beat and restores its members in one undo", async t => {
+test("Writer Cut removes the whole joined beat and restores it in one undo", async t => {
   await openJoinedWriter(t);
   select(point("r1", 0), point("r3", 0));
   peer.hold();
@@ -77,8 +75,8 @@ test("Writer multiline paste keeps the joined Visual and a concurrent edit in th
   const show = await openJoinedWriter(t);
   select(point("r1", 1));
   peer.hold();
-  assert.equal(peer.type("r2", 1, "!").kind, "written");
-  assert.equal(peer.type("r2", 4, " wide", "visualText").kind, "written");
+  assert.equal(peer.type("r1", 4, "!").kind, "written");
+  assert.equal(peer.type("r1", 4, " wide", "visualText").kind, "written");
   clipboard("paste", { types: ["text/plain"], getData: type => type === "text/plain" ? "One\nTwo" : "" });
   peer.deliver();
   await assertRows([["aOne", "shot wide"], ["Twob c!d", ""], ["ef", ""]]);
@@ -90,7 +88,7 @@ test("Writer multiline paste keeps the joined Visual and a concurrent edit in th
 });
 
 for (const operation of ["cut", "paste"]) {
-  test(`Writer cross-beat ${operation} preserves separator fragments and restores both joins in one undo`, async t => {
+  test(`Writer cross-beat ${operation} keeps what is left of the separators and restores both beats in one undo`, async t => {
     await openJoinedWriter(t, [
       { id: "r1", audioText: "ab" }, { id: "r2", audioText: "cd" },
       { id: "r3", audioText: "ef" }, { id: "r4", audioText: "gh" }
@@ -116,7 +114,7 @@ test("Writer multiline paste carries text typed concurrently into an empty joine
   ], " / ");
   select(point("r1", 1));
   peer.hold();
-  assert.equal(peer.type("r2", 0, "!").kind, "written");
+  assert.equal(peer.type("r1", 5, "!").kind, "written");
   clipboard("paste", { types: ["text/plain"], getData: type => type === "text/plain" ? "One\nTwo" : "" });
   peer.deliver();
   await assertRows([["aOne", "shot"], ["Twob / !", ""], ["ef", ""]]);
@@ -125,22 +123,3 @@ test("Writer multiline paste carries text typed concurrently into an empty joine
   replay("y");
   await assertRows([["aOne", "shot"], ["Twob / !", ""], ["ef", ""]]);
 });
-
-for (const [text, at, expected] of [["cd", 2, "b c!d"], ["", 0, "b!"]]) {
-  test("upgraded Writer paste keeps peer typing in the joined suffix " + JSON.stringify(text), async t => {
-    const show = await openJoinedWriter(t, [
-      { id: "r1", audioText: "ab" }, { id: "r2", audioText: text, visualText: "shot" }, { id: "r3", audioText: "ef" }
-    ], " ", true);
-    select(point("r1", 1));
-    peer.hold();
-    assert.equal(peer.type("r2", at, "!").kind, "written");
-    clipboard("paste", { types: ["text/plain"], getData: type => type === "text/plain" ? "One\nTwo" : "" });
-    peer.deliver();
-    await assertRows([["aOne", "shot"], ["Two" + expected, ""], ["ef", ""]]);
-    replay("z");
-    await assertRows([["a" + expected, "shot"], ["ef", ""]]);
-    replay("y");
-    await assertRows([["aOne", "shot"], ["Two" + expected, ""], ["ef", ""]]);
-    assert.equal(show.mock.callCount(), 0);
-  });
-}

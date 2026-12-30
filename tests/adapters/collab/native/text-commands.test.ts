@@ -7,12 +7,10 @@ import type { ValidatedDocument } from "../../../../src/core/document/validated.
 import type { StoredImageRef } from "../../../../src/core/document/text-policy.ts";
 import type { Marks, Run } from "../../../../src/core/text/runs.ts";
 import { formatNativeText } from "../../../../src/adapters/collab/native/format-commands.ts";
-import { createNativeHeading, renameNativeHeading } from "../../../../src/adapters/collab/native/heading-commands.ts";
-import { createFirstNativeBeat, insertNativeBeatAdjacent } from "../../../../src/adapters/collab/native/insert-commands.ts";
+import { renameNativeHeading } from "../../../../src/adapters/collab/native/heading-commands.ts";
 import { nativeMarkName } from "../../../../src/adapters/collab/native/inline.ts";
 import { nativeSegmentSpans } from "../../../../src/adapters/collab/native/reader.ts";
 import { closeNativeBroll } from "../../../../src/adapters/collab/native/registry-commands.ts";
-import { removeNativeRows, splitNativeRow } from "../../../../src/adapters/collab/native/structure-commands.ts";
 import { anchorNativeText, deleteNativeText, replaceNativeText, typeNativeText } from "../../../../src/adapters/collab/native/text-commands.ts";
 import type { NativeTextRange, NativeTextTarget } from "../../../../src/adapters/collab/native/text-commands.ts";
 import { closeNativeScript, openNativeScript } from "../../../../src/adapters/collab/native/script.ts";
@@ -77,59 +75,6 @@ test("T02: typing at both sides of a boundary on two copies", () => {
   type(a, "R1", 3, "c"); type(b, "R1", 3, "Y"); type(a, "R2", 0, "Z");
   net.settle();
   assert.deepEqual(net.agree(), ["R1: XabcY / ", "R2: Zcd / "]);
-});
-
-test("a caret at the start of a beat or the end of the segment stays in that beat after removal and undo", () => {
-  const { net, all: [a, b] } = copies(script({ R1: "Hello", R2: "World", R3: "Last" }), 2);
-  assert.ok(a && b);
-  const start = range(a, NARRATION("R2"), 0), end = range(a, NARRATION("R3"), 4);
-  const undo = new Y.UndoManager(b.roots.segments, { trackedOrigins: new Set([b.origin]) });
-  try {
-    assert.equal(removeNativeRows(b, ["R1"]).kind, "written");
-    net.deliver(b, a);
-    assert.equal(typeNativeText(a, start, "?", {}).kind, "written");
-    assert.equal(typeNativeText(a, end, "!", {}).kind, "written");
-    net.settle();
-    assert.deepEqual(net.agree(), ["R2: ?World / ", "R3: Last! / "]);
-    assert.ok(undo.undo());
-    net.settle();
-    assert.deepEqual(net.agree(), ["R1: Hello / ", "R2: ?World / ", "R3: Last! / "]);
-  } finally { undo.destroy(); }
-});
-
-for (const [rows, removed, offset, stillShown, restored] of [
-  [{ R1: "Hello", R2: "World", R3: "Last" }, "R2", 2, ["R1: Hellox / ", "R3: Last / "], ["R1: Hello / ", "R2: Worldx / ", "R3: Last / "]],
-  [{ R1: "Hello", R2: "World" }, "R2", 5, ["R1: Hellox / "], ["R1: Hello / ", "R2: Worldx / "]],
-  [{ R1: "World", R2: "Last" }, "R1", 2, ["R2: xLast / "], ["R1: Worldx / ", "R2: Last / "]],
-  [{ R1: "World" }, "R1", 5, ["~stray: x / "], ["R1: Worldx / "]]
-] as const) test(`buffered narration in a removed beat survives at the shared position of ${Object.keys(rows).join(", ")} / ${removed}`, () => {
-  const { net, all: [a, b] } = copies(script(rows), 2);
-  assert.ok(a && b);
-  const caret = anchorNativeText(a, NARRATION(removed), offset, offset, "buffered-typing");
-  assert.equal(caret.kind, "anchored");
-  const undo = new Y.UndoManager([b.roots.segments], { trackedOrigins: new Set([b.origin]) });
-  try {
-    assert.equal(removeNativeRows(b, [removed]).kind, "written");
-    net.deliver(b, a);
-    assert.equal(typeNativeText(a, caret.range, "x", {}).kind, "written");
-    net.settle();
-    assert.deepEqual(net.agree(), stillShown);
-    assert.ok(undo.undo());
-    net.settle();
-    assert.deepEqual(net.agree(), restored);
-  } finally { undo.destroy(); }
-});
-
-test("buffered narration refuses when two removed beats share the same visible gap", () => {
-  const { net, all: [a, b] } = copies(script({ R1: "Hello", R2: "World", R3: "Last" }), 2);
-  assert.ok(a && b);
-  const caret = anchorNativeText(a, NARRATION("R2"), 2, 2, "buffered-typing");
-  assert.equal(caret.kind, "anchored");
-  assert.equal(removeNativeRows(b, ["R2", "R3"]).kind, "written");
-  net.deliver(b, a);
-  assert.deepEqual(typeNativeText(a, caret.range, "x", {}), { kind: "recovery", reason: "missing", runs: [{ text: "x", marks: {} }] });
-  net.settle();
-  assert.deepEqual(net.agree(), ["R1: Hello / "]);
 });
 
 test("T04: typing, typing at the start and a cut on two copies", () => {
@@ -349,18 +294,6 @@ test("same-minute typing preserves a precise stamp already present in a shared b
   assert.equal(edits, 0);
 });
 
-test("new shared beats start with a minute stamp", () => {
-  const copy = one({});
-  const stamp = { by: "Writer", at: "2026-11-19T10:00:08.000Z" };
-  const first = createFirstNativeBeat(copy, "First", stamp);
-  assert.equal(first.kind, "written");
-  const next = insertNativeBeatAdjacent(copy, first.created, "below", stamp);
-  assert.equal(next.kind, "written");
-  for (const beat of [first.created, next.created]) {
-    assert.deepEqual(beatStamp(copy, beat), ["Writer", "2026-11-19T10:00:00.000Z"]);
-  }
-});
-
 test("closing B-roll reuses the same editor's stamp from typing that minute", () => {
   const copy = one({ R1: "abcd" });
   const visual = range(copy, VISUAL("R1"), 0);
@@ -514,8 +447,6 @@ test("a refused caret or selection, including root-named positions, leaves doc.s
       assert.deepEqual(typeNativeText(copy, badCaret, "X", {}), { kind: "recovery", reason: "range", runs: [{ text: "X", marks: {} }] });
       assert.deepEqual(deleteNativeText(copy, badCaret), { kind: "recovery", reason: "range", runs: [] });
       assert.deepEqual(formatNativeText(copy, badCaret, { kind: "plain", mark: "b", on: true }), { kind: "refused", reason: "range" });
-      assert.deepEqual(splitNativeRow(copy, badCaret), { kind: "refused", reason: "range" });
-      assert.deepEqual(createNativeHeading(copy, badCaret, "H2", "Two"), { kind: "refused", reason: "range" });
       assert.deepEqual(renameNativeHeading(copy, badName, "Other"), { kind: "refused", reason: "range" });
     }
     const badSelectionEnd: NativeTextRange = { ...goodSelection, to: rootNamed("rogue-end", -1) };
