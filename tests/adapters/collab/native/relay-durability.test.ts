@@ -626,8 +626,8 @@ test("a required picture refused with HTTP 413 blocks serverSaved after the docu
     return response;
   });
   let refresh = () => {};
-  const pictures = startSharedPictures(http, store, () => { refresh(); signals.notify(); });
-  t.after(pictures.stop);
+  let pictures: ReturnType<typeof startSharedPictures> | undefined;
+  t.after(() => pictures?.stop());
   let receipts = 0;
   const receive = StateFirstProvider.prototype.onMessage;
   t.mock.method(StateFirstProvider.prototype, "onMessage", function (this: StateFirstProvider, event: MessageEvent) {
@@ -637,8 +637,14 @@ test("a required picture refused with HTTP 413 blocks serverSaved after the docu
     signals.notify();
   });
   const { session, relay, events } = copy({
-    reconnect: pictures.reconnect,
-    confirmed: target => pictures.confirmedOnRelay(target.pictureReferences().required)
+    reconnect(target) {
+      pictures?.stop();
+      const references = target.pictureReferences().tracked;
+      pictures = startSharedPictures(http, store, () => { refresh(); signals.notify(); },
+        undefined, undefined, false, undefined, references);
+      pictures.track(references);
+    },
+    confirmed: target => pictures?.confirmedOnRelay(target.pictureReferences().required) === true
   });
   refresh = relay.refreshPictures;
   await signals.until(() => events.some(event => event.kind === "status" && event.status.serverSaved) || undefined);
@@ -647,9 +653,9 @@ test("a required picture refused with HTTP 413 blocks serverSaved after the docu
   assert.ok(row);
   assert.equal(session.commands.setField({ kind: "gallery", id: row.id }, { imageRef: picture }).kind, "written");
   assert.deepEqual(session.pictureReferences().required, [picture.sha256]);
-  pictures.track(session.pictureReferences().tracked);
+  pictures?.track(session.pictureReferences().tracked);
   const settled = (attempt: number) => signals.until(() =>
-    uploads.length === attempt && receipts === attempt + 1 && pictures.counts().uploading === 0 || undefined);
+    uploads.length === attempt && receipts === attempt + 1 && pictures?.counts().uploading === 0 || undefined);
   await settled(1);
   assert.deepEqual(uploads, [413]);
   assert.equal(relay.status().serverSaved, false);

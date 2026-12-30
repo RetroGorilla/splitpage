@@ -223,8 +223,7 @@ export function createRetainedPictureBinding(options: {
     },
     reconnect(session: RetainedReplica["session"]) {
       if (!options.sessionCurrent() || permanentlyStopped) return;
-      if (pictures) pictures.reconnect();
-      else attach(bind({ session }));
+      if (!pictures) attach(bind({ session }));
     },
     confirmedOnRelay: (session: RetainedReplica["session"]) => pictures?.confirmedOnRelay(session) === true,
     retryStorage() { pictures?.retryStorage(); },

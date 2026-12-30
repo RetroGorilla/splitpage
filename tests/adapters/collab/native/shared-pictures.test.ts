@@ -28,38 +28,39 @@ const picture = imageRecordOf(png);
 assert.ok(picture);
 const pictureHash = picture.sha256;
 
-test("reconnect during a held request preserves one immediate retry before backoff", async t => {
+test("a storage retry during a held attempt preserves one immediate retry before backoff", async t => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
-  const started = eventResult<undefined>(), held = eventResult<Response>();
+  const store = localStore();
+  store.intern(png);
+  const held = eventResult<string[]>();
   let calls = 0;
-  const http = sharedPictureHttp("http://127.0.0.1", NAME, "fixture", () => {
-    if (++calls === 1) {
-      started.resolve(undefined);
-      return held.promise;
-    }
-    return Promise.resolve(new Response(null, { status: 503 }));
-  });
-  const worker = startSharedPictures(http, localStore(), () => {});
+  const failing = { ...store, persist: async () => ++calls === 2 ? held.promise : [pictureHash] };
+  const http = sharedPictureHttp("http://127.0.0.1", NAME, "fixture", () => assert.fail("Unexpected request"));
+  const worker = startSharedPictures(http, failing, () => {});
   try {
     worker.track([pictureHash]);
     t.mock.timers.tick(0);
-    await started.promise;
-    worker.reconnect();
-    worker.reconnect();
-    t.mock.timers.tick(0);
-    assert.equal(calls, 1);
-    held.resolve(new Response(null, { status: 503 }));
     await nextTurn();
-    t.mock.timers.tick(0);
-    await nextTurn();
-    assert.equal(Date.now(), 0);
-    assert.equal(calls, 2);
-    t.mock.timers.tick(999);
+    assert.equal(worker.storageError(), true);
+    t.mock.timers.tick(500);
     await nextTurn();
     assert.equal(calls, 2);
-    t.mock.timers.tick(1);
+    worker.retryStorage();
+    worker.retryStorage();
+    t.mock.timers.tick(0);
+    assert.equal(calls, 2);
+    held.resolve([pictureHash]);
+    await nextTurn();
+    t.mock.timers.tick(0);
+    await nextTurn();
+    assert.equal(Date.now(), 500);
+    assert.equal(calls, 3);
+    t.mock.timers.tick(1999);
     await nextTurn();
     assert.equal(calls, 3);
+    t.mock.timers.tick(1);
+    await nextTurn();
+    assert.equal(calls, 4);
   } finally { worker.stop(); }
 });
 
@@ -81,7 +82,6 @@ test("download validation refusal suppresses retries until that reference is rem
     }
     try {
       await reject(original);
-      worker.reconnect();
       await worker.prepareExport([original]);
       assert.deepEqual(calls, [original]);
       await reject(replacement);
@@ -202,10 +202,14 @@ test("after a relay restart a writer uploads only missing or damaged pictures", 
     return response;
   });
   let done = eventResult<undefined>();
-  const worker = startSharedPictures(http, store, () => {
-    if (worker.confirmedOnRelay(refs)) done.resolve(undefined);
-  });
-  t.after(worker.stop);
+  const start = (alreadyInScript?: readonly string[]) => {
+    const tracker = startSharedPictures(http, store, () => {
+      if (tracker.confirmedOnRelay(refs)) done.resolve(undefined);
+    }, undefined, undefined, false, undefined, alreadyInScript);
+    t.after(tracker.stop);
+    return tracker;
+  };
+  let worker = start();
   worker.track(refs);
   await done.promise;
   assert.deepEqual(requests, ["PUT 0 201", "PUT 1 201", "PUT 2 201"]);
@@ -218,7 +222,9 @@ test("after a relay restart a writer uploads only missing or damaged pictures", 
   port = await kit.launch().port();
   requests.length = 0;
   done = eventResult<undefined>();
-  worker.reconnect();
+  worker.stop();
+  worker = start(refs);
+  worker.track(refs);
   assert.equal(worker.confirmedOnRelay(refs), false);
   await done.promise;
   assert.deepEqual(requests, ["HEAD 0 200", "HEAD 1 404", "PUT 1 204", "HEAD 2 409", "PUT 2 204"]);
@@ -237,11 +243,15 @@ test("unverified HEAD responses fall back to upload and an access denial stops t
     if (!head) throw new TypeError("Legacy relay denied the HEAD preflight");
     return head;
   });
-  const worker = startSharedPictures(http, store, () => {});
-  t.after(worker.stop);
   let done = eventResult<undefined>();
-  worker.subscribeCounts(counts => { if (!counts.uploading) done.resolve(undefined); });
-  worker.track([pictureHash]);
+  const start = (alreadyInScript?: readonly string[]) => {
+    const tracker = startSharedPictures(http, store, () => {}, undefined, undefined, false, undefined, alreadyInScript);
+    t.after(tracker.stop);
+    tracker.subscribeCounts(counts => { if (!counts.uploading) done.resolve(undefined); });
+    tracker.track([pictureHash]);
+    return tracker;
+  };
+  let worker = start();
   await done.promise;
   for (head of [undefined, new Response(null, { status: 405 }), new Response(null, { status: 204 }),
     new Response(null, { headers: { "X-Splitpage-Verified-Sha256": "0".repeat(64) } }),
@@ -249,7 +259,8 @@ test("unverified HEAD responses fall back to upload and an access denial stops t
     new Response(null, { status: 403 })]) {
     methods.length = 0;
     done = eventResult<undefined>();
-    worker.reconnect();
+    worker.stop();
+    worker = start([pictureHash]);
     await done.promise;
     const refused = head?.status === 403;
     assert.deepEqual(methods, refused ? ["HEAD"] : ["HEAD", "PUT"]);
@@ -310,17 +321,23 @@ test("a verification reply from the previous connection cannot confirm the next 
     verifying.resolve(undefined);
     return late.promise;
   });
-  const worker = startSharedPictures(http, store, () => {});
-  t.after(worker.stop);
-  worker.subscribeCounts(counts => {
-    if (counts.refused) refused.resolve(undefined);
-    else if (!counts.uploading) uploaded.resolve(undefined);
-  });
-  worker.track([pictureHash]);
+  const start = (alreadyInScript?: readonly string[]) => {
+    const tracker = startSharedPictures(http, store, () => {}, undefined, undefined, false, undefined, alreadyInScript);
+    t.after(tracker.stop);
+    tracker.subscribeCounts(counts => {
+      if (counts.refused) refused.resolve(undefined);
+      else if (!counts.uploading) uploaded.resolve(undefined);
+    });
+    tracker.track([pictureHash]);
+    return tracker;
+  };
+  let worker = start();
   await uploaded.promise;
-  worker.reconnect();
+  worker.stop();
+  worker = start([pictureHash]);
   await verifying.promise;
-  worker.reconnect();
+  worker.stop();
+  worker = start([pictureHash]);
   late.resolve(new Response(null, { headers: { "X-Splitpage-Verified-Sha256": pictureHash } }));
   await refused.promise;
   assert.equal(checks, 2);
@@ -344,13 +361,22 @@ async function reconnectMidUpload(t: TestContext, head: () => Response | Promise
     started.resolve(undefined);
     return held.promise;
   });
-  const worker = startSharedPictures(http, store, () => {});
-  t.after(worker.stop);
-  worker.track([pictureHash]);
+  const before = startSharedPictures(http, store, () => {});
+  t.after(before.stop);
+  before.track([pictureHash]);
   await started.promise;
-  worker.subscribeCounts(counts => { if (!counts.uploading) settled.resolve(undefined); });
-  worker.reconnect();
-  return { worker, methods, settled: settled.promise, finishUpload: (status = 201) => held.resolve(new Response(null, { status })) };
+  const finishUpload = (status = 201) => held.resolve(new Response(null, { status }));
+  let unsubscribe = () => {};
+  const run = { worker: before, methods, settled: settled.promise, finishUpload, reconnect() {
+    unsubscribe();
+    run.worker.stop();
+    run.worker = startSharedPictures(http, store, () => {}, undefined, undefined, false, undefined, [pictureHash]);
+    t.after(run.worker.stop);
+    unsubscribe = run.worker.subscribeCounts(counts => { if (!counts.uploading) settled.resolve(undefined); });
+    run.worker.track([pictureHash]);
+  } };
+  run.reconnect();
+  return run;
 }
 
 test("an upload whose answer is lost across a reconnect is asked about before it is sent again", { timeout: 5000 }, async t => {
@@ -361,23 +387,27 @@ test("an upload whose answer is lost across a reconnect is asked about before it
   assert.equal(run.worker.confirmedOnRelay([pictureHash]), true);
 });
 
-test("a picture downloaded across a reconnect is checked on the relay, not sent back", { timeout: 5000 }, async t => {
+test("a picture downloaded before a reconnect is checked on the relay, not sent back", { timeout: 5000 }, async t => {
   const methods: string[] = [];
-  const started = eventResult<undefined>(), held = eventResult<Response>(), done = eventResult<undefined>();
+  let done = eventResult<undefined>();
   const http = sharedPictureHttp("http://127.0.0.1", NAME, "fixture", async (_url, init) => {
     methods.push(init?.method ?? "GET");
-    if (init?.method === "HEAD") return verifiedHead();
-    started.resolve(undefined);
-    return held.promise;
+    return init?.method === "HEAD" ? verifiedHead() : new Response(png.slice(), { status: 200 });
   });
-  const worker = startSharedPictures(http, localStore(), () => {
-    if (worker.confirmedOnRelay([pictureHash])) done.resolve(undefined);
-  });
-  t.after(worker.stop);
-  worker.track([pictureHash]);
-  await started.promise;
-  worker.reconnect();
-  held.resolve(new Response(png.slice(), { status: 200 }));
+  const store = localStore();
+  const start = (alreadyInScript?: readonly string[]) => {
+    const tracker = startSharedPictures(http, store, () => {
+      if (tracker.confirmedOnRelay([pictureHash])) done.resolve(undefined);
+    }, undefined, undefined, false, undefined, alreadyInScript);
+    t.after(tracker.stop);
+    tracker.track([pictureHash]);
+    return tracker;
+  };
+  const before = start();
+  await done.promise;
+  before.stop();
+  done = eventResult<undefined>();
+  start([pictureHash]);
   await done.promise;
   assert.deepEqual(methods, ["GET", "HEAD"]);
 });
@@ -412,7 +442,7 @@ test("a second reconnect during the check of an interrupted upload asks the rela
   });
   run.finishUpload();
   await asked.promise;
-  run.worker.reconnect();
+  run.reconnect();
   late.resolve(verifiedHead());
   await run.settled;
   assert.deepEqual(run.methods, ["PUT", "HEAD", "HEAD", "PUT"]);
@@ -447,31 +477,6 @@ for (const moment of ["upload", "check"] as const) {
   }
 }
 
-test("a refusal is withdrawn when the relay confirms an upload that a reconnect interrupted", { timeout: 5000 }, async t => {
-  const store = localStore();
-  store.intern(png);
-  assert.deepEqual(await store.persist([pictureHash]), []);
-  const started = eventResult<undefined>(), held = eventResult<Response>();
-  let puts = 0;
-  const http = sharedPictureHttp("http://127.0.0.1", NAME, "fixture", async (_url, init) => {
-    if (init?.method === "HEAD") return verifiedHead();
-    if (++puts === 1) return new Response(null, { status: 413 });
-    started.resolve(undefined);
-    return held.promise;
-  });
-  const worker = startSharedPictures(http, store, () => {});
-  t.after(worker.stop);
-  worker.track([pictureHash]);
-  while (!worker.counts().refused) await delay(5, undefined, { signal: t.signal });
-  worker.reconnect();
-  await started.promise;
-  worker.reconnect();
-  held.resolve(new Response(null, { status: 201 }));
-  while (!worker.confirmedOnRelay([pictureHash])) await delay(5, undefined, { signal: t.signal });
-  assert.equal(worker.counts().refused, undefined);
-  assert.equal(puts, 2);
-});
-
 test("only positive relay picture evidence survives the transfer, and reconnect clears it", { timeout: 5000 }, async t => {
   const store = localStore();
   store.intern(png);
@@ -479,25 +484,31 @@ test("only positive relay picture evidence survives the transfer, and reconnect 
   let status = 413;
   let settled = () => {};
   const http = sharedPictureHttp("http://127.0.0.1", NAME, "fixture", async () => new Response(null, { status }));
-  const worker = startSharedPictures(http, store, () => {});
-  worker.subscribeCounts(counts => {
-    if (counts.uploading === 0) settled();
-  });
-  t.after(worker.stop);
+  const start = (alreadyInScript?: readonly string[]) => {
+    const tracker = startSharedPictures(http, store, () => {}, undefined, undefined, false, undefined, alreadyInScript);
+    t.after(tracker.stop);
+    tracker.subscribeCounts(counts => {
+      if (counts.uploading === 0) settled();
+    });
+    tracker.track([pictureHash]);
+    return tracker;
+  };
   const rejected = new Promise<void>(resolve => { settled = resolve; });
-  worker.track([pictureHash]);
+  let worker = start();
   await rejected;
   assert.equal(worker.confirmedOnRelay([pictureHash]), false);
 
   status = 204;
+  worker.stop();
   const uploaded = new Promise<void>(resolve => { settled = resolve; });
-  worker.reconnect();
+  worker = start([pictureHash]);
   await uploaded;
   assert.equal(worker.confirmedOnRelay([pictureHash]), true);
 
   status = 413;
+  worker.stop();
   const rejectedAgain = new Promise<void>(resolve => { settled = resolve; });
-  worker.reconnect();
+  worker = start([pictureHash]);
   assert.equal(worker.confirmedOnRelay([pictureHash]), false);
   await rejectedAgain;
   assert.equal(worker.confirmedOnRelay([pictureHash]), false);
@@ -510,9 +521,13 @@ test("a refused upload is reported while the script uses the picture, until an u
   let status = 413;
   const http = sharedPictureHttp("http://127.0.0.1", NAME, "fixture", async () => new Response(null, { status }));
   const told: string[] = [];
-  const worker = startSharedPictures(http, store, () => {}, undefined, undefined, false,
-    (sha, reason) => told.push(sha + " " + reason));
-  t.after(worker.stop);
+  const start = (alreadyInScript?: readonly string[]) => {
+    const tracker = startSharedPictures(http, store, () => {}, undefined, undefined, false,
+      (sha, reason) => told.push(sha + " " + reason), alreadyInScript);
+    t.after(tracker.stop);
+    return tracker;
+  };
+  let worker = start();
   async function reaches(refused: string | undefined) {
     while (worker.counts().uploading || worker.counts().refused !== refused) await delay(5, undefined, { signal: t.signal });
   }
@@ -531,13 +546,15 @@ test("a refused upload is reported while the script uses the picture, until an u
   worker.track([pictureHash]);
   assert.equal(worker.counts().refused, "full");
 
-  status = 503;
-  worker.reconnect();
-  assert.equal(worker.counts().refused, "full");
   status = 415;
+  worker.stop();
+  worker = start([pictureHash]);
+  worker.track([pictureHash]);
   await reaches("rejected");
   status = 204;
-  worker.reconnect();
+  worker.stop();
+  worker = start([pictureHash]);
+  worker.track([pictureHash]);
   await reaches(undefined);
   assert.equal(worker.confirmedOnRelay([pictureHash]), true);
 });
@@ -546,6 +563,13 @@ function sized(size: number): Uint8Array {
   const bytes = new Uint8Array(png.length + size);
   bytes.set(png);
   return bytes;
+}
+
+async function elapse(t: TestContext, ms: number) {
+  for (let at = 0; at <= ms; at += 100) {
+    t.mock.timers.tick(at ? 100 : 0);
+    for (let turn = 0; turn < 4; turn++) await nextTurn();
+  }
 }
 
 async function fullScript(t: TestContext) {
@@ -565,21 +589,24 @@ async function fullScript(t: TestContext) {
     relay.calls.push(names.get(String(url).split("/").at(-1) ?? "") ?? "");
     return relay.reply();
   });
-  const worker = startSharedPictures(http, store, () => {});
-  t.after(worker.stop);
-  async function pass(ms: number) {
-    for (let at = 0; at <= ms; at += 100) {
-      t.mock.timers.tick(at ? 100 : 0);
-      for (let turn = 0; turn < 4; turn++) await nextTurn();
-    }
-  }
+  const start = (alreadyInScript?: readonly string[]) => {
+    const tracker = startSharedPictures(http, store, () => {}, undefined, undefined, false, undefined, alreadyInScript);
+    t.after(tracker.stop);
+    tracker.track([...refs, used, other]);
+    return tracker;
+  };
+  const worker = start();
+  const pass = (ms: number) => elapse(t, ms);
   const uploads = () => relay.calls.splice(0);
-  worker.track([...refs, used, other]);
   await pass(1000);
   assert.deepEqual(uploads(), ["large", "small"]);
   await pass(120_000);
   assert.deepEqual(uploads(), []);
-  return { worker, relay, refs, other, pass, uploads };
+  const reconnected = () => {
+    worker.stop();
+    return start(refs);
+  };
+  return { worker, reconnected, relay, refs, other, pass, uploads };
 }
 
 test("pictures refused by a full script are shared once pictures are removed, the smallest first", async t => {
@@ -605,16 +632,16 @@ test("a script that stays full after a removal is asked three times and then lef
   assert.equal(worker.counts().refused, "in-use-full");
 });
 
-test("a removal made offline is followed by another try when the reconnected relay has not heard of it yet", async t => {
+test("a removal whose first try never arrives is followed by another when the relay has not heard of it yet", async t => {
   const { worker, relay, refs, other, pass, uploads } = await fullScript(t);
   const refuse = relay.reply;
   relay.reply = () => { throw new TypeError("offline"); };
   worker.track([...refs, other]);
   await pass(1000);
-  relay.reply = refuse;
-  worker.reconnect();
-  await pass(200);
   uploads();
+  relay.reply = refuse;
+  await pass(1000);
+  assert.deepEqual(uploads(), ["small"]);
   relay.reply = () => new Response(null, { status: 201 });
   await pass(6000);
   assert.deepEqual(uploads().toSorted(), ["large", "small"]);
@@ -622,9 +649,9 @@ test("a removal made offline is followed by another try when the reconnected rel
 });
 
 test("a relay that does not say removing pictures helps is not asked again after a removal", async t => {
-  const { worker, relay, refs, other, pass, uploads } = await fullScript(t);
+  const { reconnected, relay, refs, other, pass, uploads } = await fullScript(t);
   relay.reply = () => new Response(null, { status: 413 });
-  worker.reconnect();
+  const worker = reconnected();
   await pass(1000);
   assert.equal(uploads().length, 2);
   assert.equal(worker.counts().refused, "full");
@@ -633,6 +660,70 @@ test("a relay that does not say removing pictures helps is not asked again after
   await pass(120_000);
   assert.deepEqual(uploads(), []);
 });
+
+test("a picture the relay already holds lets the next try for room be scheduled while one is running", { timeout: 5000 }, async t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
+  const store = localStore(), names = new Map<string, string>();
+  const refs = ([["small", sized(1)], ["large", sized(1000)], ["held", png]] as const).map(([name, bytes]) => {
+    const sha = imageRecordOf(bytes)?.sha256;
+    assert.ok(sha);
+    store.intern(bytes);
+    names.set(sha, name);
+    return sha;
+  });
+  assert.deepEqual(await store.persist(refs), []);
+  const calls: string[] = [];
+  const check = eventResult<Response>(), retried = eventResult<Response>();
+  const full = () => new Response(PICTURES_IN_USE_FULL, { status: 413 });
+  let puts = 0;
+  const http = sharedPictureHttp("http://127.0.0.1", NAME, "fixture", async (url, init) => {
+    calls.push(init?.method + " " + names.get(String(url).split("/").at(-1) ?? ""));
+    if (init?.method === "HEAD") return check.promise;
+    return ++puts === 3 ? retried.promise : full();
+  });
+  const worker = startSharedPictures(http, store, () => {}, undefined, undefined, false, undefined, [pictureHash]);
+  t.after(worker.stop);
+  worker.track(refs);
+  await elapse(t, 500);
+  assert.deepEqual(calls.splice(0), ["PUT small", "PUT large", "HEAD held"]);
+  worker.track(refs, [...refs, "e".repeat(64)]);
+  worker.track(refs);
+  await elapse(t, 600);
+  assert.deepEqual(calls, []);
+  check.resolve(verifiedHead());
+  await elapse(t, 6000);
+  assert.deepEqual(calls.splice(0), ["PUT small"]);
+  retried.resolve(full());
+  await elapse(t, 1000);
+  assert.deepEqual(calls, ["PUT large"]);
+});
+
+for (const status of [201, 413]) {
+  test("an upload answered " + status + " after its picture was removed is sent again when it returns", { timeout: 5000 }, async t => {
+    const store = localStore();
+    store.intern(png);
+    assert.deepEqual(await store.persist([pictureHash]), []);
+    const started = eventResult<undefined>(), held = eventResult<Response>();
+    let puts = 0;
+    const http = sharedPictureHttp("http://127.0.0.1", NAME, "fixture", async () => {
+      if (++puts > 1) return new Response(null, { status: 201 });
+      started.resolve(undefined);
+      return held.promise;
+    });
+    const worker = startSharedPictures(http, store, () => {});
+    t.after(worker.stop);
+    worker.track([pictureHash]);
+    await started.promise;
+    worker.track([]);
+    held.resolve(new Response(null, { status }));
+    await delay(20, undefined, { signal: t.signal });
+    worker.track([pictureHash]);
+    await delay(20, undefined, { signal: t.signal });
+    assert.equal(puts, 2);
+    assert.equal(worker.counts().refused, undefined);
+    assert.equal(worker.confirmedOnRelay([pictureHash]), true);
+  });
+}
 
 test("a picture over the size limit is refused without a request", async () => {
   const http = sharedPictureHttp("http://127.0.0.1", NAME, "fixture", () => assert.fail("Unexpected request"));
@@ -702,12 +793,14 @@ for (const upload of [true, false]) {
         assert.deepEqual(refsIn(second.session.document()), [picture.sha256]);
         run.send("revoke:" + kit.invitation().id);
         await kit.until(() => second.events.some(event => event.kind === "authentication-failed") || undefined);
-        reader.reconnect();
-        while (!reader.refused()) await delay(10, undefined, { signal: t.signal });
+        reader.stop();
+        const returned = startSharedPictures(readerHttp, readerStore, () => {});
+        t.after(returned.stop);
+        returned.track(refsIn(second.session.document()));
+        while (!returned.refused()) await delay(10, undefined, { signal: t.signal });
         assert.equal(statuses.at(-1), 403);
         const refusedCount = get;
-        reader.reconnect();
-        await reader.prepareExport([picture.sha256]);
+        await returned.prepareExport([picture.sha256]);
         assert.equal(get, refusedCount);
       }
     });
@@ -874,7 +967,7 @@ test("picture counts stay steady across transient retries and drop to zero on ac
   }
 });
 
-test("track drop, stop while in flight, and reconnect during backoff keep counts and listeners clean", async t => {
+test("track drop, stop while in flight, and stop during backoff keep counts and listeners clean", async t => {
   const storeA = localStore();
   let capturedSignal: AbortSignal | undefined;
   const startedA = eventResult<undefined>();
@@ -924,32 +1017,36 @@ test("track drop, stop while in flight, and reconnect during backoff keep counts
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
   let calls = 0;
   const firstFail = eventResult<undefined>(), secondDone = eventResult<undefined>();
-  const workerC = startSharedPictures(
-    sharedPictureHttp("http://127.0.0.1", NAME, "fixture", () => {
-      calls++;
-      if (calls === 1) {
-        firstFail.resolve(undefined);
-        return Promise.resolve(new Response(null, { status: 503 }));
-      }
-      secondDone.resolve(undefined);
-      return Promise.resolve(new Response(png, { status: 200 }));
-    }),
-    localStore(),
-    () => {}
-  );
+  const httpC = sharedPictureHttp("http://127.0.0.1", NAME, "fixture", () => {
+    calls++;
+    if (calls === 1) {
+      firstFail.resolve(undefined);
+      return Promise.resolve(new Response(null, { status: 503 }));
+    }
+    secondDone.resolve(undefined);
+    return Promise.resolve(new Response(png, { status: 200 }));
+  });
+  const workerC = startSharedPictures(httpC, localStore(), () => {});
+  const workerD = startSharedPictures(httpC, localStore(), () => {});
   try {
     workerC.track([pictureHash]);
     t.mock.timers.tick(0);
     await firstFail.promise;
     await nextTurn();
     assert.deepEqual(workerC.counts(), { checking: 0, uploading: 0, downloading: 1 });
-    workerC.reconnect();
+    workerC.stop();
+    assert.deepEqual(workerC.counts(), { checking: 0, uploading: 0, downloading: 0 });
+    t.mock.timers.tick(500);
+    await nextTurn();
+    assert.equal(calls, 1);
+    workerD.track([pictureHash]);
     t.mock.timers.tick(0);
     await secondDone.promise;
     await nextTurn();
     await nextTurn();
-    assert.deepEqual(workerC.counts(), { checking: 0, uploading: 0, downloading: 0 });
+    assert.deepEqual(workerD.counts(), { checking: 0, uploading: 0, downloading: 0 });
   } finally {
     workerC.stop();
+    workerD.stop();
   }
 });
