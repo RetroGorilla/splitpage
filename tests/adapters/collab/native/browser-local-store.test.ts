@@ -11,7 +11,6 @@ import { upgradeNativeToFormat4 } from "../../../../src/adapters/collab/format4/
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
 import { eventResult, failNextIdbWrite, holdComplete, idbDone, idbResult } from "./indexeddb-fixture.ts";
 import { DB_NAME, REPLICAS, STORED, STORE_OPTIONS, fixture, olderState, seedReplica, stored, storedBytes, storedEntries, typeAt, type OpenReplica } from "./local-store-fixture.ts";
-import { structureScript } from "./structure-harness.ts";
 
 import { localStoreContract, open } from "./local-store-contract.ts";
 
@@ -29,7 +28,7 @@ for (const offline of [false, true]) test("a converted checkpoint replaces only 
   const { factory, store } = fixture();
   const name = "conversion";
   const first = await open(t, store, name);
-  assert.ok(first.seed(olderState(3, structureScript({ A: "start" }))));
+  assert.ok(first.seed(olderState(3, "start")));
   const converted = upgradeNativeToFormat4(first.session.encodeState());
   if (offline) typeAt(first.session, 0, "Local ");
   const original = first.session.encodeState();

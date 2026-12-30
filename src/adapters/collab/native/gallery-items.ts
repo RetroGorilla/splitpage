@@ -1,12 +1,9 @@
 import type * as Y from "yjs";
 import { normalizeImageRef } from "../../../../shared/blob-policy.ts";
-import {
-  isOtherFileLink, normalizeMarks, normalizePictureName, normalizeVideoLink, rowSlots
-} from "../../../core/document/gallery.ts";
+import { isOtherFileLink, normalizeMarks, normalizePictureName, normalizeVideoLink } from "../../../core/document/gallery.ts";
 import type { GalleryItem, SourcedGalleryItem, VideoLink } from "../../../core/document/gallery.ts";
-import { normalizeNativeGallery, nativeGalleryDisplayNames } from "./gallery.ts";
-import { compareNativeRankedIds, isValidNativeRank, nativeRankBetween } from "./rank.ts";
-import { NATIVE_GALLERY_KEY, decodeNativeValue, encodeNativeValue, mintNativeId, sameNativeValue } from "./values.ts";
+import { compareNativeRankedIds, isValidNativeRank } from "./rank.ts";
+import { NATIVE_GALLERY_KEY, decodeNativeValue, sameNativeValue } from "./values.ts";
 import { NATIVE_JOIN_FORMAT } from "./roots.ts";
 
 export const NATIVE_GALLERY_ITEM_FORMAT = 2;
@@ -26,38 +23,6 @@ export interface NativeGallerySource {
 
 function linkKind(link: VideoLink): string {
   return link.poster ? "v" : isOtherFileLink(link) ? "f" : "l";
-}
-
-export function nativeGalleryRank(doc: Y.Doc, before: string | null, after: string | null) {
-  // why: concurrent insertions in one gap must leave room for a later move without rewriting either neighbour
-  return nativeRankBetween(before, after) + doc.clientID.toString(36) + "V";
-}
-
-export function nativeGalleryEncoder(doc: Y.Doc) {
-  // why: all beats in a conversion can be prepared before the first write advances the document clock
-  const batch = mintNativeId(doc, "");
-  let ordinal = 0;
-  const next = (kind: string) => kind + batch + "-" + (ordinal++).toString(36);
-  return (fields: Readonly<Record<string, unknown>>, after?: string | null) => {
-    const entries: [string, string][] = [];
-    let rank = after ?? null;
-    function seed(id: string, parent: string | null, value: unknown): void {
-      rank = after === undefined ? nativeRankBetween(rank, null) : nativeGalleryRank(doc, rank, null);
-      entries.push(["g:" + id, encodeNativeValue([rank, parent, value])]);
-    }
-    const gallery = normalizeNativeGallery(nativeGalleryDisplayNames(fields));
-    for (const slot of rowSlots(gallery)) {
-      const picture = slot.ref && next("p");
-      const links = slot.links.map(link => ({ id: next(linkKind(link)), link }));
-      const video = links.find(({ link }) => link.poster)?.id ?? null;
-      if (picture && slot.ref) {
-        seed(picture, video, [slot.annotation?.imageRef ?? slot.ref, slot.name]);
-        if (slot.annotation) entries.push(["g:a:" + picture + ":0", encodeNativeValue([slot.ref, slot.annotation.marks])]);
-      }
-      for (const { id, link } of links) seed(id, link.poster ? null : video ?? picture, link);
-    }
-    return entries;
-  };
 }
 
 export function retainedGalleryPictures(record: Iterable<readonly [string, unknown]>) {

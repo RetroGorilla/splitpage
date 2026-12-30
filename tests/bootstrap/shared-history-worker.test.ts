@@ -7,7 +7,6 @@ import { createSharedHistory } from "../../src/bootstrap/wiring/shared-history.t
 import { createSharedHistoryPanel } from "../../src/features/history/shared-panel.ts";
 import type { HistoryWorkerReply, HistoryWorkerRequest } from "../../src/adapters/collab/native/history-worker-entry.ts";
 import { upgradeNativeToFormat4 } from "../../src/adapters/collab/format4/convert.ts";
-import { convertJoinHead } from "../../src/adapters/collab/native/convert-joins.ts";
 import { startHistoryWorker } from "../../src/adapters/collab/native/history-worker.ts";
 import { toHtml } from "../../src/core/text/html.ts";
 import { buildExportDocument } from "../../src/core/document/export-document.ts";
@@ -19,6 +18,7 @@ import { image } from "../../src/test/golden-helpers.mjs";
 import { installRealHistoryWorker } from "../adapters/collab/native/history-worker-harness.ts";
 import { anchor, open, seed, written } from "../adapters/collab/native/restore-harness.ts";
 import { seedOlderSession, seedSession } from "../adapters/collab/native/local-store-fixture.ts";
+import { storedCopy } from "../adapters/collab/native/stored-old-formats.ts";
 import { fakeNotices } from "../features/fakes.ts";
 
 function flush() {
@@ -255,7 +255,7 @@ test("Back during an outstanding comparison or need-base fetch lets the next ver
 
 test("history reads both sides of conversion, saves a Format 4 copy and puts a beat back", async t => {
   installRealHistoryWorker(t);
-  const before = open(convertJoinHead(seed()).state);
+  const before = open(storedCopy("restore 3 from 1"));
   t.after(before.close);
   const marker = (session: typeof before) => Y.encodeSnapshotV2(Y.snapshot(session.ydoc));
   const markers = [marker(before)];

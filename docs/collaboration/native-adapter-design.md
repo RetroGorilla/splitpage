@@ -1132,43 +1132,11 @@ Unconverted older scripts use format 1, with the single `gallery` value above.
 The editor selects the [item codec](../../src/adapters/collab/native/gallery-items.ts) for a converted
 script. Opening a script never converts it. Standalone files keep their existing fields.
 
-#### Rehearsing the gallery conversion
-
-Use an isolated copy of the stopped relay directory. Use matching builds of the relay and editor.
-Keep the original directory offline and intact. Run these commands from the repository root.
-
-1. Run `node tools/convert-gallery.mjs check <directory>` to decode and round-trip each head in memory.
-   The rehearsal also reconstructs each stored history snapshot against both heads and compares the
-   script and picture references. The reported cut count excludes legacy versions stored as separate bodies.
-   Resolve pending or quarantined updates with the current relay before retrying.
-2. Run `node tools/convert-gallery.mjs apply <directory>` on the copy. Record the printed backup name.
-   The command claims the relay writer lock, makes a verified backup with pictures and converts all heads
-   in one database transaction. It preserves Yjs history, script identities and access records.
-3. To check a returning format 1 copy, run
-   `node tools/convert-gallery.mjs check-device <directory> <backup-name> <script> <device-state>`.
-   Supply the relay script name and a full Yjs state update from a disposable device copy. The check reads
-   the pre-conversion backup because conversion itself deletes old gallery fields. It verifies the converted
-   heads still match the rehearsal. It never sends the device state to the relay.
-   - `covered` means the backup contains the supplied update, including deletions, and the reconstructed
-     snapshot matches the device projection. This says nothing about edits outside the supplied update.
-   - `recover` means the device may hold local changes. Keep the original device data and reconcile those
-     edits using format 1 before repeating the rehearsal. Preserve the copy on any error as well.
-4. Before allowing any clients to connect, run `node tools/convert-gallery.mjs rollback <directory> <backup-name>`
-   to rehearse rollback. It checks the converted heads, restores the original bytes and compares the database
-   with the backup before committing. A changed head or mismatched table aborts rollback.
-   Keep a separate copy of the backup outside automatic retention.
-
-After testing rollback, repeat the conversion on a fresh isolated copy. Start the updated relay on
-that copy and open it with a new device, a previously synced device and one holding local edits.
-Verify the script identity, invitations, picture bytes and earlier versions. Restore a pre-conversion
-version and then a newer one. Never point an older relay at converted data. Once writes have resumed,
-rolling back the directory could discard work. Preserve both states for reconciliation instead.
-
 #### Returning writers and old versions
 
 The app no longer connects a format 1, 2 or 3 copy or restores a version into one, and the code that did is
-removed. The upgrade of a returning writer and the restore across conversion below are history. The relay still
-names the upgrade to an older app.
+removed. So are the converter and its rehearsal tool. The conversion, the upgrade of a returning writer and the
+restore across conversion below are history. The relay still names the upgrade to an older app.
 
 The converter saves the original snapshot in `meta.galleryBaseline` alongside the upgraded head.
 Conversion removes the old gallery keys, so comparing a returning copy only with the new head can

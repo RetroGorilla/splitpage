@@ -1,35 +1,17 @@
 import * as Y from "yjs";
 import type { NativeDeltaItem } from "./inline.ts";
-import { nativeJoinOf, NATIVE_JOIN } from "./join-separators.ts";
+import { nativeJoinOf } from "./join-separators.ts";
 import { NATIVE_JOIN_FORMAT } from "./roots.ts";
-import { mintNativeId, sameNativeValue } from "./values.ts";
+import { sameNativeValue } from "./values.ts";
 
 export function hasInlineJoins(doc: Y.Doc | null): boolean {
   return doc?.getMap("meta").get("format") === NATIVE_JOIN_FORMAT;
-}
-
-export function writeBeatStart(text: Y.Text, at: number, beat: string, attributes: Record<string, true> = {}, joinEnd = false): number {
-  if (!text.doc || !hasInlineJoins(text.doc)) return at;
-  // why: Undo recreates embeds with new Yjs IDs, and simultaneous splits each need their own valid start.
-  const startId = mintNativeId(text.doc, "s");
-  text.insertEmbed(at, { beatStart: beat, startId, ...(joinEnd && { joinEnd }) }, attributes);
-  if (text.parent instanceof Y.Map) text.parent.set("start:" + startId, beat);
-  return at + 1;
 }
 
 export function originalBeatStart(text: Y.Text, item: NativeDeltaItem, beat: string): boolean {
   const start = item.insert;
   return typeof start !== "string" && start.beatStart === beat && typeof start.startId === "string" &&
     text.parent instanceof Y.Map && text.parent.get("start:" + start.startId) === beat;
-}
-
-export function writeInlineJoin(record: Y.Map<unknown>, text: Y.Text, at: number, beat: string,
-  into: string, glue: string, occurrence: string, displayed = glue, afterBeat?: string): void {
-  record.set(NATIVE_JOIN, { into, glue, occurrence, inline: true, ...(afterBeat && { afterBeat }), ...(!displayed && { suppressed: true }) });
-  // why: separator edits use the same UTF-16 offsets as native text, including inside a longer separator.
-  for (let i = 0; i < displayed.length; i++) {
-    text.insertEmbed(at + i, { joinUnit: [beat, occurrence, displayed.charCodeAt(i)] }, {});
-  }
 }
 
 export function readJoinedItem(items: NativeDeltaItem[], item: NativeDeltaItem, doc: Y.Doc,
