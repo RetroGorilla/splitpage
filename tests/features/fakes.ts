@@ -332,7 +332,7 @@ export function fakePrompterPorts(initial: DocumentView | null = null) {
   const flags = { prompterMirror: false, prompterFlip: false, prompterSceneMode: false, prompterUnderlines: true };
   const cellOf: TextServices["cellOf"] = (html) => [{ text: String(html ?? ""), marks: {} }];
   const ports: PrompterFeaturePorts = {
-    entry: fakeEntry(), openingActivity: { track: work => work() },
+    entry: fakeEntry(), openingActivity: { track: work => work(), protect: () => () => null },
     document: reader.document,
     text: { cellOf, productionReaders: {
       wordCount: (html) => String(html ?? "").trim().split(/\s+/).filter(Boolean).length

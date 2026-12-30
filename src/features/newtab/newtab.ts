@@ -165,9 +165,9 @@ function newTabOpenDropped(data: DataTransfer) {
       file.name + " isn't one of them.", "warn");
     return Promise.resolve(false);
   }
-  const mounted = activeMount;
+  const mounted = activeMount, protection = ports.openingActivity.protect();
   const open = function (handle: unknown) {
-    return activeMount === mounted ? ports.opening.open({ kind: "file", file: file, handle: handle }) : false;
+    return activeMount === mounted ? ports.opening.open({ kind: "file", file: file, handle: handle, protection }) : false;
   };
   if (ports.desktop()) return ports.openDroppedFile(file).then(function (opened) { return opened || open(null); });
   const held = droppedHandle(data);

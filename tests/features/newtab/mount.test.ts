@@ -203,6 +203,18 @@ test("a dropped file on the desktop is opened by its path, and only a file with 
   }
 });
 
+test("a dropped file is opened with the script that was on screen when it was dropped, not when its handle arrives", async () => {
+  const h = harness(), found = Promise.withResolvers<null>(), chosen = () => null, opened: unknown[] = []; let asked = 0;
+  const mounted = startNewTab({ ...h.ports, openingActivity: { track: work => work(), protect: () => { asked++; return chosen; } },
+    opening: { open: async opening => { opened.push(opening.protection); return true; } } });
+  try {
+    dropOn({ files: [new File(["{}"], "Dropped.splitpage")], items: [{ kind: "file", getAsFileSystemHandle: () => found.promise }] });
+    assert.deepEqual([asked, opened.length], [1, 0]);
+    found.resolve(null); await new Promise(resolve => { setTimeout(resolve, 0); });
+    assert.deepEqual([asked, opened.length, opened[0] === chosen], [1, 1, true]);
+  } finally { mounted.dispose(); }
+});
+
 test("a dropped file in a browser that gives its handle is opened with it", async () => {
   const handle = { kind: "file", name: "Doc.splitpage" };
   for (const [found, expected] of [

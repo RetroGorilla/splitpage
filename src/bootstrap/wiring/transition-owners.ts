@@ -13,7 +13,7 @@ import { currentHome } from "./location-owner.ts";
 import { previousNotSaved } from "../../application/save/file-conflict.ts";
 import { notices } from "./ports/effects.ts";
 import { confirmedGeneration, fileConflicts, saveBeforeLeaving, saveChanges, unsavedChanges } from "./save-owners.ts";
-import { holdSessionCommands, liveSession, onDocumentReplaced, sharedSession } from "./session-owner.ts";
+import { holdSessionCommands, liveSession, onDocumentReplaced, sharedRecoverySession, sharedSession } from "./session-owner.ts";
 import { finishShotLine } from "./finish-shot-line.ts";
 import { documentEntry } from "./ports/document-entry.ts";
 import { entryCapabilities } from "./ports/capabilities.ts";
@@ -38,8 +38,6 @@ export type LegacyDocumentSources = DocumentSources<LegacyOpening>;
 
 interface PendingOpening {
   readonly epoch: number;
-  readonly shared: boolean;
-  readonly choices: number;
   readonly settled: Promise<void>;
   readonly finish: () => void;
 }
@@ -125,13 +123,7 @@ export function startTransitions(ports: LegacyTransitionPorts, beforeFileReplace
   const transitions: Transitions<DocumentDestination> = {
     open: arrival => {
       beforeFileReplacement?.();
-      const open = () => {
-        const arrived = entered(() => original.open(arrival), true);
-        // why: a file chosen earlier in a shared script is over now, even if its read never answers
-        const landed = mine.tickets.fileLanded();
-        for (const context of mine.openings) if (context.shared && context.choices < landed) context.finish();
-        return arrived;
-      };
+      const open = () => entered(() => original.open(arrival), true);
       // why: a reload replaces the script because the writer asked, so nothing went unnoticed
       return arrival.reload || arrival.replacedFile ? open() : tellingNotSaved(open);
     },
@@ -151,7 +143,7 @@ export function startTransitions(ports: LegacyTransitionPorts, beforeFileReplace
     history: ports.history,
     settle,
     openings: new Set<PendingOpening>(),
-    tickets: createOpeningTickets(operations, saveChanges, settle, () => new AbortController(), sharedSession),
+    tickets: createOpeningTickets(operations, saveChanges, settle, () => new AbortController(), sharedRecoverySession),
     openingLifetime: { controller: null },
     beforeFileReplacement: () => { beforeFileReplacement?.(); }
   });
@@ -160,8 +152,7 @@ export function startTransitions(ports: LegacyTransitionPorts, beforeFileReplace
     if (!restoring) mine.tickets.invalidate();
     invalidateOpeningLifetime(mine);
     const epoch = liveSession().epoch();
-    // why: a file chosen in a shared script still lands after Leave, so no other shared script may start before that
-    for (const context of mine.openings) if (!context.shared && context.epoch !== epoch) context.finish();
+    for (const context of mine.openings) if (context.epoch !== epoch) context.finish();
   });
   return function () {
     releaseEpoch();
@@ -217,14 +208,14 @@ export function captureDocumentOpeningLifetime(): { readonly signal: AbortSignal
 
 export const documentOpenings: DocumentOpeningActivity = {
   openingPending: () => started !== null && started.openings.size > 0,
-  bytesRead: (kind, chosen) => running().tickets.bytesRead(kind, chosen),
+  bytesRead: kind => running().tickets.bytesRead(kind),
   protect: kind => running().tickets.protect(kind),
   track: work => {
     const mine = running();
     let resolveOpening = (): void => {};
     const settled = new Promise<void>(resolve => { resolveOpening = resolve; });
     const context: PendingOpening = {
-      epoch: liveSession().epoch(), shared: sharedSession(), choices: mine.tickets.choices(), settled,
+      epoch: liveSession().epoch(), settled,
       finish: () => { mine.openings.delete(context); resolveOpening(); }
     };
     mine.openings.add(context);

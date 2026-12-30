@@ -31,7 +31,7 @@
     {
       "label": "automatic resume parses after its file read became shared",
       "file": "src/application/transitions/local-files.ts",
-      "find": "if (!file || !readingNow() || !asked.permitted() || ports.entry.before(file.name)) return false;",
+      "find": "if (!file || !wanted() || ports.entry.before(file.name)) return false;",
       "replace": "if (!file || !readingNow() || ports.entry.before(file.name)) return false;"
     },
     {
@@ -118,19 +118,46 @@
     {
       "label": "opening tokens survive epoch invalidation",
       "file": "src/bootstrap/wiring/transition-owners.ts",
-      "find": "if (!context.shared && context.epoch !== epoch) context.finish();",
-      "replace": "void epoch;",
+      "find": "for (const context of mine.openings) if (context.epoch !== epoch) context.finish();",
+      "replace": "for (const context of [...mine.openings]) if (context.epoch !== epoch) { context.finish(); mine.openings.add(context); }",
       "tests": [
         "tests/bootstrap/shared-ports-transitions.test.ts"
       ]
     },
     {
-      "label": "a file chosen in a shared script stops keeping others out after Leave",
-      "file": "src/bootstrap/wiring/transition-owners.ts",
-      "find": "if (!context.shared && context.epoch !== epoch) context.finish();",
-      "replace": "if (context.epoch !== epoch) context.finish();",
+      "label": "a late file ends the session joined since it was chosen",
+      "file": "src/application/transitions/opening-ticket.ts",
+      "find": "return now !== null && now !== chosenIn;",
+      "replace": "return false;",
       "tests": [
         "tests/bootstrap/shared-entry-paths.test.ts"
+      ]
+    },
+    {
+      "label": "a file may not end the session it was chosen in",
+      "file": "src/application/transitions/opening-ticket.ts",
+      "find": "return now !== null && now !== chosenIn;",
+      "replace": "return now !== null;",
+      "tests": [
+        "tests/bootstrap/shared-entry-paths.test.ts"
+      ]
+    },
+    {
+      "label": "a late presenting link ends the session joined since",
+      "file": "src/features/prompter/prompter.ts",
+      "find": "if (chosen.endsLaterSession?.()) {",
+      "replace": "if (!chosen) {",
+      "tests": [
+        "tests/bootstrap/shared-entry-paths.test.ts"
+      ]
+    },
+    {
+      "label": "a dropped file forgets the script it was dropped on",
+      "file": "src/features/newtab/newtab.ts",
+      "find": "handle: handle, protection }",
+      "replace": "handle: handle }",
+      "tests": [
+        "tests/features/newtab/mount.test.ts"
       ]
     },
     {
@@ -140,52 +167,6 @@
       "replace": "",
       "tests": [
         "tests/bootstrap/shared-entry-paths.test.ts"
-      ]
-    },
-    {
-      "label": "a landed file leaves an earlier opening pending",
-      "file": "src/bootstrap/wiring/transition-owners.ts",
-      "find": "if (context.shared && context.choices < landed) context.finish();",
-      "replace": "void landed, context;",
-      "tests": [
-        "tests/bootstrap/shared-entry-paths.test.ts"
-      ]
-    },
-    {
-      "label": "a landed file ends a later choice too",
-      "file": "src/bootstrap/wiring/transition-owners.ts",
-      "find": "if (context.shared && context.choices < landed) context.finish();",
-      "replace": "void landed, context.finish();",
-      "tests": [
-        "tests/bootstrap/shared-entry-paths.test.ts"
-      ]
-    },
-    {
-      "label": "an earlier file lands over a later one",
-      "file": "src/application/transitions/opening-ticket.ts",
-      "find": "    if (choice.shared && choice.order < landed) {",
-      "replace": "    if (choice.shared && choice.order < 0) {",
-      "tests": [
-        "tests/bootstrap/shared-entry-paths.test.ts"
-      ]
-    },
-    {
-      "label": "an earlier document lands on an ended ticket",
-      "file": "src/application/transitions/opening-ticket.ts",
-      "find": "return current() ? { signal: ticket.signal, permitted } : null;",
-      "replace": "return { signal: ticket.signal, permitted };",
-      "tests": [
-        "tests/bootstrap/shared-entry-paths.test.ts"
-      ]
-    },
-    {
-      "label": "a file chosen earlier in a solo script no longer lands",
-      "file": "src/application/transitions/opening-ticket.ts",
-      "find": "    if (choice.shared && choice.order < landed) {",
-      "replace": "    if (choice.order < landed) {",
-      "tests": [
-        "tests/bootstrap/shared-entry-paths.test.ts",
-        "src/test/open-picture-read-app.test.mjs"
       ]
     },
     {
@@ -371,8 +352,8 @@
     {
       "label": "external prompter fetch has no opening token",
       "file": "src/features/prompter/prompter.ts",
-      "find": "return ports.openingActivity.track(() => readPrompterScript(token));",
-      "replace": "return readPrompterScript(token);",
+      "find": "return ports.openingActivity.track(() => readPrompterScript(token, ports.openingActivity.protect()));",
+      "replace": "return readPrompterScript(token, ports.openingActivity.protect());",
       "tests": [
         "tests/bootstrap/shared-entry-paths.test.ts"
       ]

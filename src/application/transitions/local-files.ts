@@ -2,6 +2,7 @@ import { cloneState } from "../../core/document/clone.ts";
 import { galleryOverflowNotice } from "../effects/gallery-overflow.ts";
 import type { OpenedProjectState } from "../formats/project-file-services.ts";
 import { createFileImport } from "./file-import.ts";
+import { createOpeningChecks } from "./opening-checks.ts";
 import { OPENING_ASKED, createOpeningWaits, createProjectRead, createReadNotices } from "./opening-waits.ts";
 import type { OpeningAsk } from "./opening-waits.ts";
 import type { LocalFileOpening, LocalFilesOwner, LocalFilesOwnerPorts } from "./local-files-ports.ts";
@@ -15,17 +16,7 @@ function startLocalFiles(ports: LocalFilesOwnerPorts) {
   const { begin: reading, end: endReads } = createReadNotices(ports.notices.busy);
   const loadFileIntoEditor = createFileImport(ports, { active: () => active, reading });
   const { afterWritesTo, watchRead, end: endWaits } = createOpeningWaits(ports, { active: () => active, reading });
-  function reloadUnchanged(protection: OpeningProtection): boolean {
-    const refusal = protection();
-    if (refusal === "edited") ports.notices.show("The file was not reloaded because the script changed while it was being read. Your edits are still here.", "warn");
-    return refusal === null;
-  }
-  function reopenUnchanged(name: string, protection: OpeningProtection): boolean {
-    const refusal = protection();
-    if (refusal === "edited" || refusal && ports.saves.unsaved())
-      ports.notices.show(name + " was not opened again — the script on screen changed while it was being read. Your edits are still here.", "warn");
-    return refusal === null;
-  }
+  const { reloadUnchanged, reopenUnchanged, mayLand } = createOpeningChecks(ports);
   function reloadPermitted(): boolean {
     const can = ports.capability.reload();
     if (can.allowed) return true;
@@ -50,12 +41,15 @@ function projectFileSource(): ReturnType<LocalFilesOwner["projectFileSource"]> {
 async function openProjectFile(input: LocalFileData | null | undefined | (() => Promise<LocalFileData | null>), handle: LocalFileReference | null | undefined, opts?: FileOptions | null, asked: OpeningAsk = OPENING_ASKED, asBefore?: OpeningProtection) {
   if (!active || ports.entry.before()) return false;
   opts = opts || {};
-  let protection = asBefore ?? ports.opening.protect();
+  const chosen = asBefore ?? ports.opening.protect();
+  let protection = chosen;
   const reload = !!opts.reload;
   let reopening = false;
-  const { current: readingNow, parse, admit } = createProjectRead(ports, { active: () => active, reading }, opts.automatic, protection);
-  const unchanged = () => reload ? reloadUnchanged(protection) : !reopening || reopenUnchanged(file?.name || handle?.name || "That file", protection);
-  const permitted = () => readingNow() && asked.permitted() && unchanged();
+  const { current: readingNow, parse, admit } = createProjectRead(ports, { active: () => active, reading }, opts.automatic);
+  const name = () => file?.name || handle?.name || "That file";
+  const unchanged = () => reload ? reloadUnchanged(protection) : !reopening || reopenUnchanged(name(), protection);
+  const wanted = () => readingNow() && mayLand(name(), chosen) && asked.permitted();
+  const permitted = () => wanted() && unchanged();
   let file = typeof input === "function" ? undefined : input;
   let parsed: Awaited<ReturnType<typeof parse>>["parsed"], again = false;
   for (;;) {
@@ -71,7 +65,7 @@ async function openProjectFile(input: LocalFileData | null | undefined | (() => 
     try {
       if (!again && typeof input === "function") {
         file = await input();
-        if (!file || !readingNow() || !asked.permitted() || ports.entry.before(file.name)) return false;
+        if (!file || !wanted() || ports.entry.before(file.name)) return false;
       } else if (turn.waited || again) {
         try {
           file = await ports.files.read(handle);

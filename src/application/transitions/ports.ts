@@ -52,7 +52,7 @@ export interface DocumentEntryAdmission {
 export interface DocumentOpeningActivity {
   readonly track: <T>(work: () => T) => T;
   readonly openingPending: () => boolean;
-  readonly bytesRead: (kind?: "automatic", chosen?: OpeningProtection) => OpeningTicket;
+  readonly bytesRead: (kind?: "automatic") => OpeningTicket;
   readonly protect: (kind?: "automatic") => OpeningProtection;
 }
 
@@ -64,7 +64,10 @@ export interface OpeningTicket {
   };
 }
 
-export type OpeningProtection = () => "superseded" | "edited" | null;
+export interface OpeningProtection {
+  (): "superseded" | "edited" | null;
+  readonly endsLaterSession?: () => boolean;
+}
 
 export interface TransitionPorts<D> {
   readonly entry: (raw: Parameters<DocumentEntry>[0], onGalleryOverflow?: ReportGalleryOverflow) => ReturnType<DocumentEntry>;

@@ -6,17 +6,10 @@ interface OpeningCancellation {
   readonly abort: () => void;
 }
 
-export function createOpeningTickets(operations: Operations, edits: () => number, settle: () => void, cancellation: () => OpeningCancellation, inShared: () => boolean = () => false) {
+export function createOpeningTickets(operations: Operations, edits: () => number, settle: () => void, cancellation: () => OpeningCancellation, session: () => object | null = () => null) {
   let latest: OpeningCancellation | null = null;
   let userRead = 0;
   let latestIsUser = false;
-  let choices = 0, reading = 0, landed = 0;
-  const chosen = new WeakMap<OpeningProtection, { readonly order: number; readonly shared: boolean }>();
-
-  function fileLanded(): number {
-    landed = Math.max(landed, reading);
-    return landed;
-  }
 
   function invalidate(): void {
     latest?.abort();
@@ -24,15 +17,7 @@ export function createOpeningTickets(operations: Operations, edits: () => number
     latestIsUser = false;
   }
 
-  function bytesRead(kind?: "automatic", protection?: OpeningProtection): OpeningTicket {
-    const choice = (protection && chosen.get(protection)) ?? { order: ++choices, shared: false };
-    // why: in solo scripts the last file read wins; one chosen in a shared script could end a session joined since
-    if (choice.shared && choice.order < landed) {
-      const over = cancellation();
-      over.abort();
-      return { signal: over.signal };
-    }
-    reading = choice.order;
+  function bytesRead(kind?: "automatic"): OpeningTicket {
     invalidate();
     latest = cancellation();
     latestIsUser = kind !== "automatic";
@@ -44,18 +29,19 @@ export function createOpeningTickets(operations: Operations, edits: () => number
     settle();
     const context = operations.capture();
     const changes = edits();
-    const beforeUserRead = latestIsUser ? null : userRead;
-    const protection: OpeningProtection = () => {
+    const beforeUserRead = latestIsUser ? null : userRead, chosenIn = session();
+    return Object.assign(() => {
       if (!operations.stillOwns(context)) return "superseded";
       if (kind === "automatic" && beforeUserRead !== userRead) return "superseded";
       settle();
       return changes !== edits() ? "edited" : null;
-    };
-    chosen.set(protection, { order: ++choices, shared: inShared() });
-    return protection;
+    }, {
+      // why: the session joined since the file was chosen is not the one its opening may end
+      endsLaterSession: () => { const now = session(); return now !== null && now !== chosenIn; }
+    });
   }
 
-  return { bytesRead, protect, invalidate, fileLanded, choices: () => choices };
+  return { bytesRead, protect, invalidate };
 }
 
 export function projectReadAdmission(bytesRead: () => OpeningTicket) {
@@ -67,7 +53,7 @@ export function projectReadAdmission(bytesRead: () => OpeningTicket) {
     admit: (permitted: () => boolean) => {
       if (!current() || !permitted()) return null;
       ticket ??= bytesRead();
-      return current() ? { signal: ticket.signal, permitted } : null;
+      return { signal: ticket.signal, permitted };
     }
   };
 }
