@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { bootApp, closeApp, until } from "./_app-boot.mjs";
 import { nativeGalleryOf } from "../adapters/collab/native/values.ts";
-import { restoreDesktop, useDesktopForTest } from "../adapters/desktop/desktop-port.ts";
+import { desktopPort, restoreDesktop, useDesktopForTest } from "../adapters/desktop/desktop-port.ts";
 import { makeFakeDesktopBackend } from "../adapters/desktop/fake-desktop.ts";
 import { buildMarkdownProject, buildSplitpageFile } from "../adapters/formats/project-file.ts";
 import { intern } from "../adapters/storage/02c-blobs.ts";
@@ -33,6 +33,7 @@ const { retainedSharingControls } = await import("../bootstrap/wiring/retained-s
 const { currentDocument, sharedSession } = await import("../bootstrap/wiring/session-owner.ts");
 const { unsavedChanges } = await import("../bootstrap/wiring/save-owners.ts");
 const { sharedEntry } = await import("../bootstrap/wiring/shared-entry.ts");
+const { documentOpenings } = await import("../bootstrap/wiring/transition-owners.ts");
 const { sharedFileCopy } = await import("../bootstrap/wiring/shared-file-copy.ts");
 after(() => { delete globalThis.SPLITPAGE_COLLAB_UI; closeApp(); });
 
@@ -175,7 +176,34 @@ for (const format of ["splitpage", "md"]) {
   });
 }
 
-test("a beat, a link and a file replaced by a co-writer do not come back with the places", { timeout: 40_000 }, async t => {
+for (const [name, picked, route] of [
+  ["is cancelled", null, null],
+  ["goes to another tab", { id: "other", name: "Other.splitpage" }, "new-tab"]
+]) {
+  test("the original is still written, and both writers still see each other, after an Open that " + name, { timeout: 40_000 }, async t => {
+    const h = await open(t);
+    await h.share();
+    const theirs = await h.coWriter(), docId = currentDocument().docId;
+    const references = [];
+    desktopPort().sharedReference = async request => { references.push(request); return true; };
+    let asked = 0;
+    t.mock.method(desktopPort(), "openFileDialog", async () => { asked++; typeAt(splitCell("r1"), 5, " during"); return picked; });
+    t.mock.method(desktopPort(), "routeOpen", async () => ({ where: route }));
+    assert.equal(appActions.invoke("open", "menu").kind, "ran");
+    await until(() => asked === 1 && !documentOpenings.openingPending(), undefined, 5000);
+    assert.deepEqual([sharedSession(), currentDocument().docId, collaborationState().snapshot().active, references], [true, docId, true, []]);
+    await h.edit(" again");
+    assert.equal((await h.read()).rows[0].audioText, "Hello again during");
+    await until(() => theirs.document().rows[0].audioText === "Hello again during", undefined, 5000);
+    const at = theirs.commands.anchorText({ beat: "r1", cell: "narration" }, 5, 5);
+    assert.equal(theirs.commands.typeText(at.range, " theirs", {}).kind, "written");
+    await until(() => currentDocument().rows[0].audioText === "Hello theirs again during", undefined, 5000);
+    await sharedFileCopy.retry();
+    assert.equal((await h.read()).rows[0].audioText, "Hello theirs again during");
+  });
+}
+
+test("a beat, a link and a file replaced by a co-writer do not come back with the places",{ timeout: 40_000 }, async t => {
   const h = await open(t);
   await h.share();
   const theirs = await h.coWriter();

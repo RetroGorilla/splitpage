@@ -18,6 +18,7 @@ import type { CellInput, Run } from "../../core/text/runs.ts";
 import type { PrompterRecognition } from "../../application/prompter-services.ts";
 import { microphoneChoices } from "../../application/microphones.ts";
 import type { MicrophoneChoice } from "../../application/microphones.ts";
+import type { OpeningProtection } from "../../application/transitions/ports.ts";
 import type { PrompterFeaturePorts, PrompterRuntime, PrompterSeek } from "./ports.ts";
 import { jumpBehavior } from "../common/motion.ts";
 import { exposeTestHook } from "../common/test-hooks.ts";
@@ -1498,17 +1499,12 @@ function whenInitialStateReady(): Promise<unknown> {
   });
 }
 
-function showPrompterForLaunch(): void {
-  ports.panels.close("newtab-page");
-  if (!ports.state.isOpen()) openPrompter();
-}
-
 function launchPrompterFromScript(token: string): Promise<boolean> {
   if (ports.entry.before()) return Promise.resolve(false);
-  return ports.openingActivity.track(() => readPrompterScript(token));
+  return ports.openingActivity.track(() => readPrompterScript(token, ports.openingActivity.protect()));
 }
 
-async function readPrompterScript(token: string): Promise<boolean> {
+async function readPrompterScript(token: string, chosen: OpeningProtection): Promise<boolean> {
   const owner = ports;
   let body: { name?: unknown; text?: unknown } | null = null;
   try {
@@ -1534,8 +1530,11 @@ async function readPrompterScript(token: string): Promise<boolean> {
     ports.notices.show("Could not read the script the desktop app sent.", "error", true);
     return false;
   }
+  if (chosen.endsLaterSession?.()) { ports.notices.show(file.name + " was not opened.", "warn"); return false; }
+  if (ports.entry.replacing(file.name)) return false;
   ports.opening.open({ kind: "file", file: file, handle: null, parsed: parsed, options: { skipSnapshot: true, silent: true } });
-  showPrompterForLaunch();
+  ports.panels.close("newtab-page");
+  if (!ports.state.isOpen()) openPrompter();
   ports.notices.show("A copy from the desktop app, for reading — edit the script there; changes made here are not saved back.", "ok");
   return true;
 }

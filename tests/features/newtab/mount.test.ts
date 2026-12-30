@@ -8,7 +8,7 @@ import type { NewTabPorts } from "../../../src/features/newtab/ports.ts";
 import { NO_DESTINATION } from "../../../src/application/transitions/ports.ts";
 import { migrateRows } from "../../../src/core/migrate.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
-import { fakeActions, fakeNotices, fakeScreen, fakeSharedScriptCatalogue } from "../fakes.ts";
+import { fakeActions, fakeEntry,fakeNotices, fakeScreen, fakeSharedScriptCatalogue } from "../fakes.ts";
 
 const win = jsdomWindow() as unknown as Window & typeof globalThis;
 const realm = globalThis as unknown as Record<string, unknown>;
@@ -66,7 +66,7 @@ function harness() {
   let pasted: Parameters<NewTabPorts["importText"]>[0] | null = null;
   const starter = { id: "sample", name: "Sample", desc: "A starter", state: { title: "Starter", rows: [{ id: "s", audioText: "Hello" }] } };
   const ports: NewTabPorts = {
-    entry: { before: () => null },
+    entry: fakeEntry(),
     openingActivity: { track: work => work(), protect: () => () => null },
     screen: view.screen,
     document: { current: () => null },
@@ -151,7 +151,7 @@ test("blank and starter creation keep preparation, reset, transition, confirmati
 
 test("C8 new-tab admission refuses blank, starter and paste before adoption or opening the import dialog", async () => {
   page(); const h = harness();
-  const mounted = startNewTab({ ...h.ports, entry: { before: () => ({ refused: "buffer-composition" }) } });
+  const mounted = startNewTab({ ...h.ports, entry: fakeEntry(() => ({ refused: "buffer-composition" })) });
   try {
     await settled(); h.calls.length = 0;
     click("new"); click("starter"); click("paste");
@@ -203,6 +203,18 @@ test("a dropped file on the desktop is opened by its path, and only a file with 
   }
 });
 
+test("a dropped file is opened with the script that was on screen when it was dropped, not when its handle arrives", async () => {
+  const h = harness(), found = Promise.withResolvers<null>(), chosen = () => null, opened: unknown[] = []; let asked = 0;
+  const mounted = startNewTab({ ...h.ports, openingActivity: { track: work => work(), protect: () => { asked++; return chosen; } },
+    opening: { open: async opening => { opened.push(opening.protection); return true; } } });
+  try {
+    dropOn({ files: [new File(["{}"], "Dropped.splitpage")], items: [{ kind: "file", getAsFileSystemHandle: () => found.promise }] });
+    assert.deepEqual([asked, opened.length], [1, 0]);
+    found.resolve(null); await new Promise(resolve => { setTimeout(resolve, 0); });
+    assert.deepEqual([asked, opened.length, opened[0] === chosen], [1, 1, true]);
+  } finally { mounted.dispose(); }
+});
+
 test("a dropped file in a browser that gives its handle is opened with it", async () => {
   const handle = { kind: "file", name: "Doc.splitpage" };
   for (const [found, expected] of [
@@ -247,7 +259,7 @@ for (const refused of [false, true]) test("C8 New tab Recent " + (refused ? "ref
   page(); const h = harness(); h.state.desktop = true;
   let release!: (value: { where: "this-tab" }) => void, pending: Promise<unknown> | null = null, tracked = 0;
   const route = new Promise<{ where: "this-tab" }>(resolve => { release = resolve; });
-  const mounted = startNewTab({ ...h.ports, entry: { before: () => { h.calls.push(["entry"]); return refused ? { refused: "buffer-composition" } : null; } },
+  const mounted = startNewTab({ ...h.ports, entry: fakeEntry(() => { h.calls.push(["entry"]); return refused ? { refused: "buffer-composition" } : null; }),
     openingActivity: { ...h.ports.openingActivity, track: work => { tracked++; const result = work(); pending = Promise.resolve(result); return result; } },
     recents: { ...h.ports.recents, routeOpen: () => { h.calls.push(["routeOpen"]); return route; },
       read: async id => { h.calls.push(["readFile"]); return { id, name: "Recent.splitpage" } as MalformedDesktopReply<RecentFileData>; } } });

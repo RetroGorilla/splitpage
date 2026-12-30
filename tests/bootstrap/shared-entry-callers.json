@@ -244,7 +244,7 @@
       "kind": "bookkeeping",
       "count": 1
     },
-    "bootstrap/wiring/ports/document-entry.ts#before:entryCapabilities.documentEntry": {
+    "bootstrap/wiring/ports/document-entry.ts#guarded:entryCapabilities.documentEntry": {
       "kind": "entry",
       "count": 1
     },
@@ -490,7 +490,7 @@
       "kind": "bookkeeping",
       "count": 3
     },
-    "bootstrap/wiring/ports/document-entry.ts#before:entryCapabilities": {
+    "bootstrap/wiring/ports/document-entry.ts#guarded:entryCapabilities": {
       "kind": "entry",
       "count": 1
     },

@@ -326,7 +326,7 @@ function startNewScript() {
   if (!result) return false;
   const first = document.querySelector<HTMLElement>('#rows .row .audio-cell .cell-editable');
   if (first) first.focus();
-  noticeOnceKept(result.kept, kept => kept ? "New script — the one before is in Version history." : "New script.");
+  noticeOnceKept(result.kept, kept => (kept ? "New script — the one before is in Version history." : "New script.") + result.more);
   return true;
 }
 
@@ -336,7 +336,7 @@ function openLongDemo() {
     "openLongDemo: a new copy of the long demo", "Before opening the long demo");
   if (!result) return false;
   const beats = (ports as FileMenuDropdownPorts).longDemo.state.rows.length;
-  noticeOnceKept(result.kept, kept => "The long demo — " + beats + " beats, not saved anywhere yet." + (kept ? " The script before is in Version history." : ""));
+  noticeOnceKept(result.kept, kept => "The long demo — " + beats + " beats, not saved anywhere yet." + (kept ? " The script before is in Version history." : "") + result.more);
   return true;
 }
 
@@ -348,7 +348,8 @@ function noticeOnceKept(kept: Promise<boolean>, message: (kept: boolean) => stri
 }
 
 function replaceWithNewDocument(next: ValidatedDocument, reason: string, keepLabel: string) {
-  if ((ports as FileMenuDropdownPorts).entry.before()) return null;
+  const shared = (ports as FileMenuDropdownPorts).collaboration.snapshot().active;
+  if ((ports as FileMenuDropdownPorts).entry.replacing()) return null;
   (ports as FileMenuDropdownPorts).finishShotLine();
   const active = document.activeElement as HTMLElement | null;
   if (active && active !== document.body && typeof active.blur === "function") active.blur();
@@ -357,7 +358,7 @@ function replaceWithNewDocument(next: ValidatedDocument, reason: string, keepLab
   (ports as FileMenuDropdownPorts).saving.confirmSavedNow();
   if (typeof (ports as FileMenuDropdownPorts).syncIdentity === "function") (ports as FileMenuDropdownPorts).syncIdentity();
   (ports as FileMenuDropdownPorts).panels.close("newtab-page");
-  return { kept };
+  return { kept, more: shared ? " The shared script is still in the list of shared scripts." : "" };
 }
 
 function navigableItems(): HTMLButtonElement[] {

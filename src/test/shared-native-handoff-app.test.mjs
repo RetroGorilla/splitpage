@@ -24,7 +24,6 @@ import { sharedEntry } from "../bootstrap/wiring/shared-entry.ts";
 import { forceLeaveSharedSession, nativeEditorActive } from "../bootstrap/wiring/shared-session.ts";
 import { setCellSelection } from "../features/common/cell-selection.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
-import { localFilesOwner } from "../bootstrap/wiring/local-files.ts";
 import { startNewScript } from "../bootstrap/wiring/file-menu-controls.ts";
 import { documentEntry } from "../bootstrap/wiring/ports/document-entry.ts";
 import { Doc } from "yjs";
@@ -479,7 +478,6 @@ const arrival = title => ({ from: { raw: { title, rows: [{ id: "new", audioText:
 
 const leaveRoutes = [
   ["public leave", () => assert.deepEqual(hook.leave(), { ok: true })],
-  ["cancelled Open", () => localFilesOwner().openLocalFile()],
   ["completed Open", () => documentTransitions().open(arrival("Opened")), true],
   ["completed New", () => documentTransitions().startNew(arrival("Started")), true],
   ["completed File New", () => assert.equal(startNewScript(), true), true]
@@ -517,13 +515,13 @@ for (const [name, run, replaced] of leaveRoutes) test(`native ${name} lands the 
     draft: draftSource.detachRefusal(), seq: draftsTesting().status().seq, undo: undoOwner().sizes()
   });
   let landed;
-  const before = documentEntry.before;
-  const entry = t.mock.method(documentEntry, "before", () => {
-    const result = before();
+  const replacing = documentEntry.replacing;
+  const entry = t.mock.method(documentEntry, "replacing", () => {
+    const result = replacing();
     landed ??= landing();
     return result;
   });
-  await run();
+  await assert.doesNotReject(async () => run());
   entry.mock.restore();
   landed ??= landing();
   assert.notEqual(landed.id, sharedId);

@@ -44,7 +44,9 @@ export interface KeptOnLeaving {
 export type LeavingPort = (outgoing: DocumentView, kept: KeptOnLeaving) => Promise<boolean>;
 
 export interface DocumentEntryAdmission {
-  readonly before: () => { readonly refused: string } | null;
+  readonly before: (landing?: string) => { readonly refused: string } | null;
+  // why: this ends a shared session, so it is asked only when the next script is ready to take its place
+  readonly replacing: (landing?: string) => { readonly refused: string } | null;
 }
 
 export interface DocumentOpeningActivity {
@@ -62,7 +64,10 @@ export interface OpeningTicket {
   };
 }
 
-export type OpeningProtection = () => "superseded" | "edited" | null;
+export interface OpeningProtection {
+  (): "superseded" | "edited" | null;
+  readonly endsLaterSession?: () => boolean;
+}
 
 export interface TransitionPorts<D> {
   readonly entry: (raw: Parameters<DocumentEntry>[0], onGalleryOverflow?: ReportGalleryOverflow) => ReturnType<DocumentEntry>;

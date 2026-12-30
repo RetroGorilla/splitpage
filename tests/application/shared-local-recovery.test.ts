@@ -10,7 +10,7 @@ import { createLocalFilesOwner } from "../../src/application/transitions/local-f
 import type { LocalFilesOwnerPorts } from "../../src/application/transitions/local-files-ports.ts";
 import { migrateRows } from "../../src/core/migrate.ts";
 import { fakeMigration } from "../core/migrate-ports.ts";
-import { fakeNotices } from "../features/fakes.ts";
+import { fakeEntry, fakeNotices } from "../features/fakes.ts";
 
 const SHARED = createSessionCapabilities("shared", { edit: () => ({ allowed: true }), comment: () => ({ allowed: true }) });
 const STANDALONE = createSessionCapabilities("standalone", { edit: () => ({ allowed: true }), comment: () => ({ allowed: true }) });
@@ -104,7 +104,7 @@ test("shared reload refuses the project and import routes before conflict, desti
   const notices = fakeNotices();
   const ports: LocalFilesOwnerPorts = {
     opening: { track: work => work(), bytesRead: unused("bytes read"), protect: unused("opening protection") },
-    entry: { before: () => null },
+    entry: fakeEntry(),
     capability: SHARED, document: { current: unused("current") }, session: { epoch: unused("epoch"), noteAbsorbedDirty: unused("dirty"), noteReload: unused("reload") },
     transitions: { open: unused("open") }, history: { keep: unused("snapshot") }, saving: { confirmSavedNow: unused("confirm") }, saves: { unsaved: unused("unsaved"), changes: unused("changes") }, writes: { inFlight: unused("writes"), onWritten: unused("watch writes") }, timers: { start: unused("timer"), stop: unused("timer") }, settleInput: unused("settleInput"),
     conflicts: { current: unused("current conflict"), close: unused("close") }, location: { amendHome: unused("amend home"), setHome: unused("set home"), fileHome: unused("file home"), importHome: unused("import home") }, isOpen: unused("open file"),

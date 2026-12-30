@@ -222,6 +222,14 @@ function failed(ports: SharedSwitchPorts, faults: Faults, reason: string): Share
   return { ok: false, reason };
 }
 
+export function settleRunningSession(): string | null {
+  const now = running, faults = new Faults();
+  let holding: string | null = null;
+  if (!now || faults.attempt(() => { holding = now.backend.settle(); })) return holding;
+  faults.report(now.ports);
+  return SHARED_LEAVE_FAILED;
+}
+
 export async function enterSharedSession(ports: SharedSwitchPorts, open: OpenBackend, signal?: AbortSignal): Promise<SharedSwitchOutcome> {
   const holdReason = sessionEntryRefusal();
   if (holdReason) return { ok: false, reason: holdReason };

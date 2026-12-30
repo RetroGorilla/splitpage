@@ -31,8 +31,8 @@
     {
       "label": "automatic resume parses after its file read became shared",
       "file": "src/application/transitions/local-files.ts",
-      "find": "if (!file || !readingNow() || !asked.permitted() || ports.entry.before()) return false;",
-      "replace": "if (!file || !readingNow() || ports.entry.before()) return false;"
+      "find": "if (!file || !wanted() || ports.entry.before(file.name)) return false;",
+      "replace": "if (!file || !readingNow() || ports.entry.before(file.name)) return false;"
     },
     {
       "label": "automatic resume omits its check from project and import parsing",
@@ -125,6 +125,51 @@
       ]
     },
     {
+      "label": "a late file ends the session joined since it was chosen",
+      "file": "src/application/transitions/opening-ticket.ts",
+      "find": "return now !== null && now !== chosenIn;",
+      "replace": "return false;",
+      "tests": [
+        "tests/bootstrap/shared-entry-paths.test.ts"
+      ]
+    },
+    {
+      "label": "a file may not end the session it was chosen in",
+      "file": "src/application/transitions/opening-ticket.ts",
+      "find": "return now !== null && now !== chosenIn;",
+      "replace": "return now !== null;",
+      "tests": [
+        "tests/bootstrap/shared-entry-paths.test.ts"
+      ]
+    },
+    {
+      "label": "a late presenting link ends the session joined since",
+      "file": "src/features/prompter/prompter.ts",
+      "find": "if (chosen.endsLaterSession?.()) {",
+      "replace": "if (!chosen) {",
+      "tests": [
+        "tests/bootstrap/shared-entry-paths.test.ts"
+      ]
+    },
+    {
+      "label": "a dropped file forgets the script it was dropped on",
+      "file": "src/features/newtab/newtab.ts",
+      "find": "handle: handle, protection }",
+      "replace": "handle: handle }",
+      "tests": [
+        "tests/features/newtab/mount.test.ts"
+      ]
+    },
+    {
+      "label": "a presenting link opens Present after a refused landing",
+      "file": "src/features/prompter/prompter.ts",
+      "find": "  if (ports.entry.replacing(file.name)) return false;\n",
+      "replace": "",
+      "tests": [
+        "tests/bootstrap/shared-entry-paths.test.ts"
+      ]
+    },
+    {
       "label": "settled old opening clears the next opening",
       "file": "src/bootstrap/wiring/transition-owners.ts",
       "find": "      if (pending) void Promise.resolve(result).then(context.finish, context.finish);\n      else context.finish();\n      return result;\n    } catch (error) { context.finish(); throw error; }",
@@ -136,8 +181,26 @@
     {
       "label": "document entry bypasses the shared leave",
       "file": "src/bootstrap/wiring/ports/document-entry.ts",
-      "find": "const result = permission.allowed ? leaveRunningSharedSession(false) : { ok: false, reason: permission.reason } as const;",
-      "replace": "const result = { ok: true };",
+      "find": "  replacing: landing => guarded(landing) ?? (sharedSession() ? left(landing) : null)",
+      "replace": "  replacing: landing => guarded(landing)",
+      "tests": [
+        "tests/bootstrap/shared-entry-paths.test.ts"
+      ]
+    },
+    {
+      "label": "document entry leaves before another script is ready",
+      "file": "src/bootstrap/wiring/ports/document-entry.ts",
+      "find": "  before: landing => guarded(landing) ?? (sharedSession() ? settled(landing) : null),",
+      "replace": "  before: landing => guarded(landing) ?? (sharedSession() ? left(landing) : null),",
+      "tests": [
+        "src/test/open-keeps-share-app.test.mjs"
+      ]
+    },
+    {
+      "label": "document entry accepts a held binding",
+      "file": "src/bootstrap/wiring/ports/document-entry.ts",
+      "find": "  return reason ? unavailable(reason, landing) : null;",
+      "replace": "  void reason; return null;",
       "tests": [
         "tests/bootstrap/shared-entry-paths.test.ts"
       ]
@@ -149,6 +212,33 @@
       "replace": "  return null;",
       "tests": [
         "tests/bootstrap/shared-entry-paths.test.ts"
+      ]
+    },
+    {
+      "label": "an opened document goes on after a refused leave",
+      "file": "src/application/transitions/file-import.ts",
+      "find": "  if (ports.entry.replacing((file as LocalFileData).name)) return false;\n",
+      "replace": "",
+      "tests": [
+        "tests/bootstrap/shared-entry-paths.test.ts"
+      ]
+    },
+    {
+      "label": "New does not say where the shared script is",
+      "file": "src/features/file-menu/file-menu.ts",
+      "find": "more: shared ? ",
+      "replace": "more: !shared ? ",
+      "tests": [
+        "src/test/open-keeps-share-app.test.mjs"
+      ]
+    },
+    {
+      "label": "refused pasted text closes its box",
+      "file": "src/features/imports/imports.ts",
+      "find": "found = scan(doc, doc.rows); }) === false) return;",
+      "replace": "found = scan(doc, doc.rows); }) === false) { closeImportModal(); return; }",
+      "tests": [
+        "src/test/open-keeps-share-app.test.mjs"
       ]
     },
     {
@@ -208,7 +298,7 @@
     {
       "label": "New and demo write after refused admission",
       "file": "src/features/file-menu/file-menu.ts",
-      "find": "  if ((ports as FileMenuDropdownPorts).entry.before()) return null;",
+      "find": "  if ((ports as FileMenuDropdownPorts).entry.replacing()) return null;",
       "replace": "  void ports;",
       "tests": [
         "tests/features/file-menu/dropdown-mount.test.ts"
@@ -217,7 +307,7 @@
     {
       "label": "new-tab writes after refused admission",
       "file": "src/features/newtab/newtab.ts",
-      "find": "  if (ports.entry.before()) return false;",
+      "find": "  if (ports.entry.replacing()) return false;",
       "replace": "  void ports.entry;",
       "tests": [
         "tests/features/newtab/mount.test.ts"
@@ -262,8 +352,8 @@
     {
       "label": "external prompter fetch has no opening token",
       "file": "src/features/prompter/prompter.ts",
-      "find": "return ports.openingActivity.track(() => readPrompterScript(token));",
-      "replace": "return readPrompterScript(token);",
+      "find": "return ports.openingActivity.track(() => readPrompterScript(token, ports.openingActivity.protect()));",
+      "replace": "return readPrompterScript(token, ports.openingActivity.protect());",
       "tests": [
         "tests/bootstrap/shared-entry-paths.test.ts"
       ]
@@ -334,7 +424,7 @@
     {
       "label": "parsed project adoption resets panels after admission refuses",
       "file": "src/application/transitions/local-files.ts",
-      "find": "  if (!active) return false;\n  if (ports.entry.before()) return false;",
+      "find": "  if (!active) return false;\n  if (ports.entry.replacing(file?.name)) return false;",
       "replace": "  if (!active) return false;",
       "tests": [
         "tests/application/local-files.test.ts"
@@ -343,7 +433,7 @@
     {
       "label": "parsed import stamps rows after admission refuses",
       "file": "src/application/transitions/file-import.ts",
-      "find": "  if (!permitted()) return false;\n  if (ports.entry.before()) return false;",
+      "find": "  if (!permitted()) return false;\n  if (ports.entry.before((file as LocalFileData).name)) return false;",
       "replace": "  if (!permitted()) return false;",
       "tests": [
         "tests/application/local-files.test.ts"
@@ -499,8 +589,8 @@
     {
       "label": "standalone entry ignores its refused permission",
       "file": "src/bootstrap/wiring/ports/document-entry.ts",
-      "find": "if (permission.allowed && !sharedSession()) return null;",
-      "replace": "if (!sharedSession()) return null;",
+      "find": "  if (!permission.allowed) return unavailable(permission.reason, landing);",
+      "replace": "  if (!permission.allowed && sharedSession()) return unavailable(permission.reason, landing);",
       "tests": [
         "tests/bootstrap/shared-entry-inventory-enter.test.ts"
       ]

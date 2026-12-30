@@ -12,7 +12,7 @@ import type { DocumentView } from "../../../src/application/session/document-ses
 import { migrateRows } from "../../../src/core/migrate.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
 import { fakeFade } from "../fake-fade.ts";
-import { fakeCapabilities, fakeCollaboration, fakeNotices, fakeOpenBoxes, fakeScreen } from "../fakes.ts";
+import { fakeCapabilities, fakeCollaboration, fakeEntry, fakeNotices, fakeOpenBoxes, fakeScreen } from "../fakes.ts";
 
 const win = jsdomWindow() as unknown as Window & typeof globalThis;
 const realm = globalThis as unknown as Record<string, unknown>;
@@ -48,7 +48,7 @@ function harness() {
   };
   const notices = fakeNotices();
   const ports: FileMenuDropdownPorts = {
-    entry: { before: () => null },
+    entry: fakeEntry(),
     openingActivity: { track: work => work(), protect: () => () => null },
     document: { current: () => state.document },
     place: { home: () => state.home, writtenOut: () => state.writtenOut },
@@ -180,7 +180,7 @@ test("a new script keeps the owners, arguments and order of the document-creatin
 
 test("C8 New and demo admission refuses before history, reset, identity and closing panels", () => {
   page(); const h = harness();
-  const mounted = startFileMenu({ ...h.ports, entry: { before: () => ({ refused: "buffer-composition" }) } });
+  const mounted = startFileMenu({ ...h.ports, entry: fakeEntry(() => ({ refused: "buffer-composition" })) });
   try {
     assert.equal(mounted.startNewScript(), false); assert.equal(mounted.openLongDemo(), false);
     assert.deepEqual(names(h.calls), ["makeId", "migrateRows", "migrateRows"]);
@@ -280,7 +280,7 @@ for (const refused of [false, true]) test("C8 File menu Recent " + (refused ? "r
   h.state.recent = [{ fileId: "f1", name: "Recent.splitpage", title: "Recent" }];
   let release!: (value: { where: "this-tab" }) => void, pending: Promise<unknown> | null = null, tracked = 0;
   const route = new Promise<{ where: "this-tab" }>(resolve => { release = resolve; });
-  const mounted = startFileMenu({ ...h.ports, entry: { before: () => { h.calls.push(["entry"]); return refused ? { refused: "buffer-composition" } : null; } },
+  const mounted = startFileMenu({ ...h.ports, entry: fakeEntry(() => { h.calls.push(["entry"]); return refused ? { refused: "buffer-composition" } : null; }),
     openingActivity: { ...h.ports.openingActivity, track: work => { tracked++; const result = work(); pending = Promise.resolve(result); return result; } },
     recents: { ...h.ports.recents, routeOpen: () => { h.calls.push(["routeOpen"]); return route; } } });
   try {

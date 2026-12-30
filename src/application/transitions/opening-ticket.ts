@@ -6,7 +6,7 @@ interface OpeningCancellation {
   readonly abort: () => void;
 }
 
-export function createOpeningTickets(operations: Operations, edits: () => number, settle: () => void, cancellation: () => OpeningCancellation) {
+export function createOpeningTickets(operations: Operations, edits: () => number, settle: () => void, cancellation: () => OpeningCancellation, session: () => object | null = () => null) {
   let latest: OpeningCancellation | null = null;
   let userRead = 0;
   let latestIsUser = false;
@@ -29,13 +29,16 @@ export function createOpeningTickets(operations: Operations, edits: () => number
     settle();
     const context = operations.capture();
     const changes = edits();
-    const beforeUserRead = latestIsUser ? null : userRead;
-    return () => {
+    const beforeUserRead = latestIsUser ? null : userRead, chosenIn = session();
+    return Object.assign(() => {
       if (!operations.stillOwns(context)) return "superseded";
       if (kind === "automatic" && beforeUserRead !== userRead) return "superseded";
       settle();
       return changes !== edits() ? "edited" : null;
-    };
+    }, {
+      // why: the session joined since the file was chosen is not the one its opening may end
+      endsLaterSession: () => { const now = session(); return now !== null && now !== chosenIn; }
+    });
   }
 
   return { bytesRead, protect, invalidate };

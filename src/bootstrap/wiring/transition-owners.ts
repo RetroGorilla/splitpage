@@ -13,7 +13,7 @@ import { currentHome } from "./location-owner.ts";
 import { previousNotSaved } from "../../application/save/file-conflict.ts";
 import { notices } from "./ports/effects.ts";
 import { confirmedGeneration, fileConflicts, saveBeforeLeaving, saveChanges, unsavedChanges } from "./save-owners.ts";
-import { holdSessionCommands, liveSession, onDocumentReplaced, sharedSession } from "./session-owner.ts";
+import { holdSessionCommands, liveSession, onDocumentReplaced, sharedRecoverySession, sharedSession } from "./session-owner.ts";
 import { finishShotLine } from "./finish-shot-line.ts";
 import { documentEntry } from "./ports/document-entry.ts";
 import { entryCapabilities } from "./ports/capabilities.ts";
@@ -99,7 +99,7 @@ export function startTransitions(ports: LegacyTransitionPorts, beforeFileReplace
   function entered<T>(run: () => T, leaveFirst: boolean, replacing = true): T {
     const shared = leaveFirst && sharedSession();
     const permission = leaveFirst ? null : entryCapabilities.documentEntry();
-    const refusal = leaveFirst ? documentEntry.before() : permission && !permission.allowed ? { refused: permission.reason } : null;
+    const refusal = leaveFirst ? documentEntry.replacing() : permission && !permission.allowed ? { refused: permission.reason } : null;
     if (refusal) throw new Error(refusal.refused);
     if (!leaveFirst) writeOpenBoxes();
     if (!shared) {
@@ -143,7 +143,7 @@ export function startTransitions(ports: LegacyTransitionPorts, beforeFileReplace
     history: ports.history,
     settle,
     openings: new Set<PendingOpening>(),
-    tickets: createOpeningTickets(operations, saveChanges, settle, () => new AbortController()),
+    tickets: createOpeningTickets(operations, saveChanges, settle, () => new AbortController(), sharedRecoverySession),
     openingLifetime: { controller: null },
     beforeFileReplacement: () => { beforeFileReplacement?.(); }
   });
