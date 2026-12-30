@@ -1440,6 +1440,11 @@ the tracked origin (section 2).
 
 - Undo takes back only the presser's changes. A press can pass over spent steps (E11) or change only a removed
   row's hidden record (E14).
+- Undo leaves a single value alone when someone else wrote the one that shows, also after the undoer replaced that
+  one and brought it back with Undo (2026-12-30). Yjs stores the brought-back value under the undoer's id and would
+  write an older value over it, without asking `deleteFilter`. So before each press `shot-undo.ts` takes such values
+  out of the step's `deletions`, with the same reading of first writers that decides whether a shot stays. The rest
+  of the step is still undone, and nothing is stored.
 - An older redo that would replace someone else's later change returns false: the press is used up and nothing
   changes (E15 histories 9 and 10).
 - Undoing a removal brings back others' unseen visual text, status, fields, visual tags (40 of 40 generated

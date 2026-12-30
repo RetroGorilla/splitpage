@@ -98,8 +98,32 @@ export function trackNativeChanges(doc: Y.Doc, roots: Records, scope: Constructo
   doc.on("beforeTransaction", transaction => {
     steps = transaction.origin === manager && manager.undoing ? [...manager.undoStack] : [];
     if (steps.length) answers.clear();
+    const step = steps.at(-1);
+    if (step) leaveOthersValues(transaction, step);
     restored = null;
   });
+
+  // why: Yjs writes over a value it brought back itself, whoever wrote it, and `deleteFilter` is not asked about that
+  function leaveOthersValues(transaction: Y.Transaction, step: (typeof steps)[number]): void {
+    const { insertions, deletions } = step, left = new Set<Y.Item | Y.GC>();
+    let byAnother: Authorship | null = null;
+    Y.iterateDeletedStructs(transaction, deletions, item => {
+      if (!(item instanceof Y.Item) || item.parentSub === null || Y.isDeleted(insertions, item.id)) return;
+      const shown = (item.parent as Y.AbstractType<unknown>)._map.get(item.parentSub);
+      if (!shown || shown.deleted || shown.content instanceof Y.ContentType || shown.id.client !== doc.clientID) return;
+      byAnother ??= nativeAuthorship(doc, new Set([doc.clientID, ...insertions.clients.keys()]), restoredValues(doc));
+      if (byAnother(shown.lastId)) left.add(item);
+    });
+    if (!left.size) return;
+    const taken = Y.createDeleteSet();
+    Y.iterateDeletedStructs(transaction, deletions, item => {
+      if (left.has(item)) return;
+      const { id: { client, clock }, length: len } = item, ranges = taken.clients.get(client);
+      if (ranges) ranges.push({ clock, len });
+      else taken.clients.set(client, [{ clock, len }]);
+    });
+    step.deletions = Y.mergeDeleteSets([taken]);
+  }
 
   function keepsRecord(item: Y.Item): boolean {
     // why: Yjs has taken the step off its stack when it asks, so the stack's length is that step's old place
