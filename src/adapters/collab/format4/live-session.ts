@@ -122,8 +122,13 @@ const edits: SessionEdits<LiveScript> = {
     if (denied) return denied;
     if (!saved) return refused("missing");
     const order = script.reader.outline(), { left, right, scene } = saved.placement;
-    const after = order.findIndex(entry => entry.kind === "row" && entry.id === left);
-    const before = order.findIndex(entry => entry.kind === "row" && entry.id === right);
+    const stands = order.some(entry => entry.kind === "heading" && entry.id === scene);
+    // why: a neighbour that has since moved to another scene would take the beat out of its own
+    const beside = (id: string | null) => {
+      const at = order.findIndex(entry => entry.kind === "row" && entry.id === id);
+      return stands && order.slice(0, at + 1).findLast(entry => entry.kind === "heading")?.id !== scene ? -1 : at;
+    };
+    const after = beside(left), before = beside(right);
     const heading = scene === null ? 0 : sceneStart(script, scene);
     const writes: (() => void)[] = [];
     let beat;

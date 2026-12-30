@@ -425,13 +425,29 @@ export function lowerHiddenScenes(s: Format4Session, removed: ReadonlySet<string
     } else if (run.length) run.push(key);
   }
   if (waiting) moves.push({ keys: waiting, before: null });
+  const former = formerPlaces(s, new Set(moves.flatMap(move => move.keys)));
   return () => {
     // why: s.order still has the positions from before this edit, so the lowest scene moves before those above it
     for (const { keys, before } of moves.toReversed()) {
       const moving = new Set(keys), rows = [...s.order.ids()];
       const { index, preceding } = insertion(s, rows, before === null ? rows.length : rows.indexOf(before), moving);
-      const moved = keys.map(key => orderEntry(key, (s.order.winner.get(key)?.count ?? 0) + 1, crypto.randomUUID()));
+      const moved = keys.flatMap(key =>
+        [orderEntry(key, (s.order.winner.get(key)?.count ?? 0) + 1, crypto.randomUUID()), ...former.get(key) ?? []]);
       s.roots.order.insert(index, [...preceding, ...moved]);
     }
   };
+}
+// why: Undo of a move returns the beat to its former place, so a lowered scene takes the places its beats left along;
+// a count below the next one leaves the beat where it is until then
+function formerPlaces(s: Format4Session, lowered: ReadonlySet<string>) {
+  const former = new Map<string, string[]>();
+  let above: string | null = null;
+  for (const { id, count, wins, next } of lowered.size ? s.order.places() : []) {
+    if (wins && lowered.has(id)) above = id;
+    else if (wins && id.startsWith("h:") && visible(s, id)) above = null;
+    else if (above && next < Infinity && id.startsWith("b:") && !lowered.has(id)) {
+      former.set(above, [...former.get(above) ?? [], orderEntry(id, (count + next) / 2, crypto.randomUUID())]);
+    }
+  }
+  return former;
 }

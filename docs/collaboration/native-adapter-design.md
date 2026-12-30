@@ -41,6 +41,9 @@ The `order` array stores `b:<id>#<count>` for beats and `h:<id>#<count>` for hea
 The initial count is zero and the run ID is empty. Moving a block increments its count and
 appends `@<runId>` with a fresh UUID for that block. Splits and Visual assignments inherit
 the parent's count and run ID. The highest count wins, with ties going to the first array slot.
+Undo of a move deletes its entry, so the next highest count wins again. Removing a header can move
+a hidden scene; each beat moved out of that scene earlier then gets an entry there with a count
+halfway to its next one, such as `b:<id>#0.5`, which wins only after that move is undone.
 Within each `(strand, runId)` group across the `order` array, the reader places any beat whose
 first marker precedes an already-placed member directly before the earliest such member, keeping
 narration in reading order even when headings or other-strand beats arrive concurrently. Headings

@@ -20,8 +20,11 @@ hidden one, so it does not bring that scene back. The old engine keeps no
 hidden header: a beat restored after the last shown beat was moved out comes
 back without the scene. Removing the header below it moves them
 under the beats that joined the scene above, so the returning scene stands
-there and takes no beat that is not its own. In the old engine it stands above
-them and takes them. Undo of the removal puts the order back. One overlap
+there and takes no beat that is not its own. The former places of beats that
+were moved out of it go along, so Undo of such a move brings the beat back under
+its scene's name. A beat put back from version history returns beside its old
+neighbour only while that neighbour is still in the scene. In the old engine the
+returning scene stands above them and takes them. Undo of the removal puts the order back. One overlap
 drops a shared scene's name from view: one person empties the scene and
 removes the header below it while another, who has not received that, adds a
 beat to it. The beat stays where it stood and joins the scene above, until the
@@ -44,6 +47,11 @@ moment; in the others, its deletion is on both copies:
   Garden: in one of the two client-id orders, Kitchen shows over that beat.
 - One person undoes Kitchen's deletion and splits its beat while another
   removes Garden: the two halves are apart until that removal is undone.
+
+One result without an overlap is accepted too. Ann moves a beat into Kitchen and
+deletes all of Kitchen, then Ben removes Garden. After Ann undoes both, the beat
+is still in Kitchen, because removing Garden gave it a newer place there. It is
+back in its first scene once that removal is undone.
 
 No words are lost, the copies agree, and undoing the removal brings Garden
 back.

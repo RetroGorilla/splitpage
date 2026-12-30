@@ -61,6 +61,12 @@ export function orderIndex(order: Format4Order, spans: ReturnType<typeof strandI
   });
   return {
     winner,
+    *places() {
+      for (const p of positions) {
+        const later = Array.from(entries.get(p.id) ?? [], entry => entry.count).filter(count => count > p.count);
+        yield { id: p.id, count: p.count, wins: winner.get(p.id) === p, next: Math.min(...later) };
+      }
+    },
     allIndices: (id: string) => Array.from(entries.get(id) ?? [], (p) => p.index).sort((a, b) => a - b),
     *ids() {
       // why: Concurrent cuts land in client order in the array, but their markers retain narration order.
