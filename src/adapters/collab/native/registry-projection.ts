@@ -288,7 +288,8 @@ export function projectNativeRegistries(document: DocumentShape, roots: Pick<Nat
   const shotsRemoved = [...roots.shots].some(([id, record]) => !claims.has(id) && record instanceof Y.Map && record.get("removed") === true) ||
     document.brollShots.some(shot => !claims.has(shot.id) && !shot.name);
   document.people = document.people.filter(person => !!person.name);
-  const normalized = document.brollShots.flatMap(shot => shot.name ? [{ ...newBrollShot(shot.id, {}), ...shot }] : []);
+  // why: after two renames at once an Undo can leave a shot no name; its script line names it, so its details still show
+  const normalized = document.brollShots.flatMap(shot => shot.name || !claims.has(shot.id) ? [{ ...newBrollShot(shot.id, {}), ...shot }] : []);
   if (hasRemoved(roots.people)) document.people = repairNames(document.people, PERSON_NAME_MAX, normalizeTagName);
   const people = new Set(document.people.map(person => person.id));
   const { hidden, filled, alternatives } = projectShots(normalized, document.people, claims);
@@ -306,6 +307,7 @@ export function projectNativeRegistries(document: DocumentShape, roots: Pick<Nat
   if (shotsRemoved) {
     const plan = projections.shotLines?.(document) ?? nativeShotLinePlan(document, readRows(), claims);
     applyBrollRecords(document.brollShots, { ...plan, create: plan.create.map(shot => ({ ...shot })) });
+    document.brollShots = document.brollShots.filter(shot => !!shot.name);
   }
   for (const shot of document.brollShots) {
     if (shot.owner && !people.has(shot.owner)) shot.owner = "";
