@@ -9,8 +9,9 @@
   }
   .cmt-anchor:hover { background: color-mix(in srgb, var(--audio) 14%, transparent); }
   .cmt-anchor.resolved { text-decoration-color: var(--text-faint); }
+  .cmt-anchor.stray { background: none; text-decoration: none; cursor: inherit; }
   #rows { counter-reset: cmt-marker; }
-  #rows .cmt-anchor:not(.resolved)::after {
+  #rows .cmt-anchor:not(.resolved, .stray)::after {
     counter-increment: cmt-marker;
     content: counter(cmt-marker);
     display: inline-flex;
