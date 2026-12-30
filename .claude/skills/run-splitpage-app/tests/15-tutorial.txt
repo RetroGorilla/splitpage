@@ -198,4 +198,24 @@ expect localStorage.getItem('splitpage-tour-done') === null
 key Escape
 wait document.getElementById('tour-overlay').hidden == true && localStorage.getItem('splitpage-tour-done') == 1
 
+# --- from a scrolled script with a side panel open --------------------------
+# Closing the panel holds the script's place for some frames, which must not
+# scroll back over the step the tour has just brought into view. No key is
+# pressed here: a key press would let the hold go by itself.
+eval window.F=window.__splitpageFormats;window.__framed=()=>{const c=document.getElementById('tour-card').getBoundingClientRect(),o=document.getElementById('tour-cutout').getBoundingClientRect(),r=document.querySelector('#rows .row').getBoundingClientRect();return c.height>0&&c.top>=0&&c.bottom<=innerHeight&&r.bottom>0&&Math.abs(o.left+6-r.left)<2&&Math.abs(o.top+6-r.top)<2&&Math.abs(o.width-12-r.width)<2};F.openFile(new File([JSON.stringify({schema:2,title:'Long script',paragraphsDecided:true,rows:Array.from({length:40},(_,i)=>({id:'r'+i,audioText:'some words '.repeat(20),visualText:'v'}))})],'long.splitpage'));true
+wait F.state().title === 'Long script'
+eval window.scrollTo(0,3000);true
+wait window.scrollY > 2500
+jsclick #btn-sidekick
+wait !document.getElementById('beat-panel').hidden
+wait __settled()
+jsclick #btn-file
+jsclick #file-menu [data-file-action="tour"]
+wait !document.getElementById('tour-overlay').hidden
+wait __settled()
+still window.scrollY
+expect __framed()
+jsclick #tour-skip
+wait document.getElementById('tour-overlay').hidden == true
+
 quit

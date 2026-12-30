@@ -21,6 +21,7 @@ export interface HelpPorts {
   readonly notices: NoticePort;
   readonly sidePanels: Pick<SidePanels, "closeAll" | "close">;
   readonly showScript: () => void;
+  readonly releaseScriptPlace: () => void;
 }
 
 export interface HelpActionPorts {
