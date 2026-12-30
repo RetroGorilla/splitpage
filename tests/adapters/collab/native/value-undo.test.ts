@@ -6,7 +6,8 @@ import { prng } from "../../../../src/test/_paste-gen.mjs";
 import { documentToFormat4 } from "../../../../src/adapters/collab/format4/convert.ts";
 import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
 import { cells } from "./helpers.ts";
-import { open, receive, seed, written } from "./restore-harness.ts";
+import { commentInput, replyInput } from "./record-harness.ts";
+import { anchor, open, receive, seed, written } from "./restore-harness.ts";
 import type { RestoreTestSession as Session } from "./restore-harness.ts";
 
 after(() => { dom.window.close(); });
@@ -111,6 +112,40 @@ for (const [storage, state] of Object.entries(STORAGE)) {
       assert.deepEqual([shot?.notes, shot?.location || ""], ["theirs", ""]);
     }
   });
+
+  for (const [older, begin, add, read] of [
+    ["comment holding a co-writer's reply",
+      (ben: Session) => written(ben.commands.createComment({ ...commentInput("c1"), quotedText: "a", range: anchor(ben, 0, 1) })).created,
+      (ann: Session, id: string) => { written(ann.commands.createReply(id, { ...replyInput("r1", "keep me"), author: "Ann" })); },
+      (session: Session) => session.document().comments.map(comment => comment.replies?.map(reply => reply.body))],
+    ["beat holding a co-writer's Visual text",
+      (ben: Session) => { written(ben.commands.splitRow(anchor(ben, 1))); return ben.document().rows[1]?.id ?? ""; },
+      (ann: Session, id: string) => { written(ann.commands.typeText(anchor(ann, 0, 0, id, "visual"), "keep me", {})); },
+      (session: Session) => session.document().rows.map(row => session.readRow(row.id)?.visual.map(part => part.text))]
+  ] as const) {
+    test(`${storage}: a press that leaves a co-writer's value ends there, and an older ${older} stays`, t => {
+      for (const ids of IDS) {
+        const { ann, ben } = people(t, state(), ids), note: Place = ["shots", "bs1", "notes"], id = begin(ben);
+        ben.stopCapturing();
+        set(ben, note, "mine");
+        meet(ann, ben);
+        add(ann, id);
+        ann.stopCapturing();
+        set(ann, note, "theirs");
+        meet(ann, ben);
+        const held = read(ben);
+        assert.match(JSON.stringify(held), /keep me/);
+        set(ben, note, "mine again");
+        written(ben.commands.undo());
+        assert.deepEqual(ben.commands.undo(), { kind: "unchanged", spent: true });
+        meet(ann, ben);
+        assert.deepEqual([read(ann), ann.document().brollShots[0]?.notes], [held, "theirs"]);
+        written(ben.commands.redo());
+        meet(ann, ben);
+        assert.deepEqual([read(ann), ann.document().brollShots[0]?.notes], [held, "mine again"]);
+      }
+    });
+  }
 
   test(`${storage}: working alone, undoing everything returns to the start and redoing everything to the end`, t => {
     for (let run = 1; run <= RUNS; run++) {

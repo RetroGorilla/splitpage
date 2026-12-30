@@ -8,14 +8,14 @@ import { decodeNativeValue, nativeFieldKey, sameNativeValue } from "./values.ts"
 type Records = Pick<NativeRoots, "shots" | "people" | "tags">;
 
 const OWNER = nativeFieldKey("owner");
-const keptShots = new WeakSet<object>(), stepsKeepingRecords = new WeakSet<object>();
+const keptShots = new WeakSet<object>(), stepsKeepingOthers = new WeakSet<object>();
 
 export function nativeShotKeptByUndo(record: Y.Map<unknown>): boolean {
   return keptShots.has(record);
 }
 
-export function nativeStepKeptRecord(step: object): boolean {
-  return stepsKeepingRecords.has(step);
+export function nativeStepKeptOthers(step: object): boolean {
+  return stepsKeepingOthers.has(step);
 }
 
 function recordItemOf(roots: Records, item: Y.Item): Y.Item | null {
@@ -105,24 +105,29 @@ export function trackNativeChanges(doc: Y.Doc, roots: Records, scope: Constructo
 
   // why: Yjs writes over a value it brought back itself, whoever wrote it, and `deleteFilter` is not asked about that
   function leaveOthersValues(transaction: Y.Transaction, step: (typeof steps)[number]): void {
-    const { insertions, deletions } = step, left = new Set<Y.Item | Y.GC>();
-    let byAnother: Authorship | null = null;
+    const { insertions, deletions } = step, taken = Y.createDeleteSet();
+    let left = false;
     Y.iterateDeletedStructs(transaction, deletions, item => {
-      if (!(item instanceof Y.Item) || item.parentSub === null || Y.isDeleted(insertions, item.id)) return;
-      const shown = (item.parent as Y.AbstractType<unknown>)._map.get(item.parentSub);
-      if (!shown || shown.deleted || shown.content instanceof Y.ContentType || shown.id.client !== doc.clientID) return;
-      byAnother ??= nativeAuthorship(doc, new Set([doc.clientID, ...insertions.clients.keys()]), restoredValues(doc));
-      if (byAnother(shown.lastId)) left.add(item);
-    });
-    if (!left.size) return;
-    const taken = Y.createDeleteSet();
-    Y.iterateDeletedStructs(transaction, deletions, item => {
-      if (left.has(item)) return;
+      if (item instanceof Y.Item && !Y.isDeleted(insertions, item.id) && othersValueShows(item, insertions)) {
+        left = true;
+        return;
+      }
       const { id: { client, clock }, length: len } = item, ranges = taken.clients.get(client);
       if (ranges) ranges.push({ clock, len });
       else taken.clients.set(client, [{ clock, len }]);
     });
+    if (!left) return;
     step.deletions = Y.mergeDeleteSets([taken]);
+    stepsKeepingOthers.add(step);
+  }
+
+  function othersValueShows({ parentSub, right }: Y.Item, insertions: (typeof steps)[number]["insertions"]): boolean {
+    for (let next = parentSub === null ? null : right; next; next = next.right) {
+      const written = next;
+      while (next.redone) next = Y.getItem(doc.store, next.redone) as Y.Item;
+      if (next !== written && !next.deleted && !Y.isDeleted(insertions, written.id)) return true;
+    }
+    return false;
   }
 
   function keepsRecord(item: Y.Item): boolean {
@@ -132,7 +137,7 @@ export function trackNativeChanges(doc: Y.Doc, roots: Records, scope: Constructo
     // why: Yjs asks about each field before the record itself, and deleting some fields must not change the answer
     const keeps = answers.get(created) ?? keeping(created, created.content.type as Y.Map<unknown>);
     answers.set(created, keeps);
-    if (keeps) stepsKeepingRecords.add(step);
+    if (keeps) stepsKeepingOthers.add(step);
     return keeps;
   }
 
