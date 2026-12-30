@@ -10,10 +10,16 @@ import { isPlaceCategory } from "../../core/production/places.ts";
 import { mentionedTagKeys, separatePlaces } from "../../core/production/separate-places.ts";
 import { pastedTagRemovalNotice, pastedTagWords } from "../../core/production/tag-rename.ts";
 import type { PastedTagRemoval } from "../../core/production/tag-rename.ts";
+import { newBrollShot } from "../../core/document/broll.ts";
+import { brollInCell } from "../../core/production/broll.ts";
+import { tagsKeptAround } from "../../core/production/tag-word.ts";
+import { brollSeedOf } from "../../application/production/broll-records.ts";
+import { autoLinkCell } from "../../core/text/links.ts";
+import { text as portText } from "./ports/text.ts";
 import { flattenCues } from "../../core/text/cues.ts";
 import { flattenDirections } from "../../core/text/directions.ts";
-import { insertOnOwnLines, sliceCell } from "../../core/text/edits.ts";
-import { cellLength, cleanText, commentIds, holdsMedia, projection, tagIds, tagNameOf, tagStack, withTagStack } from "../../core/text/runs.ts";
+import { deleteRange, insertOnOwnLines, replaceText, sliceCell } from "../../core/text/edits.ts";
+import { cellLength, cleanText, commentIds, holdsMedia, projection, sameCell, tagIds, tagNameOf, tagStack, withTagStack } from "../../core/text/runs.ts";
 import type { Run } from "../../core/text/runs.ts";
 import { cellFromClipboard, clipboardOfCell, readCellPaste, unnumberedCell } from "../../features/clipboard/cell-clipboard.ts";
 import { readSelection } from "../../features/common/cell-dom.ts";
@@ -29,6 +35,18 @@ export const PICTURE_NOT_ADDED_AFTER_SWITCH = "The picture finished loading afte
 const PICTURE_PASTE_UNSUPPORTED = "native-input-unavailable";
 const PICTURE_PASTE_STALE = "native-selection-stale";
 
+export interface InlinePaste {
+  readonly kind: "paste";
+  readonly text: string;
+  readonly html: string;
+  readonly pictures?: NativeWriterEdit["pastedPictures"];
+  readonly videoFiles?: NativeWriterEdit["pastedVideoFiles"];
+  readonly revision?: number;
+  readonly videoLinks?: boolean;
+  readonly drop?: boolean;
+  readonly unreadable?: string | undefined;
+}
+
 export interface SharedPicturePastePorts {
   readonly target: (cell: Element) => Element | null;
   readonly preparePictures?: NativeEditorRecords["preparePictures"] | undefined;
@@ -43,16 +61,7 @@ export interface SharedPicturePastePorts {
   readonly isShared: () => boolean;
   readonly readVideoFiles: (files: readonly File[], html: string) => Promise<NonNullable<NativeWriterEdit["pastedVideoFiles"]>>;
   readonly warn: (message: string) => void;
-  readonly inline: (target: Element, edit: {
-    kind: "paste";
-    text: string;
-    html: string;
-    pictures?: NativeWriterEdit["pastedPictures"];
-    videoFiles?: NativeWriterEdit["pastedVideoFiles"];
-    revision?: number;
-    videoLinks?: boolean;
-    unreadable?: string | undefined;
-  }) => void;
+  readonly inline: (target: Element, edit: InlinePaste) => void;
 }
 
 export function htmlWithEmojiText(html: string): string {
@@ -189,7 +198,7 @@ export function writeSharedTextCopy(data: DataTransfer, piece: readonly Run[]): 
   return true;
 }
 
-export function separatePastedPlaces(doc: DocumentShape, rest: readonly Run[], from: number, pasted: readonly Run[], brought?: ReadonlySet<string>) {
+function separatePastedPlaces(doc: DocumentShape, rest: readonly Run[], from: number, pasted: readonly Run[], brought?: ReadonlySet<string>) {
   const places = separatePlaces(doc.productionTags,
     () => mentionedTagKeys(doc.rows.flatMap(row => [scriptCellOf(row.visualText), scriptCellOf(row.audioText)])), () => randomIds.id("t"));
   const after = [...sliceCell(rest, 0, from), ...pasted, ...sliceCell(rest, from)];
@@ -203,33 +212,48 @@ function withoutNestedTags(cell: readonly Run[]): readonly Run[] {
     : { ...run, marks: withTagStack(run.marks, tagStack(run.marks).slice(0, 1)) });
 }
 
-export function readSharedCellPaste(html: string, plain: string, cell: Element | null, from: number, to: number, rest: readonly Run[],
-  field: "visualText" | "audioText", beat: string, live: () => DocumentShape, nonce: string | null,
-  options: { pictures: boolean; videoLinks: boolean; drop: boolean; writer: boolean }) {
+interface CellPasteSource {
+  readonly html: string;
+  readonly plain: string;
+  readonly cell: Element | null;
+  readonly from: number;
+  readonly to: number;
+  readonly rest: readonly Run[];
+  readonly field: "visualText" | "audioText";
+  readonly beat: string;
+  readonly live: () => DocumentShape;
+  readonly nonce: string | null;
+  readonly pictures?: boolean;
+  readonly videoLinks?: boolean;
+  readonly drop?: boolean;
+  readonly writer: boolean;
+}
+
+function readSharedCellPaste({ html, plain, cell, from, to, rest, field, beat, live, nonce, pictures = false, videoLinks = false, drop = false, writer }: CellPasteSource) {
   const writerVisual = field === "visualText" && !!cell?.closest("#writer");
   const original = html;
-  if (!writerVisual && options.pictures && /<img\b/i.test(html)) {
+  if (!writerVisual && pictures && /<img\b/i.test(html)) {
     html = htmlWithoutImages(html);
   }
   const target = () => ({ rowId: beat, field, rest });
   let pasted = readCellPaste(html, plain, nonce, target, {
-    extractMedia: !writerVisual && !options.writer, cleanLinks: !writerVisual && !options.drop,
-    original: options.writer ? undefined : original
+    extractMedia: !writerVisual && !writer, cleanLinks: !writerVisual && !drop,
+    original: writer ? undefined : original
   });
   // why: words that only the plain text holds must reach the script, even without their formatting
   const compared = () => unnumberedCell(html, plain, { extractMedia: false, cleanLinks: false }, pasted.linked);
-  const noted = options.writer && html.includes("#_msocom_") ? inertBody(html) : null, script = noted ? withoutWordNotes(noted, plain) : plain;
-  if (options.writer && pasted.text === null && losesPlainWords(() => noted ?? inertBody(html), script, compared())) {
+  const noted = writer && html.includes("#_msocom_") ? inertBody(html) : null, script = noted ? withoutWordNotes(noted, plain) : plain;
+  if (writer && pasted.text === null && losesPlainWords(() => noted ?? inertBody(html), script, compared())) {
     pasted = readCellPaste("", plain, null, target, { extractMedia: false, cleanLinks: false });
   }
   const videos = pasted.attach.flatMap(item => item.kind === "video" ? [item.href] : []);
   if (pasted.media || pasted.attach.length) {
-    if (!options.videoLinks || !videos.length || videos.length !== pasted.attach.length || pasted.lost
+    if (!videoLinks || !videos.length || videos.length !== pasted.attach.length || pasted.lost
       || inertBody(html).querySelector("img, video, picture")) return null;
   }
-  if (!cellLength(pasted.cell)) return videos.length || options.pictures ? { runs: [], end: from, fromCut: false, videos, brought: undefined, untagged: null } : null;
+  if (!cellLength(pasted.cell)) return videos.length || pictures ? { runs: [], end: from, fromCut: false, videos, brought: undefined, untagged: null } : null;
   const taken: PastedTagRemoval[] = [];
-  const words = options.writer ? withoutNestedTags(pasted.cell) : pasted.cell;
+  const words = writer ? withoutNestedTags(pasted.cell) : pasted.cell;
   const named = words.some(run => run.marks.tag) ? pastedTagWords(words, live().productionTags, taken) : words;
   const untagged = pastedTagRemovalNotice(taken);
   let runs = cell ? inheritOpenedTags(cell, { from, to }, named) : named;
@@ -247,14 +271,68 @@ export function readSharedCellPaste(html: string, plain: string, cell: Element |
   return { runs, end: from + cellLength(runs), fromCut: pasted.fromCut, videos, brought, untagged };
 }
 
+interface CellPasteTarget {
+  readonly paste: InlinePaste;
+  readonly text: string;
+  readonly links: readonly string[] | undefined;
+  readonly cell: Element;
+  readonly model: readonly Run[];
+  readonly from: number;
+  readonly to: number;
+  readonly field: "visualText" | "audioText";
+  readonly beat: string;
+  readonly writer: boolean;
+  readonly live: () => DocumentShape;
+  readonly nonce: string | null;
+  readonly shared: boolean;
+}
+
+export type PreparedInsertion = Extract<ReturnType<typeof prepareCellPaste>, { kind: "insert" }>;
+
+export function prepareCellPaste({ paste, text, links, cell, model, from, to, field, beat, writer, live, nonce, shared }: CellPasteTarget) {
+  const { html, pictures, videoFiles, drop } = paste, rest = deleteRange(model, from, to), inWriter = !!cell.closest("#writer");
+  let runs: readonly Run[] = text ? [{ text, marks: {} }] : [], end = from + text.length;
+  let videos = links?.length ? links : undefined, fromCut = false, brought: ReadonlySet<string> | undefined, untagged: string | null = null;
+  if (html) {
+    const got = readSharedCellPaste({ html, plain: text, cell, from, to, rest, field, beat, live, nonce,
+      pictures: !!pictures, videoLinks: !!paste.videoLinks, drop: !!drop, writer });
+    if (!got) return { kind: "unsupported" } as const;
+    if (pictures?.length === 0 && !got.runs.length && !got.videos.length) return { kind: "empty" } as const;
+    ({ runs, end, fromCut, brought, untagged } = got);
+    if (got.videos.length) videos = got.videos;
+  } else {
+    if (!inWriter) {
+      const next = replaceText(model, from, to, text), kept = from < to ? tagsKeptAround(model, from, to) : null;
+      end = from + cellLength(next) - cellLength(rest);
+      runs = sliceCell(next, from, end);
+      if (kept) runs = runs.map(run => run.atom ? run : { ...run, marks: withTagStack(run.marks, kept) });
+    }
+    if (runs.length) runs = autoLinkCell(runs);
+    if (runs.length && !drop && !inWriter) runs = portText.cleanPastedCell(runs);
+  }
+  // why: replacing identical runs would give them new identities and undo a peer's concurrent deletion.
+  if (!pictures && !videos && !videoFiles && !fromCut && from < to &&
+    cellLength(runs) === to - from && sameCell(sliceCell(model, from, to), runs)) return { kind: "same", end } as const;
+  const placed = !fromCut && runs.length ? separatePastedPlaces(live(), rest, from, runs, brought) : null;
+  if (placed) runs = placed.runs;
+  const shots = !shared && field === "visualText" && runs.some(run => run.atom === "broll") ? missingShots(live(), beat, runs) : undefined;
+  return { kind: "insert", runs, end, fromCut, videos, tags: placed?.tags, shots, untagged } as const;
+}
+
+function missingShots(doc: DocumentShape, beat: string, runs: readonly Run[]) {
+  const known = new Set(doc.brollShots.map(shot => shot.id)), seed = brollSeedOf(doc.rows.find(row => row.id === beat), portText);
+  return brollInCell(runs).filter(shot => shot.id && shot.name && !known.has(shot.id))
+    .map(shot => newBrollShot(shot.id, { name: shot.name, desc: shot.desc, ...seed }));
+}
+
 export function pasteWriterText(shown: DocumentView, range: FlowRange, clip: { readonly html: string; readonly plain: string }, cell: Element | null,
   ports: FlowPorts, nonce: string | null, moved: () => void): FlowOutcome {
   const live = shown as unknown as DocumentShape, doc = live as FlowDoc, { from, to } = orderedRange(doc, range);
   const cellAt = (pos: FlowPos) => pos.kind === "beat" ? scriptCellOf(shown.rows.find(row => row.id === pos.rowId)?.audioText) : [];
   const beat = from.kind === "beat" ? from.rowId : "", at = from.kind === "beat" ? from.offset : 0;
   const inside = withinOneBeat(range), rest = [...sliceCell(cellAt(from), 0, at), ...inside ? sliceCell(cellAt(to), to.offset) : []];
-  const got = readSharedCellPaste(clip.html, clip.plain, cell, at, inside ? to.offset : at, rest, "audioText", beat,
-    () => live, nonce, { pictures: false, videoLinks: false, drop: false, writer: true });
+  const got = readSharedCellPaste({ html: clip.html, plain: clip.plain, cell, from: at, to: inside ? to.offset : at, rest, field: "audioText", beat,
+    live: () => live, nonce, writer: true });
   if (!got) return { refused: PICTURE_PASTE_UNSUPPORTED };
   const placed = got.fromCut ? null : separatePastedPlaces(live, rest, at, got.runs, got.brought);
   const paragraphs = pastedParagraphs(placed?.runs ?? got.runs, clip.plain.split(/\n+/).map(cleanText));

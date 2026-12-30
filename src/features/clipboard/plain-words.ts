@@ -116,12 +116,19 @@ function sameAddress(address: string): string {
   try { return new URL(address).href.replace(/\/$/, ""); } catch { return address; }
 }
 
+// why: a sign after an address can belong to it, as in Alien_(film), or to the words around it
+function addressReadings(written: string): string[] {
+  const shortest = written.replace(/[.,;:!?)\]]+$/, "").length;
+  return Array.from({ length: written.length - shortest + 1 }, (_, cut) => written.slice(0, written.length - cut));
+}
+
 function replaceAddresses(plain: string, standIn: (address: string) => string | undefined): string {
   return plain.replace(ADDRESS, (found, written: string) => {
-    const address = written.replace(/[.,;:!?)\]]+$/, ""), whole = standIn(sameAddress(written));
-    if (whole !== undefined) return whole;
-    const own = standIn(sameAddress(address));
-    return own === undefined ? found : own + written.slice(address.length);
+    for (const address of addressReadings(written)) {
+      const own = standIn(sameAddress(address));
+      if (own !== undefined) return own + written.slice(address.length);
+    }
+    return found;
   });
 }
 
@@ -297,7 +304,7 @@ function withoutMarkdownBlocks(lines: readonly string[], body: Element): string[
 export function holdsCellWords(plain: string, cell: readonly Run[]): boolean {
   const left = new Map<string, number>();
   for (const word of comparable(plain).match(/\S+/g) ?? []) left.set(word, (left.get(word) ?? 0) + 1);
-  const addresses = new Set(Array.from(plain.matchAll(ADDRESS), match => sameAddress((match[1] ?? "").replace(/[.,;:!?)\]]+$/, ""))));
+  const addresses = new Set(Array.from(plain.matchAll(ADDRESS)).flatMap(match => addressReadings(match[1] ?? "").map(sameAddress)));
   const words = projection(cell.map(run => run.marks.href && addresses.has(sameAddress(run.marks.href)) ? { text: " ", marks: {} } : run));
   return (comparable(words).match(/\S+/g) ?? []).every(word => {
     const count = left.get(word) ?? 0;

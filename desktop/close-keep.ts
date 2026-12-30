@@ -56,11 +56,15 @@ function mayHoldUnreadTyping(tab: DesktopMainTab | null | undefined): tab is Des
   return !!(tab?.ready && tab.view && !tab.dirty && !tab.crashedNotReloaded && tab.source.kind !== "shared");
 }
 
+function noteFailedFlush(unanswered: Map<DesktopMainTab, boolean>, tab: DesktopMainTab, result: { ok?: unknown; code?: unknown }) {
+  if (!result.ok) unanswered.set(tab, result.code === "NO_ANSWER");
+}
+
 // why: a busy page has not yet read the last keys typed into it, so its tab still counts as saved until it answers
-async function hearFromPages(tabs: (DesktopMainTab | undefined)[], flush: (tab: DesktopMainTab) => Promise<object>, silent: Set<DesktopMainTab>) {
+async function hearFromPages(tabs: (DesktopMainTab | undefined)[], flush: (tab: DesktopMainTab) => Promise<object>, unanswered: Map<DesktopMainTab, boolean>) {
   await Promise.all(tabs.filter(mayHoldUnreadTyping).map(async (tab) => {
     const answer = await flush(tab) as { code?: unknown };
-    if (answer.code === "NO_ANSWER") silent.add(tab);
+    if (answer.code === "NO_ANSWER") unanswered.set(tab, true);
   }));
 }
 
@@ -118,6 +122,6 @@ function runCloseCheck(io: CloseCheckIo, tabIdsNow: () => (string | undefined)[]
     });
 }
 
-export type { checkFileGone, copyKept, hearFromPages, holdKeep, mayHoldUnreadTyping, releaseKeep, runCloseCheck, FILE_CHECK_TIMEOUT_MS };
+export type { checkFileGone, copyKept, hearFromPages, holdKeep, mayHoldUnreadTyping, noteFailedFlush, releaseKeep, runCloseCheck, FILE_CHECK_TIMEOUT_MS };
 
-module.exports = { checkFileGone, copyKept, hearFromPages, holdKeep, mayHoldUnreadTyping, releaseKeep, runCloseCheck, FILE_CHECK_TIMEOUT_MS };
+module.exports = { checkFileGone, copyKept, hearFromPages, holdKeep, mayHoldUnreadTyping, noteFailedFlush, releaseKeep, runCloseCheck, FILE_CHECK_TIMEOUT_MS };

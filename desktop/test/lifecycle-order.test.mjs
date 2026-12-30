@@ -2275,6 +2275,7 @@ test("quit without file tabs rechecks before settling", async (w) => {
   ]);
 });
 
+const SILENT = "This script is not responding and may have unsaved changes";
 const LEAVES = {
   "quitting": (w) => { w.app.quit(); },
   "restarting to update": (w) => { void w.main.quitToInstall(() => {}); },
@@ -2320,9 +2321,49 @@ for (const [how, leave] of Object.entries(LEAVES)) {
       w.answers.push("discard");
       leave(w, tab);
       await w.until("view closed T1");
-      assert.equal(asks(w), 1);
+      assert.deepEqual(w.dialogs.map(({ options }) => [options.message, options.detail]), [[SILENT,
+        how === "closing the tab" ? "If you close this tab now, any unsaved changes will be lost." : "If you leave now, any unsaved changes will be lost."]]);
     });
   }
+}
+
+test("quitting says a silent page may have unsaved changes only beside what is known about the others", async (w) => {
+  const rec = w.window();
+  const silent = w.tab(rec, "T1");
+  silent.ready = true;
+  const other = w.tab(rec, "T2");
+  other.ready = true;
+  const messages = [SILENT, "2 documents are not responding and may have unsaved changes", "You may have unsaved changes in 2 documents", "You have unsaved changes in 2 documents"];
+  for (const [i, set] of [
+    () => { w.flushes.set("T2", "ok"); },
+    () => { w.flushes.delete("T2"); },
+    () => { other.dirty = true; },
+    () => { silent.dirty = true; }
+  ].entries()) {
+    set();
+    w.answers.push("cancel");
+    w.app.quit();
+    await soon(() => w.dialogs.length > i);
+    await wait(20);
+    assert.deepEqual(w.dialogs.map(({ options }) => options.message), messages.slice(0, i + 1));
+  }
+});
+
+for (const answers of [true, false]) {
+  test(`closing a shared script whose page ${answers ? "answers that it could not keep the words" : "does not answer"} says so`, async (w) => {
+    const { window, tab } = await sharedFileTab(w);
+    tab.sharedAttached = true;
+    await w.main.fileCopies.forget("relay/script");
+    if (answers) tab.view.webContents.send = (channel, reqId) => {
+      const answer = w.main.pendingDraftFlushes.get(reqId);
+      if (channel !== "splitpage:draft-flush" || !answer) return;
+      w.main.pendingDraftFlushes.delete(reqId);
+      answer({ ok: false, code: "EIO" });
+    };
+    window.win.close();
+    await soon(() => w.dialogs.length);
+    assert.deepEqual(w.dialogs.map(({ options }) => options.message), [answers ? "You have unsaved changes" : SILENT]);
+  }, true);
 }
 
 test("quit cancelled: nothing settled, session writes resume", async (w) => {

@@ -21,7 +21,7 @@ import { STALE, UNSUPPORTED } from "./native-refusals.ts";
 import { writerControls, writerFlowPorts } from "./writer.ts";
 
 interface HeadingInputPorts {
-  readonly native: NativeAnchorReads & Parameters<typeof composedWord>[0] & Pick<ReturnType<typeof openNativeSession>, "document" | "resolveTextSelection">;
+  readonly native: NativeAnchorReads & Parameters<typeof composedWord>[0] & Pick<ReturnType<typeof openNativeSession>, "document">;
   readonly session: Pick<SharedDocumentSession, "refuse">;
   readonly emptied: Pick<ReturnType<typeof createEmptiedHeadings>, "emptiedEntry" | "emptyHeading" | "pasteIntoEmptied" | "nameEmptiedHeading" | "removeEmptiedHeading">;
   readonly refuse: (reason: string) => void;
