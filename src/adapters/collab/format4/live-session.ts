@@ -553,6 +553,7 @@ export function openFormat4LiveSession(source: Exclude<NativeSessionSource, { ki
   return openEditingSession<LiveScript>(options, () => {
     const engine = source.kind === "loaded" ? attachFormat4Session(source.doc, declareFormat4Roots(source.doc))
       : source.kind === "document" ? startFormat4Document(source.document, source.conversion.cells) : createFormat4Session(source.state);
+    engine.showsPlaces = !!standalone;
     const { doc, roots, undoManager } = engine;
     try {
       if (roots.meta.get("format") !== FORMAT4_VERSION || "state" in source && !Y.snapshotContainsUpdate(Y.snapshot(doc), source.state) ||

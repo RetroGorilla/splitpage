@@ -59,7 +59,7 @@
     {"file":"src/bootstrap/wiring/native-shared-input.ts","function":"mountNativeSharedInput","lines":2664},
     {"file":"src/bootstrap/wiring/native-shared-input.ts","function":"mountNativeSharedInput > intercept","lines":452},
 
-    {"file":"src/bootstrap/wiring/retained-shared-script.ts","lines":1097},
+    {"file":"src/bootstrap/wiring/retained-shared-script.ts","lines":1094},
     {"file":"src/bootstrap/wiring/retained-shared-script.ts","function":"enterRetainedSharedScript","lines":794},
     {"file":"src/bootstrap/wiring/retained-shared-script.ts","function":"enterRetainedSharedScript > outcome > (callback of enterSharedSession)","lines":562},
 

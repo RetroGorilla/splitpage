@@ -41,6 +41,7 @@ const modules: Record<string, Record<string, unknown>> = {
   "document/tags.ts": await import("../../src/core/document/tags.ts"),
   "document/text-policy.ts": await import("../../src/core/document/text-policy.ts"),
   "document/timing.ts": await import("../../src/core/document/timing.ts"),
+  "document/video-places.ts": await import("../../src/core/document/video-places.ts"),
   "document/validated.ts": await import("../../src/core/document/validated.ts"),
   "flow/find-replace.ts": await import("../../src/core/flow/find-replace.ts"),
   "flow/flow.ts": await import("../../src/core/flow/flow.ts"),

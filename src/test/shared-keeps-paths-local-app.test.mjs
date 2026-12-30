@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, test } from "node:test";
 import { zstdDecompressSync } from "node:zlib";
-import { encodeStateAsUpdate } from "yjs";
+import { createDocFromSnapshot, decodeSnapshotV2, encodeStateAsUpdate } from "yjs";
 import { bootApp, closeApp, until } from "./_app-boot.mjs";
 import { openSolo, splitCell } from "./_solo-format4.mjs";
 import { format4ToDocument, startFormat4Document } from "../adapters/collab/format4/convert.ts";
@@ -95,7 +95,9 @@ test("a beat put back from a version that holds a local place comes back without
   const older = open(encodeStateAsUpdate(startFormat4Document(source, scriptCellOf).doc), 11);
   t.after(older.close);
   const saved = structuredClone(older.historyOutline().find(item => "beat" in item && item.beat.id === "B").beat);
-  assert.deepEqual(linksOf(saved.fields), [cover, second, beside]);
+  assert.deepEqual(holds(older.encodeState()), LOCAL);
+  assert.deepEqual(linksOf(saved.fields), bare);
+  linksOf(saved.fields).forEach((link, index) => { link.location = [cover, second, beside][index].location; });
   const plain = migrateRows({ ...source, rows: [{ id: "A", audioText: "alpha" }] });
   const shared = open(encodeStateAsUpdate(startFormat4Document(plain, scriptCellOf).doc), 12);
   t.after(shared.close);
@@ -154,7 +156,12 @@ test("a new share sends and stores no local place of a linked file, and the open
     if (!cuts.length) await new Promise(resolve => setTimeout(resolve, 50));
   }
   assert.ok(cuts.length);
-  const versions = await Promise.all(cuts.map(({ sequence }) => history.read(sequence, t.signal)));
+  const versions = await Promise.all(cuts.map(async ({ sequence }) => {
+    const version = createDocFromSnapshot(writer.session.ydoc, decodeSnapshotV2(await history.read(sequence, t.signal)));
+    t.after(() => version.destroy());
+    return encodeStateAsUpdate(version);
+  }));
+  for (const bytes of versions) assert.deepEqual(holds(bytes, ["take.mp4"]), ["take.mp4"]);
 
   assert.ok(relayTablesHolding(kit.directory, ["take.mp4"]).includes("documents"));
   assert.deepEqual({

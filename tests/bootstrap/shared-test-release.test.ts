@@ -10,7 +10,7 @@ const COLLABORATION = ["draft-not-kept", "The shared session did not start", "Th
   "Could not reopen the local shared script.", "share-script", "share-script-modal", "Uploading script", "shared-pill", "shared-popover",
   "sharing-and-people", "leave-shared-script", "join-script-modal", "Join a shared script…", "leave-script-modal",
   "Shared scripts on this device", "note-shared", "focus-shared", "invalid-saved-relay",
-  "file-copy-banner", "file-copy-status", "file-copy-write", "file-copy-stop", "file-copy-choice",
+  "file-copy-banner", "file-copy-status", "file-copy-read", "file-copy-write", "file-copy-stop", "file-copy-choice",
   "data-shared-version", "data-shared-history", "Versions kept by the relay for this shared script.", "/versions"];
 
 const BUILDS = [
