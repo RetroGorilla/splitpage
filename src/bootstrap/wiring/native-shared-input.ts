@@ -21,24 +21,18 @@ import { cueShortcutRange } from "../../core/text/cues.ts";
 import { directionRangeAt, directionShortcut, directionShortcutAt, directionToggleRange } from "../../core/text/directions.ts";
 import { autoLinkBefore, autoLinkCell } from "../../core/text/links.ts";
 import { breakLine, clampRange, deleteRange, firstReplacementMarks, linkThroughout, markThroughout, replaceText, sliceCell, typingMarks, wholeTags } from "../../core/text/edits.ts";
-import { cellLength, cleanText, holdsMedia, projection, sameCell, withTagStack } from "../../core/text/runs.ts";
+import { cellLength, cleanText, projection, sameCell, withTagStack } from "../../core/text/runs.ts";
 import type { Marks, Run } from "../../core/text/runs.ts";
-import { isRuledTagCategory, isTagPlaceName } from "../../core/document/tags.ts";
-import { cappedText } from "../../core/document/text-policy.ts";
 import { brollSeedOf } from "../../application/production/broll-records.ts";
 import { newBrollShot } from "../../core/document/broll.ts";
 import { brollAnchoring } from "./ports/preferences.ts";
 import { text as portText, text as textServices } from "./ports/text.ts";
 import type { DocumentShot, DocumentTag } from "../../core/document/validated.ts";
-import type { ProductionIndexOwner } from "../../core/production/index.ts";
-import { registryEntryOf } from "../../core/production/records.ts";
-import { isBlankTagName, tagOccurrences } from "../../core/production/tags.ts";
-import { tagPickOutcome } from "../../core/production/tag-field.ts";
-import { endAfterTaggingAll, nameRunAround, tagsKeptAround, tagWordAtCaret } from "../../core/production/tag-word.ts";
-import type { NativePlainMark, NativeVisualLabel } from "../../adapters/collab/native/format-commands.ts";
+import { tagsKeptAround } from "../../core/production/tag-word.ts";
+import type { NativePlainMark } from "../../adapters/collab/native/format-commands.ts";
 import { pasteBeatsAt } from "../../features/clipboard/beat-select.ts";
 import { copyFlowClipboard, hasFlowClipboardData } from "../../features/clipboard/flow-clip.ts";
-import { cellRange, domToPos, posToDom, readSelection } from "../../features/common/cell-dom.ts";
+import { domToPos, posToDom, readSelection } from "../../features/common/cell-dom.ts";
 import { openLinkPopover } from "../../features/common/link-popover.ts";
 import { caretOutOfLinkEnd } from "../../features/common/caret.ts";
 import { cellSelection, setCellSelection } from "../../features/common/cell-selection.ts";
@@ -46,20 +40,18 @@ import { ensureCaretSpots, htmlWithoutSpots, passCaretSpot } from "../../feature
 import { clipboardText, startTextDrag, textTransfer } from "./native-text-drag.ts";
 import { cueShortcutHint, DIRECTION_HINT, invalidateRowPaint, linkShortcutHint, marksForTyping, noteFieldPainted, renderRow, togglePendingMark, updateToolbarState } from "../../features/rows/render.ts";
 import { BEAT_DRAG_MIME } from "../../features/rows/routes.ts";
-import { plainTagPhrase } from "../../features/tags/plain-tag-text.ts";
-import { repaintTagFieldTrigger, showTagFieldOpen, TAG_REFUSAL_NOTICE, tagPickMemory } from "../../features/tags/plain-tags.ts";
-import { hideTagGhost, maybeAutoTagShortcut, scheduleUntaggedScan, tagEveryMention, tagGhost, tagGhostKeys, tagOneOccurrence, updateTagGhost } from "../../features/tags/production-tags.ts";
+import { repaintTagFieldTrigger } from "../../features/tags/plain-tags.ts";
+import { hideTagGhost, maybeAutoTagShortcut, scheduleUntaggedScan, tagGhost, tagGhostKeys, updateTagGhost } from "../../features/tags/production-tags.ts";
 import type { SharedTagChange, SharedTagChangeResult, TypedTagPick } from "../../features/tags/ports.ts";
 import { typedTagListKeydown } from "../../features/common/tag-completion-keys.ts";
 import { startSharedTagDraft } from "../../features/tags/shared-tag-draft.ts";
-import { openTagField } from "../../features/tags/tag-field.ts";
-import type { TagFieldHandle, TagFieldPick } from "../../features/tags/tag-field.ts";
 import { undoGesture } from "../../features/undo/routes.ts";
 import { migrateRows } from "../document-ports.ts";
 import { scriptCellOf } from "../richtext.ts";
 import type { NativeWriterEdit } from "../../adapters/collab/native/writer-edit.ts";
 import type { NativeEditorRecords } from "./native-shared-records.ts";
 import { htmlWithEmojiText, pasteSharedPictureCaption, readSharedCellPaste, separatePastedPlaces, sharedPastedRecords, writeSharedTextCopy, writeSharedTextCut, writeSharedWriterCut } from "./native-shared-clipboard.ts";
+import { nativeAnchors } from "./native-anchors.ts";
 import { mountEmptyWriter } from "./native-empty-writer.ts";
 import { guardUnload } from "../startup/page-lifetime.ts";
 import { besideCaret, caretHasLeft, composedChange, composedWord, isUnchanged } from "./native-composed-word.ts";
@@ -73,7 +65,6 @@ import { focusMemory, paintGuard, rowDrag } from "./editor-owners.ts";
 import type { NativeTextSurface } from "./native-narration-surfaces.ts";
 import { awaitsNativeCaret } from "./native-switch-caret.ts";
 import { documentReader } from "./ports/document.ts";
-import { productionOwner } from "./ports/production.ts";
 import { currentPlainTags } from "./plain-tags.ts";
 import { notices } from "./ports/effects.ts";
 import { NATIVE_REMOVED_TYPING, NATIVE_SPLIT_TYPING } from "./ports/shared-command-notices.ts";
@@ -87,6 +78,7 @@ import { historyAllowed, sharedUndoRoute } from "./undo.ts";
 import { repaintWriterAfterPublish, stepWriterHistory, writerControls, writerFlowPorts } from "./writer.ts";
 import { currentWhoList } from "./who-list.ts";
 import { withPastedPictures, writerEditPlan } from "./native-writer-edit.ts";
+import { createVisualTagField } from "./native-tag-field.ts";
 import { createWriterPaste } from "./native-writer-paste.ts";
 import { spansFlowBlocks, startRangeComposition, typeOverBlocks } from "./native-range-composition.ts";
 
@@ -292,13 +284,15 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
   let lastWrite: number | null = null;
   let stopWriterPaint: (() => void) | null = null;
   let closeLink: (() => void) | null = null;
-  let tagField: {
-    readonly beat: string;
-    readonly cell: HTMLElement;
-    readonly handle: TagFieldHandle;
-    readonly restore: () => void;
-    readonly repaint: () => void;
-  } | null = null;
+  const { nativeRange, shownVisualSelection } = nativeAnchors(native);
+  const tagField = createVisualTagField({ native, session, now, publish, refuse: refuseCommand, admissionRefusal,
+    selectedText: cell => structureCaret(cell, true, true, true),
+    ready: () => {
+      typedTag.cancel();
+      if (!stopped && !draft?.composing) return true;
+      beforePress();
+      return false;
+    } });
   const typedTag = startSharedTagDraft<NativeTextRange, NativeUndoSelectionInput>({
     document: { current: () => enterSharedDocument(native.document()) },
     text: textServices,
@@ -310,7 +304,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     },
     trackPeerSelection: native.trackVisualPeerSelection,
     prepareEdit: structureCaret,
-    onAccepted: labelVisual
+    onAccepted: tagField.labelVisual
   });
   let headingComposition: { readonly emptyRange?: FlowRange; readonly id: string; readonly range: NativeTextRange; readonly before: NativeUndoSelectionInput;
     readonly heading: Element; readonly caret: number; word?: ComposedWord | null } | null = null;
@@ -507,21 +501,6 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       },
       dispose: stop
     };
-  }
-
-  function nativeRange(column: "visual" | "narration", beat: string, from: number, to = from): NativeTextRange | null {
-    const caret = column === "visual" ? native.visualCaret : native.narrationCaret;
-    const start = caret(beat, from, from !== to), end = to === from ? start : caret(beat, to);
-    if (!start || !end || start.beat !== end.beat) return null;
-    const result = native.commands.anchorText({ beat: start.beat, cell: column }, start.offset, end.offset);
-    return result.kind === "anchored" ? result.range : null;
-  }
-
-  function shownVisualSelection(selection: NativeUndoSelection | null, beat: string) {
-    if (!selection) return null;
-    const anchor = native.visualPoint(selection.anchor.target.beat, selection.anchor.offset);
-    const head = native.visualPoint(selection.head.target.beat, selection.head.offset);
-    return anchor?.row === beat && head?.row === beat ? { from: anchor.offset, to: head.offset } : null;
   }
 
   function refuseCommand(reason: string): void {
@@ -1522,190 +1501,6 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     });
   }
 
-  function labelVisual(beat: string, from: number, to: number, label: NativeVisualLabel, landing: number, before: NativeUndoSelectionInput): boolean {
-    const range = nativeRange("visual", beat, from, to);
-    if (!range) { refuseCommand(UNSUPPORTED); return false; }
-    const step = native.commands.labelVisual.withSelection(before, range, label);
-    if (step.result.kind === "refused") { refuseCommand(step.result.reason); return false; }
-    const after = nativeRange("visual", beat, landing);
-    if (after) step.recordAfter(after);
-    publish();
-    const updated = visualTextSurface.cell(beat);
-    if (updated) visualTextSurface.place(updated, beat, landing, landing, false);
-    return true;
-  }
-
-  function closeTagField(restore: boolean): void {
-    const open = tagField;
-    if (!open) return;
-    tagField = null;
-    open.handle.close(false);
-    showTagFieldOpen(visualTextSurface.cell(open.beat) ?? open.cell, null);
-    if (restore) open.restore();
-  }
-
-  function otherMentions(model: readonly Run[], words: string, from: number, to: number): number {
-    const media = holdsMedia(model);
-    const counted = tagOccurrences(model, words).some(span => span.from >= from && span.to <= to && (media || span.from === from));
-    return Math.max(0, (native.captureTagMentions(native.document().rows, words)?.hits ?? 0) - (counted ? 1 : 0));
-  }
-
-  // why: a ruled label's words are its name and names stop at 80 characters, so a cut would drop the rest
-  function nameTooLong(cat: TagFieldPick["cat"], words: string, shown: string): boolean {
-    if (!isRuledTagCategory(cat) || Array.from(words).length <= 80 || tagPickOutcome(cappedText(words, 80), cat, shown) === "rewrite") return false;
-    notices.show("That is too long to be a tag's name.", "warn");
-    return true;
-  }
-
-  function applyEverywhere(pick: TagFieldPick, name: string, words: string, beat: string, at: number | null): boolean {
-    const shown = registryEntryOf(native.document(), pick.cat, name)?.name || name;
-    if (nameTooLong(pick.cat, words, shown)) return false;
-    closeTagField(false);
-    let after = at;
-    const hits = tagEveryMention(words, pick.cat, name, at === null ? undefined : {
-      rowId: beat, field: "visualText", before: at,
-      after: (cell, before) => {
-        after = endAfterTaggingAll(cell, words, before, pick.cat, shown);
-        return after;
-      }
-    });
-    const fresh = visualTextSurface.cell(beat), caret = hits ? after : at;
-    if (fresh && caret !== null) visualTextSurface.place(fresh, beat, caret, caret, false);
-    return true;
-  }
-
-  function pickVisualTag(cell: HTMLElement): void {
-    closeTagField(false);
-    typedTag.cancel();
-    if (stopped || draft?.composing) { beforePress(); return; }
-    const change = currentPlainTags()?.openSharedChange(cell);
-    if (change !== undefined) {
-      if (change) notices.show(TAG_REFUSAL_NOTICE[change], "warn");
-      return;
-    }
-    const caret = structureCaret(cell, true, true, true);
-    if (!caret) return;
-    let selected = caret;
-    const collapsed = caret.offset === caret.endOffset;
-    if (collapsed) {
-      const word = tagWordAtCaret(scriptCellOf(caret.html ?? ""), caret.offset);
-      if (word === "link") { notices.show(TAG_REFUSAL_NOTICE.link, "warn"); return; }
-      if (!word || word === "tagged") { session.refuse(UNSUPPORTED); return; }
-      setCellSelection(cell, word.from, word.to);
-      const picked = structureCaret(cell, true, true, true);
-      if (!picked?.range && !picked?.joined) {
-        const fresh = visualTextSurface.cell(caret.beat);
-        if (fresh) visualTextSurface.place(fresh, caret.beat, caret.offset, caret.offset, false);
-        return;
-      }
-      selected = picked;
-    }
-    const { beat, offset, endOffset, html, range, backward } = selected;
-    // why: words across joined members are tagged as one through the joined-range write, as Tag all mentions does
-    const across = !range && selected.joined ? native.captureJoinedRange(beat, true, offset, endOffset) : null;
-    if (!range && !across) { session.refuse(UNSUPPORTED); return; }
-    const model = scriptCellOf(html ?? "");
-    const phrase = plainTagPhrase(projection(model).slice(offset, endOffset));
-    if (!phrase || sliceCell(model, offset, endOffset).some(run => run.atom || run.marks.href)) {
-      session.refuse(UNSUPPORTED);
-      return;
-    }
-    const unchanged = range && native.captureTextIdentity(range);
-    const liveSelection = () => {
-      const at = across?.locate();
-      if (across) return at ? { from: at.start, to: at.end } : null;
-      return range && unchanged?.() ? shownVisualSelection(native.resolveTextSelection(range), beat) : null;
-    };
-    const back = collapsed ? caret.before : null;
-    const from = offset + phrase.lead, to = endOffset - phrase.trail;
-    if (sliceCell(model, from, to).some(run => run.marks.tag)) { notices.show(TAG_REFUSAL_NOTICE["tag-selection"], "warn"); return; }
-    const runs = new Map<string, string>();
-    const wordsFor = (name: string): string => {
-      const known = runs.get(name);
-      if (known !== undefined) return known;
-      const run = nameRunAround(model, from, to, name);
-      const shown = run ? projection(model).slice(run.from, run.to) : phrase.text;
-      runs.set(name, shown);
-      return shown;
-    };
-    const marked = () => {
-      const fresh = visualTextSurface.cell(beat), live = liveSelection();
-      return fresh && live ? cellRange(fresh, Math.min(live.from, live.to), Math.max(live.from, live.to)) : null;
-    };
-    const saved = cellRange(cell, offset, endOffset);
-    const caretAtWords = (): void => {
-      const fresh = visualTextSurface.cell(beat), at = range && shownVisualSelection(native.resolveTextSelection(range), beat);
-      const end = at ? Math.max(at.from, at.to) : endOffset;
-      if (fresh) visualTextSurface.place(fresh, beat, end, end, false);
-    };
-    const restore = (): void => {
-      const fresh = visualTextSurface.cell(beat);
-      if (!fresh) return;
-      if (back) {
-        const point = shownVisualSelection(native.resolveTextSelection(back), beat);
-        if (point) visualTextSurface.place(fresh, beat, point.from, point.from, false);
-        return;
-      }
-      const live = liveSelection();
-      if (live) visualTextSurface.place(fresh, beat, backward ? live.to : live.from, backward ? live.from : live.to, false);
-      else caretAtWords();
-    };
-    const apply = (pick: TagFieldPick, all: boolean): boolean => {
-      const name = cappedText(pick.name, 80);
-      if (isBlankTagName(name)) { notices.show("Give the label a name first.", "warn"); return false; }
-      const refusal = admissionRefusal();
-      if (refusal) { closeTagField(false); refuseCommand(refusal); return false; }
-      const live = liveSelection();
-      if (all) return applyEverywhere(pick, name, phrase.text, beat, live && Math.max(live.from, live.to) - phrase.trail);
-      const shownHtml = native.document().rows.find(row => row.id === beat)?.visualText;
-      const current = shownHtml === undefined ? null : scriptCellOf(shownHtml);
-      const start = live ? Math.min(live.from, live.to) + phrase.lead : 0, end = live ? Math.max(live.from, live.to) - phrase.trail : 0;
-      if (!live || !current || projection(current).slice(start, end) !== phrase.text || sliceCell(current, start, end).some(run => run.marks.tag)) {
-        closeTagField(false);
-        caretAtWords();
-        notices.show("Those words changed. Select them again.", "warn");
-        return false;
-      }
-      const shown = registryEntryOf(native.document(), pick.cat, name)?.name || name;
-      const run = nameRunAround(current, start, end, shown);
-      const labelFrom = run ? run.from : start, labelTo = run ? run.to : end;
-      const words = projection(current).slice(labelFrom, labelTo);
-      const outcome = tagPickOutcome(words, pick.cat, shown);
-      if (nameTooLong(pick.cat, words, shown)) return false;
-      closeTagField(false);
-      const completion = outcome === "rewrite" ? shown : null;
-      const landing = labelFrom + (completion ?? words).length;
-      if (range) {
-        labelVisual(beat, labelFrom, labelTo, { cat: pick.cat, name: shown, words, completion }, landing, nativeRange("visual", beat, labelTo) ?? range);
-        return true;
-      }
-      if (tagOneOccurrence({ rowId: beat, field: "visualText", words, cellText: projection(current), from: labelFrom, to: labelTo }, pick.cat, name)) {
-        const fresh = visualTextSurface.cell(beat), after = native.document().rows.find(row => row.id === beat)?.visualText;
-        const end = projection(scriptCellOf(after ?? "")).length;
-        if (fresh) visualTextSurface.place(fresh, beat, Math.min(landing, end), Math.min(landing, end), false);
-      }
-      return true;
-    };
-    const viewedEntries = productionOwner().entries as (doc: ReturnType<typeof documentReader.current>) => ReturnType<ProductionIndexOwner["entries"]>;
-    const handle = openTagField(document, {
-      items: () => viewedEntries(documentReader.current()).filter(entry => !isTagPlaceName(entry.name)).map(entry => ({ cat: entry.cat.id, name: entry.name, mentions: entry.mentions.length })),
-      apply,
-      close: restoreSelection => { if (tagField?.handle === handle) closeTagField(restoreSelection); },
-      memory: tagPickMemory(),
-      clock: now
-    }, {
-      words: phrase.text, others: otherMentions(model, phrase.text, from, to), wordsFor,
-      anchor: () => (saved.startContainer.isConnected ? saved : marked())?.getBoundingClientRect() ?? null
-    });
-    if (!handle) return;
-    tagField = { beat, cell, handle, restore, repaint: () => {
-      const fresh = visualTextSurface.cell(beat);
-      if (fresh) showTagFieldOpen(fresh, marked(), true);
-      handle.refresh();
-    } };
-    showTagFieldOpen(cell, saved);
-  }
-
   function paintSoloTag(cell: Element, surface: NativeTextSurface, beat: string, landing: number): boolean {
     if (sharedSession() || !(cell instanceof HTMLElement) || !cell.closest("#rows, .wr-flow-visual-box")) return false;
     const row = native.document().rows.find(item => item.id === beat);
@@ -1805,7 +1600,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
   }
 
   function beforePeerTagPaint() {
-    const field = tagField, opened = typedTag.capturePeerDraft();
+    const repaintField = tagField.beforePeerPaint(), opened = typedTag.capturePeerDraft();
     const list = tagGhost, selection = list && document.getSelection();
     const surface = list && splitNarration.cellAt(list.cellEl) ? splitNarration : visualTextSurface;
     const beat = !placement && list && selection?.isCollapsed && selection.anchorNode === list.node && selection.anchorOffset === list.offset
@@ -1816,7 +1611,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const active = document.activeElement;
     return (doc: ReturnType<typeof native.document>) => {
       repaintTagFieldTrigger();
-      if (field && tagField === field) field.repaint();
+      repaintField();
       if (opened) typedTag.restorePeerPaint(opened, active, doc);
       if (beat && list?.cellEl === active) {
         const cell = surface.cell(beat);
@@ -3305,7 +3100,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         return;
       }
       if (button?.getAttribute("data-cmd") === "tag" && visual instanceof HTMLElement && visual.closest("#rows")) {
-        pickVisualTag(visual);
+        tagField.pickVisualTag(visual);
         return;
       }
       if (button?.getAttribute("data-cmd") === "link" && editableText) { linkText(editableText, button); return; }
@@ -3679,7 +3474,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       () => { if (currentWhoList()?.isOpen()) currentWhoList()?.cancel(); },
       () => { typedTag.cancel(); },
       () => { if (tagGhost && visualTextSurface.cellAt(tagGhost.cellEl)) hideTagGhost(); },
-      () => { closeTagField(false); },
+      () => { tagField.closeTagField(false); },
       () => { closeLink?.(); },
       () => { stopPaint(); },
       () => { restingSelection.dispose(); },
@@ -3712,7 +3507,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     completeBeatTag,
     tagVisual: (cell: Element): boolean => {
       if (!(cell instanceof HTMLElement) || visualTextSurface.cellAt(cell) !== cell) return false;
-      pickVisualTag(cell);
+      tagField.pickVisualTag(cell);
       return true;
     },
     changeTag,
