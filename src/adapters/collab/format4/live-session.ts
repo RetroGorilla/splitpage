@@ -90,6 +90,16 @@ function add(script: LiveScript, index: number, content: Omit<NativeWriterEdit["
   return result.kind === "written" ? { kind: "written", created } as const : refused("text");
 }
 
+// why: a removed heading keeps its place in the stored order, so a beat of that scene returns there, and never
+// above the first scene, where it would stand outside every scene
+function sceneStart({ engine, reader }: LiveScript, scene: string) {
+  const order = reader.outline(), heading = order.findIndex(entry => entry.kind === "heading" && entry.id === scene);
+  if (heading >= 0) return heading + 1;
+  const keys = [...engine.order.ids()], above = new Set(keys.slice(0, Math.max(0, keys.indexOf(headingKey(scene)))));
+  const last = order.findLastIndex(entry => entry.kind === "row" && above.has(beatKey(entry.id)));
+  return last >= 0 ? last + 1 : Math.max(0, order.findIndex(entry => entry.kind === "row"));
+}
+
 const edits: SessionEdits<LiveScript> = {
   applyNativeWriterEdit(script, edit, stamp, body) {
     return available(script) ?? writeFlow(script.engine, script, edit, stamp, body);
@@ -112,14 +122,20 @@ const edits: SessionEdits<LiveScript> = {
     if (denied) return denied;
     if (!saved) return refused("missing");
     const order = script.reader.outline(), { left, right, scene } = saved.placement;
-    const after = order.findIndex(entry => entry.kind === "row" && entry.id === left);
-    const before = order.findIndex(entry => entry.kind === "row" && entry.id === right);
-    const heading = order.findIndex(entry => entry.kind === "heading" && entry.id === scene);
+    const start = scene === null ? 0 : sceneStart(script, scene);
+    const known = scene === null ? order[0]?.kind === "row" : script.engine.order.winner.has(headingKey(scene));
+    const sceneAt = (at: number) => order.slice(0, at).findLast(entry => entry.kind === "heading")?.id;
+    // why: a neighbour that has since moved to another scene would take the beat out of its own
+    const beside = (id: string | null) => {
+      const at = order.findIndex(entry => entry.kind === "row" && entry.id === id);
+      return known && sceneAt(at) !== sceneAt(start) ? -1 : at;
+    };
+    const after = beside(left), before = beside(right);
     const writes: (() => void)[] = [];
     let beat;
     try { beat = planNativeSavedRecords(script, saved, writes); } catch { return refused("stored"); }
     const { narration, visual, fields } = beat;
-    return add(script, after >= 0 ? after + 1 : before >= 0 ? before : heading + 1, { narration, visual, fields }, undefined, undefined, writes);
+    return add(script, after >= 0 ? after + 1 : before >= 0 ? before : start, { narration, visual, fields }, undefined, undefined, writes);
   },
   splitNativeVisual(script, id, expected, shownFrom, shownTo, stamp) {
     const denied = available(script);
