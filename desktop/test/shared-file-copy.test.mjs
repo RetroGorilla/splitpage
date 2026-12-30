@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { readSharedScriptCatalogueEntry, readSharedScriptIdentity } from "../../shared/shared-script.ts";
-import { SILENT_DRIVES, cutOffDrive, slowDrive } from "./support.mjs";
+import { NO_NUMBERS, SILENT_DRIVES, cutOffDrive, fileNumbers, otherServerName, slowDrive } from "./support.mjs";
 
 const require = createRequire(import.meta.url);
 const { createSharedFileCopies } = require("../shared-file-copy.ts");
@@ -575,6 +575,169 @@ for (const mode of ["new", "export"]) {
     assert.deepEqual(await readFile(picked), copy);
   });
 }
+
+const otherKey = identity.deployment + "/second-script";
+
+async function twoScripts(t) {
+  const h = await setup(t);
+  const share = join(h.root, "share"), mapped = join(h.root, "mapped");
+  await mkdir(share);
+  symlinkSync(share, mapped, "junction");
+  const second = { ...h.record, script: "second-script", absPath: join(h.root, "Second.splitpage"), docId: "d" + "c".repeat(32) };
+  assert.ok(await h.store.write(state => { state.sharedFileCopies = [h.record, second]; }));
+  const target = join(share, "New copy.splitpage"), through = join(mapped, "New copy.splitpage");
+  return { ...h, share, mapped, target, through, first: h.body("First", anotherId), later: h.body("Second", anotherId) };
+}
+
+for (const mode of ["new", "export"]) for (const existed of [false, true]) {
+  const chosen = existed ? "a file both chose to replace" : "one new file";
+
+  for (const late of ["real name", "text and real name"]) {
+    test(`${mode} does not replace ${chosen} that another script finished while its ${late} was late`, async t => {
+      const h = await twoScripts(t);
+      if (existed) await writeFile(h.target, "Replaced on purpose");
+      const service = h.reopen(), waiting = Promise.withResolvers(), proceed = Promise.withResolvers();
+      const held = late === "real name" ? "realpath" : "readFile", answer = fsp[held];
+      t.after(() => { fsp[held] = answer; });
+      fsp[held] = async (given, ...rest) => {
+        if (given === h.through) { waiting.resolve(); await proceed.promise; }
+        return answer(given, ...rest);
+      };
+      const second = service.write(otherKey, h.later, 0, mode, anotherId, async () => h.through);
+      await waiting.promise;
+      assert.equal((await service.write(key, h.first, 0, "export", anotherId, async () => h.target)).kind, "file-copy-written");
+      proceed.resolve();
+      assert.deepEqual(await second, unavailable);
+      assert.deepEqual(await readFile(h.target), h.first);
+      assert.equal((await service.write(otherKey, h.later, 0, mode, anotherId, async () => h.through)).kind, "file-copy-written", "picked again, it is replaced as asked");
+      assert.deepEqual(await readFile(h.target), h.later);
+    });
+  }
+
+  test(`${mode} does not write ${chosen} that another script is writing under another server name`, async t => {
+    const h = await twoScripts(t);
+    if (existed) await writeFile(h.target, "Replaced on purpose");
+    otherServerName(t, h.mapped);
+    const asked = Promise.withResolvers(), proceed = Promise.withResolvers();
+    let checks = 0;
+    const service = createSharedFileCopies(h.store, h.files, async () => {
+      if (checks++ === 0) { asked.resolve(); await proceed.promise; }
+      return false;
+    });
+    const first = service.write(key, h.first, 0, "export", anotherId, async () => h.target);
+    await asked.promise;
+    const second = await service.write(otherKey, h.later, 0, mode, anotherId, async () => h.through);
+    proceed.resolve();
+    assert.equal((await first).kind, "file-copy-written");
+    assert.deepEqual(second, unavailable);
+    assert.deepEqual(await readFile(h.target), h.first);
+  });
+}
+
+for (const mode of ["new", "export"]) {
+  test(`${mode} keeps an outside edit to the chosen file made while its first real name is late`, async t => {
+    const h = await twoScripts(t), outside = h.body("Outside edit");
+    await writeFile(h.target, "Replaced on purpose");
+    const drive = Object.assign(slowDrive(t, h.mapped), { asleep: true });
+    drive.onLate = () => writeFile(h.target, outside);
+    assert.deepEqual(await h.reopen().write(key, h.first, 0, mode, anotherId, async () => h.through), unavailable);
+    assert.deepEqual(await readFile(h.target), outside);
+  });
+
+  test(`${mode} writes two files with one name in two folders at the same time`, async t => {
+    const h = await twoScripts(t);
+    const elsewhere = join(h.root, "New copy.splitpage"), service = h.reopen();
+    const results = await Promise.all([
+      service.write(key, h.first, 0, mode, anotherId, async () => h.target),
+      service.write(otherKey, h.later, 0, mode, anotherId, async () => elsewhere)
+    ]);
+    assert.deepEqual(results.map(result => result.kind), ["file-copy-written", "file-copy-written"]);
+    assert.deepEqual([await readFile(h.target), await readFile(elsewhere)], [h.first, h.later]);
+  });
+}
+
+async function underTwoServerNames(t) {
+  const h = await setup(t), other = join(h.root, "other-server");
+  symlinkSync(h.root, other, "junction");
+  otherServerName(t, other);
+  return { ...h, other, picked: join(other, "Pilot.splitpage"), copy: h.body("Current script", anotherId) };
+}
+
+for (const mode of ["new", "export"]) {
+  for (const sameBytes of [false, true]) {
+    test(`${mode} refuses the original${sameBytes ? " with the same bytes" : ""} through another server name`, async t => {
+      const h = await underTwoServerNames(t), held = sameBytes ? h.copy : h.body("External edit");
+      await writeFile(h.absPath, held);
+      assert.deepEqual(await h.reopen().write(key, h.copy, 0, mode, anotherId, async () => h.picked), unavailable);
+      assert.deepEqual(await readFile(h.absPath), held);
+      assert.deepEqual(h.store.read().sharedFileCopies, [h.record]);
+    });
+  }
+
+  test(`${mode} replaces a different file through another server name`, async t => {
+    const h = await underTwoServerNames(t), picked = join(h.other, "Different.splitpage");
+    await writeFile(picked, "Replaced on purpose");
+    assert.equal((await h.reopen().write(key, h.copy, 0, mode, anotherId, async () => picked)).kind, "file-copy-written");
+    assert.deepEqual(await readFile(join(h.root, "Different.splitpage")), h.copy);
+  });
+
+  test(`${mode} refuses the original through another server name when another program replaces it while the two are compared`, async t => {
+    const h = await underTwoServerNames(t), external = h.body("External edit");
+    let replaced = false;
+    fileNumbers(t, async given => {
+      if (given !== h.absPath || replaced) return {};
+      replaced = true;
+      await writeFile(join(h.root, "incoming"), external);
+      await rename(join(h.root, "incoming"), h.absPath);
+      return {};
+    });
+    assert.deepEqual(await h.reopen().write(key, h.copy, 0, mode, anotherId, async () => h.picked), unavailable);
+    assert.ok(replaced);
+    assert.deepEqual(await readFile(h.absPath), external);
+  });
+
+  test(`${mode} treats a recorded copy whose file number never comes like one on a silent drive`, async t => {
+    const h = await underTwoServerNames(t), before = await readFile(h.absPath);
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    fileNumbers(t, async given => {
+      if (given !== h.absPath) return {};
+      await new Promise(resolve => setImmediate(resolve));
+      t.mock.timers.tick(1000);
+      return new Promise(() => {});
+    });
+    assert.deepEqual(await h.reopen().write(key, h.copy, 0, mode, anotherId, async () => h.picked), maybeOriginal);
+    assert.deepEqual(await readFile(h.absPath), before);
+  });
+
+  for (const [what, change] of [...NO_NUMBERS, ["one number for every file", () => ({ dev: 7n, ino: 7n })]]) {
+    test(`${mode} replaces another file on a server that reports ${what}, and an ordinary save goes through`, async t => {
+      const h = await setup(t), picked = join(h.root, "Older.splitpage"), copy = h.body("Current script", anotherId);
+      await writeFile(picked, h.body("An older copy"));
+      fileNumbers(t, change);
+      const service = h.reopen(), edited = h.body("Peer edit");
+      assert.equal((await service.write(key, edited, 0, "check", docId, h.neverPick)).kind, "file-copy-written");
+      assert.equal((await service.write(key, copy, 0, mode, anotherId, async () => picked)).kind, "file-copy-written");
+      assert.deepEqual(await readFile(picked), copy);
+      assert.deepEqual(await readFile(h.absPath), edited);
+    });
+  }
+}
+
+test("an export refuses the original through a second real server name for this computer", async t => {
+  const h = await setup(t);
+  const under = server => "\\\\" + server + "\\" + h.root.replace(":", "$");
+  if (process.platform !== "win32" || !await fsp.stat(under("localhost")).catch(() => null)) return t.skip("no administrative share here");
+  const record = { ...h.record, absPath: join(under("localhost"), "Pilot.splitpage") };
+  assert.ok(await h.store.write(state => { state.sharedFileCopies = [record]; }));
+  const service = h.reopen(), copy = h.body("Current script", anotherId), before = await readFile(h.absPath);
+  for (const picked of [join(under("127.0.0.1"), "Pilot.splitpage"), h.absPath]) for (const mode of ["new", "export"]) {
+    assert.deepEqual(await service.write(key, copy, 0, mode, anotherId, async () => picked), unavailable);
+  }
+  assert.deepEqual(await readFile(h.absPath), before);
+  const other = join(under("127.0.0.1"), "Other.splitpage");
+  assert.equal((await service.write(key, copy, 0, "export", anotherId, async () => other)).kind, "file-copy-written");
+  assert.deepEqual(await readFile(join(h.root, "Other.splitpage")), copy);
+});
 
 test("an ordinary save of the recorded copy still goes through when its real name is late", async t => {
   const h = await setup(t);

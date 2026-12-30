@@ -64,6 +64,12 @@ async function diskPathOf(given: string): Promise<DiskPath> {
   catch { return { real: given, isNew, found: false }; }
 }
 
+// why: a server may report no number or zero, which proves nothing, so such files are told apart by name alone
+async function fileNumber(absPath: string): Promise<string | null> {
+  const { dev, ino } = await fsp.stat(absPath, { bigint: true });
+  return dev && ino ? dev + ":" + ino : null;
+}
+
 async function inTime<T>(answer: Promise<T>): Promise<T | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -134,15 +140,23 @@ function createFileKeys(platform: string = process.platform, mountFolders: reado
     } catch { return null; }
   }
 
-  async function readAnswered(absPath: string): Promise<{ keys: string[]; answered: boolean }> {
+  async function readAnswered(absPath: string): Promise<{ keys: string[]; answered: boolean; number?: string }> {
     const given = path.resolve(absPath);
     // why: a read on a silent drive holds a file thread until it ends, so asking again must not start another
     const disk = openReads.get(given) ?? diskPathOf(given).finally(() => openReads.delete(given));
     openReads.set(given, disk);
-    const [found, answered] = await Promise.all([
-      inTime(disk), inTime(disk.then(({ found, isNew }) => found || (isNew && isGone(given, mountFolders))))
-    ]);
-    return { keys: found ? keysOf(given, found) : known(given), answered: answered === true };
+    const reported: { number?: string } = {};
+    const answer = disk.then(async ({ found, isNew }) => {
+      if (!found) return isNew && isGone(given, mountFolders);
+      try {
+        const number = await fileNumber(given);
+        if (number) reported.number = number;
+        return true;
+      }
+      catch (error) { return (error as NodeJS.ErrnoException | null)?.code === "ENOENT"; }
+    });
+    const [found, answered] = await Promise.all([inTime(disk), inTime(answer)]);
+    return { keys: found ? keysOf(given, found) : known(given), answered: answered === true, ...reported };
   }
 
   async function read(absPath: string): Promise<string[]> {
@@ -154,6 +168,17 @@ function createFileKeys(platform: string = process.platform, mountFolders: reado
   async function readWithoutLimit(absPath: string): Promise<string[]> {
     const given = path.resolve(absPath);
     return keysOf(given, await diskPathOf(given));
+  }
+
+  async function numberOf(absPath: string): Promise<string | null> {
+    try { return await fileNumber(absPath); } catch { return null; }
+  }
+
+  // why: a file that does not exist yet has no number, so its folder's number and its name stand for it
+  async function placeOf(absPath: string): Promise<string | null> {
+    const folder = await numberOf(path.dirname(absPath));
+    const name = path.basename(absPath);
+    return folder && folder + "/" + (platform === "win32" || platform === "darwin" ? name.toLowerCase() : name);
   }
 
   function keysOf(given: string, found: DiskPath): string[] {
@@ -169,7 +194,7 @@ function createFileKeys(platform: string = process.platform, mountFolders: reado
     return first.some((key) => second.includes(key));
   }
 
-  return { known, reached, resolveFile, read, readAnswered, readWithoutLimit, same };
+  return { known, reached, resolveFile, read, readAnswered, readWithoutLimit, numberOf, placeOf, same };
 }
 
 type FileKeys = ReturnType<typeof createFileKeys>;

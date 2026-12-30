@@ -25,8 +25,9 @@ function scriptKey(record: SharedFileRecord): string {
 }
 
 function createSharedFileCopies(store: Store, files: Registry, occupied: (absPath: string) => Promise<boolean>,
-  fileKeys: Pick<FileKeys, "known" | "read" | "readAnswered" | "readWithoutLimit"> = createFileKeys()) {
+  fileKeys: Pick<FileKeys, "known" | "read" | "readAnswered" | "readWithoutLimit" | "numberOf" | "placeOf"> = createFileKeys()) {
   const busyKeys = new Map<string, readonly string[]>();
+  const landedSincePick = new Map<string, string[]>();
   const busyScripts = new Map<string, Promise<void>>();
   const conflicts = new Map<string, string | null>();
   const pendingFingerprints = new Map<string, string>();
@@ -51,9 +52,31 @@ function createSharedFileCopies(store: Store, files: Registry, occupied: (absPat
     return forPath(alias)?.docId === record.docId;
   }
 
+  function readRecords() {
+    return Promise.all(records().map(async record => ({ record, ...await fileKeys.readAnswered(record.absPath) })));
+  }
+
   async function readIdentities(): Promise<SharedFileRecord[]> {
-    const read = await Promise.all(records().map(async record => ({ record, ...await fileKeys.readAnswered(record.absPath) })));
-    return read.filter(({ answered }) => !answered).map(({ record }) => record);
+    return (await readRecords()).filter(({ answered }) => !answered).map(({ record }) => record);
+  }
+
+  // why: some servers report one number for many files, so equal numbers count only while the two hold the same bytes
+  async function holdSameBytes(absPath: string, recordedPath: string): Promise<boolean> {
+    const before = await fingerprint(absPath), theirs = await fingerprint(recordedPath);
+    return theirs === before || await fingerprint(absPath) !== before;
+  }
+
+  // why: one file on a share has another real name under each server name, and only its volume and file number agree
+  async function compareWithRecords(absPath: string): Promise<{ kept: boolean; unanswered: SharedFileRecord[] }> {
+    const before = await fileKeys.numberOf(absPath);
+    const read = await readRecords();
+    // why: a save that replaces the file between two reads gives it a new number, so either one may match
+    const numbers = [before, await fileKeys.numberOf(absPath)];
+    let kept = false;
+    for (const { record, number } of read) {
+      if (number && numbers.includes(number) && await holdSameBytes(absPath, record.absPath)) kept = true;
+    }
+    return { kept, unanswered: read.filter(({ answered }) => !answered).map(({ record }) => record) };
   }
 
   // why: with an original's drive silent, only the chosen file's own name and text can show that it may be that original
@@ -62,13 +85,14 @@ function createSharedFileCopies(store: Store, files: Registry, occupied: (absPat
       keys.some(key => path.basename(key).toLowerCase() === path.basename(absPath).toLowerCase()));
   }
 
-  async function mayBeOriginal(absPath: string): Promise<boolean> {
-    if (!KEPT_COPY_NAME.test(absPath) || !records().length || recorded(absPath)) return false;
+  async function mayBeOriginal(absPath: string): Promise<"kept" | "maybe" | null> {
+    if (!KEPT_COPY_NAME.test(absPath) || !records().length || recorded(absPath)) return null;
     const keys = await fileKeys.readWithoutLimit(absPath);
-    const unanswered = await readIdentities();
-    if (!unanswered.length) return false;
-    try { return mayBeOneOf(unanswered, keys, await contentOf(absPath)); }
-    catch { return true; }
+    try {
+      const { kept, unanswered } = await compareWithRecords(absPath);
+      if (kept) return "kept";
+      return unanswered.length && mayBeOneOf(unanswered, keys, await contentOf(absPath)) ? "maybe" : null;
+    } catch { return "maybe"; }
   }
 
   async function contentOf(absPath: string): Promise<Buffer | null> {
@@ -141,15 +165,21 @@ function createSharedFileCopies(store: Store, files: Registry, occupied: (absPat
       if (!absPath || !path.isAbsolute(absPath)) return unavailable;
       // why: the remembered real name may be out of date, so before the wait only the name as written can refuse
       if (newFile && recorded(absPath)) return unavailable;
+      const landed: string[] = [];
+      if (newFile) landedSincePick.set(name, landed);
+      // why: the person agreed to replace what the file held when they picked it, not what lands there during the waits below
+      const atPick = newFile ? await contentOf(absPath) : null;
       // why: another name can lead to the original, which a new copy or an export must never replace
       const keys = await (newFile ? fileKeys.readWithoutLimit(absPath) : fileKeys.read(absPath));
       // why: a drive this path has just woken now gives the original's real name in time too
-      const unanswered = newFile ? await readIdentities() : [];
-      if (newFile && keysReserved(keys)) return unavailable;
-      busyKeys.set(name, keys);
+      const { kept, unanswered } = newFile ? await compareWithRecords(absPath) : { kept: false, unanswered: [] };
+      const place = newFile ? await fileKeys.placeOf(absPath) : null;
+      const reserving = place ? [...keys, place] : keys;
+      if (kept || (newFile && (keysReserved(reserving) || reserving.some(key => landed.includes(key))))) return unavailable;
+      busyKeys.set(name, reserving);
       const taken = await occupied(absPath);
       if (newFile && taken) return unavailable;
-      const held = await contentOf(absPath);
+      const held = newFile ? atPick : await contentOf(absPath);
       if (mayBeOneOf(unanswered, keys, held)) return maybeOriginal;
       const observed = held && fileFingerprint(held);
       const allowed = newFile || observed === (pendingFingerprints.get(name) ?? record.fingerprint) ||
@@ -172,6 +202,7 @@ function createSharedFileCopies(store: Store, files: Registry, occupied: (absPat
             throw newFile ? unavailable : changed;
           }
         });
+        for (const seen of landedSincePick.values()) seen.push(...reserving);
         if (!newFile) pendingFingerprints.set(name, digest);
         // why: the write replaces a link at this path with a file of its own, so its old target is another file now
         await fileKeys.read(absPath);
@@ -202,6 +233,7 @@ function createSharedFileCopies(store: Store, files: Registry, occupied: (absPat
     } catch (error) { return error === changed ? changed : unavailable; }
     finally {
       busyKeys.delete(name);
+      landedSincePick.delete(name);
       busyScripts.delete(name);
       finish();
     }
