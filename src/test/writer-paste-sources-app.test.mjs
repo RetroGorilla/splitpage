@@ -88,7 +88,6 @@ const lost = {
   "a word that is the whole Word review note": ["Do go now", word(labelled.replace("Ask Ann first", "now")), "Do go now"]
 };
 
-// why: Write may paste these as Markdown or as formatting, but it must never lose a word of them
 const headings = {
   "a link whose plain text is its address": [TIDES, copied("Tides"), "Tides"],
   "an address bar's link and page title": [TIDES, `<meta charset='utf-8'>${copied("Tides | Harbour")}`, "Tides | Harbour"],
@@ -103,6 +102,7 @@ const headings = {
   "words with formatting": ["Do go", "Do <b>go</b>", "Do go"]
 };
 
+// why: Write may paste these as Markdown or as formatting, but it must never lose a word of them
 const markdown = {
   "a quote": ["> Do **not** go", "<blockquote><p>Do <strong>not</strong> go</p></blockquote>"],
   "code in a line": ["Do `not` go", "<p>Do <code>not</code> <b>go</b></p>"],
