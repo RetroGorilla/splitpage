@@ -690,6 +690,37 @@ test("an upload under way when this copy's changes arrive is sent again after it
   assert.equal(worker.confirmedOnRelay(refs), true);
 });
 
+test("a refusal before and one after this copy's changes arrive share one more try", async t => {
+  const { reconnected, relay, pass, uploads } = await fullScript(t);
+  const refuse = relay.reply, held = eventResult<Response>();
+  let puts = 0;
+  relay.reply = () => ++puts === 2 ? held.promise : refuse();
+  const worker = reconnected();
+  await pass(1000);
+  assert.deepEqual(uploads(), ["large", "small"]);
+  worker.changesArrived();
+  await pass(1000);
+  assert.deepEqual(uploads(), []);
+  held.resolve(refuse() as Response);
+  await pass(120_000);
+  assert.deepEqual(uploads(), ["small"]);
+  assert.equal(worker.counts().refused, "in-use-full");
+});
+
+test("a large picture refused early is sent again when the upload under way fits", async t => {
+  const { reconnected, relay, refs, pass, uploads } = await fullScript(t);
+  const refuse = relay.reply, held = eventResult<Response>();
+  let puts = 0;
+  relay.reply = () => ++puts === 1 ? refuse() : puts === 2 ? held.promise : new Response(null, { status: 201 });
+  const worker = reconnected();
+  await pass(1000);
+  worker.changesArrived();
+  held.resolve(new Response(null, { status: 201 }));
+  await pass(1000);
+  assert.deepEqual(uploads(), ["large", "small", "large"]);
+  assert.equal(worker.confirmedOnRelay(refs), true);
+});
+
 test("a picture refused after this copy's changes arrived is not asked about again", async t => {
   const { reconnected, pass, uploads } = await fullScript(t);
   const worker = reconnected();
