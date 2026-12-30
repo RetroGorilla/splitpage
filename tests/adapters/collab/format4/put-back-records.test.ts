@@ -2,9 +2,11 @@ import "../../../../src/test/_dom.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { TestContext } from "node:test";
+import type * as Y from "yjs";
 import { upgradeNativeToFormat4 } from "../../../../src/adapters/collab/format4/convert.ts";
 import type { NativeSavedBeat } from "../../../../src/adapters/collab/native/pending-edits.ts";
 import type { NativeRegistryChange } from "../../../../src/adapters/collab/native/registry-commands.ts";
+import { mintTagId } from "../../../../src/core/document/tags.ts";
 import { toHtml } from "../../../../src/core/text/html.ts";
 import { withTagStack } from "../../../../src/core/text/runs.ts";
 import { anchor, open, receive, seed, written } from "../native/restore-harness.ts";
@@ -352,6 +354,62 @@ eachWay("a cue, a named person and a shot's place come back with the beat", (t, 
   agree(a, b);
   assert.deepEqual(records(a), before);
 });
+
+for (const own of [true, false]) for (const how of ["merged", "text only when saved"] as const) for (const together of [true, false]) {
+  eachWay(`a shot put back keeps its prop's name when the old name is tagged again, for a prop ${how}, ${own ? "with an id of its own" : "with the id its name gives"}, renamed ${together ? "at the same moment" : "later"}`, (t, person, other) => {
+    const rope = { ...ROPE, id: own ? "t_rope" : mintTagId("prop", "rope"), owner: "", notes: "", status: "needed" };
+    const cable = { ...rope, id: own ? "t_cable" : mintTagId("prop", "cable"), name: "cable" }, item = how === "merged" ? cable : rope;
+    const bytes = upgradeNativeToFormat4(seed({
+      rows: [{ id: "A", audioText: "alpha" }, { id: "B", audioText: "bravo", visualText: visual },
+        { id: "C", audioText: toHtml([{ text: item.name, marks: { tag: "t:prop:" + item.name } }]) }],
+      productionTags: how === "merged" ? [rope, cable] : [rope],
+      brollShots: [{ ...SHOT, owner: "", props: [{ id: rope.id, name: "rope" }] }]
+    }));
+    const a = open(bytes, person.ydoc.clientID), b = open(bytes, other.ydoc.clientID);
+    t.after(a.close);
+    t.after(b.close);
+    const props = (session: RestoreTestSession) => (shot(session, "bs1")?.props ?? []).map(prop => prop?.name);
+    const stored = (session: RestoreTestSession) => {
+      const map = session.ydoc.getMap<Y.Map<Y.Map<Y.Map<unknown>>>>("shots").get("bs1")?.get("props");
+      assert.ok(map);
+      return [...map].flatMap(([key, entry]) => entry.get("removed") ? [] : [key]);
+    };
+    const unrecorded = (session: RestoreTestSession) => stored(session).filter(key => {
+      const record = session.ydoc.getMap<Y.Map<unknown>>("tags").get(key);
+      return !key.startsWith("n:") && (!record || record.get("removed") === true);
+    });
+    if (how !== "merged") remove(b, "tags", rope.id);
+    agree(a, b);
+    const beat = saved(a);
+    if (how === "merged") {
+      change(b, { kind: "set", collection: "tags", ids: [rope.id], fields: { name: "cable" } });
+      remove(b, "tags", String(tag(b, "cable")?.id));
+    }
+    written(b.commands.removeRows(["B"]));
+    remove(b, "shots", "bs1");
+    agree(a, b);
+    // why: words shown with another id than the deleted item's are not where it went, so the merged prop returns as itself
+    const shown = String(tag(b, item.name)?.id), back = how === "merged" && own ? "rope" : item.name;
+    written(a.commands.putBack(beat));
+    if (!together) {
+      agree(a, b);
+      assert.deepEqual([props(a), unrecorded(a)], [[back], []]);
+    }
+    change(b, { kind: "set", collection: "tags", ids: [shown], fields: { name: "hose" } });
+    agree(a, b);
+    const kept = props(a);
+    assert.deepEqual([kept, unrecorded(a)], [[together || back !== item.name ? back : "hose"], []]);
+    written(b.commands.replaceText(anchor(b, 0, 0, "A"), [{ text: item.name, marks: { tag: "t:prop:" + item.name } }]));
+    agree(a, b);
+    assert.deepEqual([props(a), props(b)], [kept, kept]);
+    written(a.commands.undo());
+    agree(a, b);
+    assert.equal(shot(a, "bs1"), undefined);
+    written(a.commands.redo());
+    agree(a, b);
+    assert.deepEqual(unrecorded(a), []);
+  });
+}
 
 eachWay("a line kept on a conflict card keeps its shot, and the beat put back gets its own", (t, person, other) => {
   const at = "2026-12-01T10:00:00.000Z";

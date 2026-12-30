@@ -1062,6 +1062,44 @@ test("a deleted prop that an inner rename renames in the text keeps its new name
   }));
 });
 
+for (const id of ["t_stand", mintTagId("prop", "Lamp stand")]) for (const lower of [true, false]) {
+  test(`a shot stays on an outer tag renamed from inside when its old words are tagged again, for the id ${id}, renamed by the ${lower ? "lower" : "higher"} client`, TIMEOUT, () => {
+    registryCopies((one, two, settle) => {
+      const [left, right] = lower ? [one, two] : [two, one];
+      const undo = openNativeUndo(left);
+      const both = (name: string) => bothCopies(copy => {
+        assert.deepEqual(copy.reader.document().brollShots[0]?.props, [{ id: shownId(copy, name), name }]);
+      }, left, right);
+      try {
+        deleteItem(left, "Lamp stand");
+        settle();
+        written(rename(left, shownId(left, "Lamp"), "Torch"));
+        settle();
+        both("Torch stand");
+        assert.equal(edit(right, { beat: "R2", cell: "visual" }, 0, 0, cells(span("prop", "Lamp stand", "Lamp stand"))).kind, "written");
+        settle();
+        both("Torch stand");
+        registry(right, { kind: "updateTags", tags: [{ cat: "prop", name: "Lamp stand" }], fields: { notes: "brass" } });
+        settle();
+        both("Torch stand");
+        assert.equal(undo.undo().kind, "written");
+        settle();
+        both("Lamp stand");
+        assert.equal(undo.redo().kind, "written");
+        settle();
+        both("Torch stand");
+        written(rename(right, shownId(right, "Torch stand"), "torch stand"));
+        settle();
+        both("torch stand");
+      } finally { undo.destroy(); }
+    }, undefined, registrySource({
+      rows: [{ id: "R1", audioText: "", visualText: span("prop", "Lamp stand", span("prop", "Lamp", "Lamp") + " stand") }, { id: "R2", audioText: "", visualText: " on" }],
+      productionTags: [{ id: "t_lamp", name: "Lamp", cat: "prop" }, { id, name: "Lamp stand", cat: "prop" }],
+      brollShots: [{ id: "bs1", name: "Wide", origin: "list", props: [{ id, name: "Lamp stand" }] }]
+    }), true);
+  });
+}
+
 test("a shot stays on the renamed item when a co-writer undoes deleting the first one", TIMEOUT, () => {
   registryUndoCopies((left, right, settle) => {
     const undo = openNativeUndo(right);
