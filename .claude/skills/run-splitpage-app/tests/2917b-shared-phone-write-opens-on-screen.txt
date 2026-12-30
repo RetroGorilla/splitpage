@@ -1,0 +1,28 @@
+# The same on a shared script: on a phone, Write opens at the beat on screen
+# and leaves Split where it was.
+
+open
+viewport 390 844 mobile
+goto /index.html
+wait window.__splitpageFormats && document.querySelectorAll('#rows .row').length > 0
+eval window.__splitpageFormats.openFile(new File([JSON.stringify({schema:2,title:'Harbour',wordsPerMinute:150,paragraphsDecided:true,rows:Array.from({length:12},(_,i)=>({id:'r'+(i+1),visualText:'Shot '+(i+1),audioText:'Beat '+(i+1)+' is read aloud here, with enough words to take a few lines on a phone screen.',status:'todo',paragraphStart:true}))})],'harbour.splitpage')).then(()=>true)
+wait document.querySelectorAll('#rows > .row').length === 12
+eval window.__sharedTest.enter().then(()=>true)
+wait window.__sharedTest.read().app.rows.length === 12 && document.querySelectorAll('#rows > .row').length === 12
+eval window.W=window.__writerFlowTest; window.rows=()=>[...document.querySelectorAll('#rows > .row')]; window.bar=()=>document.querySelector('.topbar').getBoundingClientRect().bottom
+eval window.read=i=>{const row=rows()[i]; window.scrollBy(0,row.getBoundingClientRect().top-bar()-8); return row.dataset.id}
+eval window.getSelection().removeAllRanges(); document.activeElement.blur(); read(5); true
+still document.querySelector('#rows').getBoundingClientRect().top
+eval window.first=read(5); true
+still document.querySelector('#rows').getBoundingClientRect().top
+eval window.first=read(5); window.was=scrollY; true
+jsclick #btn-write
+wait window.W.on()
+still document.getElementById('writer-scroll').scrollTop
+expect window.W.selection().head.rowId === window.first && window.W.selection().head.offset === 0
+jsclick #wr-close
+wait !window.W.on()
+still scrollY
+expect Math.abs(scrollY - window.was) <= 2
+expect !document.activeElement.closest('#rows')
+expect JSON.stringify(window.__sharedTest.read().app) === JSON.stringify(window.__sharedTest.read().peer)
