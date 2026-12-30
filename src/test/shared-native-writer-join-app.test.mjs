@@ -248,7 +248,9 @@ for (const typed of ["r1", "r2"]) {
     await agree(f);
     assert.equal(app().rows.length, 2);
     assert.equal(app().rows[0].id, "r1");
-    assert.match(app().rows[0].audioText, typed === "r1" ? /^XAlpha <strong>one<\/strong>\. Beta / : /^Alpha <strong>one<\/strong>\.X Beta /);
+    const spaceFirst = f.native.ydoc.clientID < f.peer.ydoc.clientID;
+    assert.match(app().rows[0].audioText, typed === "r1" ? /^XAlpha <strong>one<\/strong>\. Beta /
+      : spaceFirst ? /^Alpha <strong>one<\/strong>\. XBeta / : /^Alpha <strong>one<\/strong>\.X Beta /);
     undoKey();
     await agree(f);
     assert.deepEqual(app().rows.map(row => row.id), ["r1", "r2", "r3"]);
