@@ -66,15 +66,17 @@ export function keptBeat(
   return beat !== -1 ? beat : nonEmptyBeat(kept === -1 ? last : kept, -1);
 }
 
-// why: a co-writer's split or join regroups the beats without changing a word, so each word keeps its index
+// why: a co-writer's split or join changes no word and reorders no surviving beat, so each word keeps its index
 export function onlyRegrouped(
   rowIds: readonly string[],
   rowIdsNow: readonly string[],
   words: readonly { readonly el: Node }[],
   wordsNow: readonly { readonly el: Node }[]
 ): boolean {
-  const ids = new Set(rowIds);
+  const ids = new Set(rowIds), idsNow = new Set(rowIdsNow);
   if (rowIds.length === rowIdsNow.length && rowIdsNow.every((id) => ids.has(id))) return false;
+  const stayed = rowIds.filter((id) => idsNow.has(id)), stayedNow = rowIdsNow.filter((id) => ids.has(id));
+  if (stayed.some((id, i) => id !== stayedNow[i])) return false;
   return words.length === wordsNow.length && words.every((word, i) => word.el.textContent === wordsNow[i]?.el.textContent);
 }
 

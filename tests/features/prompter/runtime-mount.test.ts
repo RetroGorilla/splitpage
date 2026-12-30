@@ -353,11 +353,22 @@ for (const kind of ["split", "join"] as const) for (const beatMode of [false, tr
 
 const first = { id: "a", audioText: "Repeat this." }, twin = { id: "b", audioText: "Repeat this." };
 const twins = [first, twin, { id: "c", audioText: "Then stop." }];
+const second = { step: true, at: 300 };
 const moves = {
-  "moves it above its twin": { list: [twin, first, ...twins.slice(2)], part: { rowsMoved: true }, readout: "Beat A.1 of 3" },
+  "moves it above its twin": {
+    ...second, list: [twin, first, ...twins.slice(2)], part: { rowsMoved: true }, to: 100, readout: "Beat A.1 of 3"
+  },
   "moves it above its twin and splits another": {
-    list: [twin, first, { id: "c", audioText: "Then " }, { id: "new", audioText: "stop." }],
-    part: { rowsMoved: true, rowsInserted: ["new"] }, readout: "Beat A.1 of 4"
+    ...second, list: [twin, first, { id: "c", audioText: "Then " }, { id: "new", audioText: "stop." }],
+    part: { rowsMoved: true, rowsInserted: ["new"] }, to: 100, readout: "Beat A.1 of 4"
+  },
+  "moves its twin above it and joins the next beat into it": {
+    step: false, at: 100, list: [twin, { id: "a", audioText: "Repeat this. Then stop." }],
+    part: { rowsMoved: true, rowsRemoved: ["c"] }, to: 300, readout: "Beat A.2 of 2"
+  },
+  "moves a beat with other words above it and splits another": {
+    ...second, list: [...twins.slice(2), { id: "a", audioText: "Repeat " }, { id: "new", audioText: "this." }, twin],
+    part: { rowsMoved: true, rowsInserted: ["new"] }, to: 500, readout: "Beat A.4 of 4"
   }
 };
 
@@ -368,11 +379,11 @@ for (const [name, move] of Object.entries(moves)) for (const beatMode of [false,
     t.mock.method(globalThis, "requestAnimationFrame", () => 1);
     try {
       runtime.openPrompter();
-      if (beatMode) runtime.stepBeat(1);
-      scroller.scrollTop = 300;
+      if (beatMode && move.step) runtime.stepBeat(1);
+      scroller.scrollTop = move.at;
       runtime.setPrompterPlaying(playing);
       change(move.list, move.part);
-      assert.equal(scroller.scrollTop, 100);
+      assert.equal(scroller.scrollTop, move.to);
       assert.equal(runtime.playing(), playing);
       if (beatMode) assert.equal(document.getElementById("pp-scene-readout")?.textContent, move.readout);
     } finally { runtime.dispose(); }
