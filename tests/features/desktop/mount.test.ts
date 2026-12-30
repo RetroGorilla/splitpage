@@ -7,7 +7,7 @@ import { startDesktopView } from "../../../src/features/desktop/desktop.ts";
 import { desktopActions } from "../../../src/features/desktop/actions.ts";
 import type { DesktopMount, DesktopPorts, DesktopOpening } from "../../../src/features/desktop/ports.ts";
 import type { DesktopOpenedFile, DesktopReassign, DesktopRestoreNotice } from "../../../src/application/desktop/shell.ts";
-import { fakeNotices, fakeScreen } from "../fakes.ts";
+import { fakeEntry, fakeNotices,fakeScreen } from "../fakes.ts";
 import { migrateRows } from "../../../src/core/migrate.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
 
@@ -54,7 +54,7 @@ function harness(start: { running?: boolean; intent?: string; doc?: boolean } = 
   const notices = fakeNotices();
   const flushDraft = (request: { readonly keep: boolean }) => { log.push("flush:" + request.keep); return "flushed"; };
   const ports: DesktopPorts = {
-    entry: { before: () => null },
+    entry: fakeEntry(),
     opening: { track: work => work(), protect: () => () => null },
     running: () => state.running,
     shell: () => (state.running ? shell : null),
@@ -129,7 +129,7 @@ test("words are protected from the moment the shell starts reading the file, unl
     const taken: string[] = [], passed: unknown[] = [];
     let refusing = blocked;
     const mounted = mount({ ...h.ports,
-      entry: { before: () => refusing ? { refused: "buffer-composition" } : null },
+      entry: fakeEntry(() => refusing ? { refused: "buffer-composition" } : null),
       opening: { ...h.ports.opening, protect: () => { const name = "protection " + (taken.length + 1); taken.push(name); return Object.assign(() => null, { label: name }); } },
       documents: { open: async (opening) => { passed.push((opening.protection as unknown as { label: string }).label); return true; } } });
     try {
@@ -170,7 +170,7 @@ test("a file the shell could not read is reported and settles the handed documen
 
 test("C8 refused desktop open-with settles the handoff before creating a handle or reading", async () => {
   page(); const h = harness();
-  const mounted = mount({ ...h.ports, entry: { before: () => ({ refused: "buffer-composition" }) },
+  const mounted = mount({ ...h.ports, entry: fakeEntry(() => ({ refused: "buffer-composition" })),
     makeHandle: () => { assert.fail("refused open created a handle"); } });
   try {
     mounted.initDesktop(); h.log.length = 0;

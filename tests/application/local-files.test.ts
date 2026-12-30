@@ -11,7 +11,7 @@ import type { FileWriteInFlight } from "../../src/application/save/save-state.ts
 import { createDocumentLocation } from "../../src/application/location/document-location.ts";
 import { migrateRows } from "../../src/core/migrate.ts";
 import { fakeMigration } from "../core/migrate-ports.ts";
-import { fakeNotices } from "../features/fakes.ts";
+import { fakeEntry, fakeNotices } from "../features/fakes.ts";
 import { MAY_EDIT } from "./plan-views.ts";
 import { mountSaveRecovery } from "../../src/features/file-menu/mount.ts";
 import { viewHarness } from "../features/view-harness.ts";
@@ -30,7 +30,7 @@ function harness() {
   const tickets = createOpeningTickets(operations, () => state.changes, () => {}, () => new AbortController());
   const ports: LocalFilesOwnerPorts = {
     opening: { track: work => work(), ...tickets },
-    entry: { before: () => null },
+    entry: fakeEntry(),
     capability: MAY_EDIT,
     document: { current: () => doc },
     session: { epoch: () => state.epoch, noteAbsorbedDirty: (kind) => { log.push("dirty:" + kind); }, noteReload: () => { log.push("reload"); } },
@@ -81,7 +81,7 @@ const READ_PROJECT = ["beginBusy", "parse", "endBusy"];
 
 for (const parsed of [false, true]) test("C8 direct file source refuses before starting " + (parsed ? "parsed adoption" : "parsing or opening metadata"), async () => {
   const h = harness(); let tracked = 0;
-  const stop = h.owner.startLocalFiles({ ...h.ports, entry: { before: () => ({ refused: "buffer-composition" }) },
+  const stop = h.owner.startLocalFiles({ ...h.ports, entry: fakeEntry(() => ({ refused: "buffer-composition" })),
     opening: { ...h.ports.opening, track: work => { tracked++; return work(); } } });
   try {
     const state = migrateRows({ title: "Parsed", rows: [] }, fakeMigration().ports);
@@ -93,7 +93,7 @@ for (const parsed of [false, true]) test("C8 direct file source refuses before s
 
 test("C8 a manual resume refused after reading never starts parsing", async () => {
   const h = harness(); let blocked = false;
-  const stop = h.owner.startLocalFiles({ ...h.ports, entry: { before: () => blocked ? { refused: "buffer-composition" } : null },
+  const stop = h.owner.startLocalFiles({ ...h.ports, entry: fakeEntry(() => blocked ? { refused: "buffer-composition" } : null),
     files: { ...h.ports.files, read: async handle => { const file = await h.ports.files.read(handle); blocked = true; return file; } } });
   try { await h.owner.resumeFromHandle(null); assert.deepEqual(h.log, ["read"]); assert.deepEqual(h.notices.shown, []); }
   finally { stop(); }
@@ -101,7 +101,7 @@ test("C8 a manual resume refused after reading never starts parsing", async () =
 
 test("C8 a resume refused as it starts reads nothing, even if admission would pass by the time the file was in", async () => {
   const h = harness(); let asked = 0;
-  const stop = h.owner.startLocalFiles({ ...h.ports, entry: { before: () => asked++ ? null : { refused: "buffer-composition" } } });
+  const stop = h.owner.startLocalFiles({ ...h.ports, entry: fakeEntry(() => asked++ ? null : { refused: "buffer-composition" }) });
   try {
     await h.owner.tryResumeLastProject();
     assert.deepEqual([h.log, h.notices.shown, h.location.home().kind], [["loadLast", "permission"], [], "none"]);
@@ -110,7 +110,8 @@ test("C8 a resume refused as it starts reads nothing, even if admission would pa
 
 for (const imported of [false, true]) test("C8 admission refused after " + (imported ? "import" : "project") + " parsing writes no adoption side effects", async () => {
   const h = harness(); let blocked = false;
-  const stop = h.owner.startLocalFiles({ ...h.ports, entry: { before: () => blocked ? { refused: "buffer-composition" } : null },
+  const admission = fakeEntry(() => blocked ? { refused: "buffer-composition" } : null);
+  const stop = h.owner.startLocalFiles({ ...h.ports, entry: imported ? { ...admission, replacing: () => null } : admission,
     imports: { ...h.ports.imports, parseProjectFileState: async file => {
       const parsed = await h.ports.imports.parseProjectFileState(file); if (!imported) blocked = true; return imported ? null : parsed;
     }, normalizeImportedRows: () => [{ id: "imported", visualText: "", audioText: "Words", imageRef: null }] },
@@ -462,7 +463,7 @@ for (const { name, forgotten } of READ_FAILURES) {
     let pending: typeof handle | null = handle;
     const toasts: unknown[][] = [];
     const mounted = mountSaveRecovery({ window: view.window, ports: {
-      entry: { before: () => null },
+      entry: fakeEntry(),
       opening: { track: work => work() },
       hideResumeBanner: () => { h.log.push("hide banner"); pending = null; },
       resumeFromHandle: (picked, permitted) => h.owner.resumeFromHandle(picked, permitted),

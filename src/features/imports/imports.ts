@@ -234,7 +234,8 @@ function confirmImport() {
   if (importIntoNewDocument) {
     let found = "";
     newRows.forEach(function (row) { running().stampRow(row); });
-    importIntoNewDocument(newRows, function (doc) { found = scan(doc, doc.rows); });
+    // why: a refused replacement has its own notice, and closing the dialog would lose the pasted text
+    if (importIntoNewDocument(newRows, function (doc) { found = scan(doc, doc.rows); }) === false) return;
     running().noteEdit();
     finishImport(newRows.length, found, leftOut);
     return;

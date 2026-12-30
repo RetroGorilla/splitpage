@@ -313,8 +313,8 @@
     {
       "label": "route: a leave-first entry goes ahead without leaving",
       "file": "src/bootstrap/wiring/ports/document-entry.ts",
-      "find": "const result = permission.allowed ? leaveRunningSharedSession(false) :",
-      "replace": "const result = permission.allowed ? { ok: true } as const :",
+      "find": "  replacing: landing => guarded(landing) ?? (sharedSession() ? left(landing) : null)",
+      "replace": "  replacing: landing => guarded(landing)",
       "tests": [
         "src/test/shared-native-handoff-app.test.mjs"
       ]
