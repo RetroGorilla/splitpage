@@ -66,6 +66,7 @@ let leaveWithFile: (() => Promise<SharedSwitchOutcome>) | undefined;
 
 interface RetainedSharingControls {
   readonly role: NativeMembershipRecord["role"];
+  readonly ownerLeaving: boolean;
   readonly accountEditor: boolean;
   readonly localOnlyEdits: boolean;
   readonly link: string | null;
@@ -275,6 +276,7 @@ export function createRetainedPictureBinding(options: {
 export const RETAINED_SHARED_COPY_UNAVAILABLE = "retained-shared-copy-unavailable";
 export const OLDER_FORMAT_REFUSED = "older-format";
 export const inOlderFormat = (session: Pick<RetainedReplica["session"], "ydoc">) => session.ydoc.getMap("meta").get("format") !== 4;
+const rolesOf = (older: boolean, stored: NativeMembershipRecord["role"] = "guest") => ({ role: older ? "viewer" : stored, ownerLeaving: stored === "owner" } as const);
 
 export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry: RetainedSharedScript, cancellation?: AbortSignal): Promise<SharedSwitchOutcome> {
   if (sharedSession()) return { ok: false, reason: SHARED_ALREADY };
@@ -755,7 +757,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
       });
       const controls = () => {
         return {
-          role: older ? "viewer" : membership?.role ?? "guest",
+          ...rolesOf(older, membership?.role),
           accountEditor: membership?.accountEditor === true,
           localOnlyEdits: readOnly() && (liveRelay?.session() ?? replica.session).pendingEdits?.hasPending() === true,
           link: pictureOrigin && membership?.role === "owner" && membership.guestLinkToken

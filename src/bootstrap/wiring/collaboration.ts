@@ -65,7 +65,7 @@ function openLeave() {
   if (leaveDialog && !leaveDialog.signal.aborted) return true;
   const context = captureOperation();
   leaveDialog = mountLeaveDialog({
-    owner: retainedSharingControls()?.role === "owner",
+    owner: retainedSharingControls()?.ownerLeaving === true,
     collaboration,
     async saveCopy() {
       if (!stillOwns(context)) return false;

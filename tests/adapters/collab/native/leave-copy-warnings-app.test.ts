@@ -2,12 +2,15 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { after, before, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { seedSession, type OpenReplica } from "./local-store-fixture.ts";
+import { OLDER_FORMATS, olderState, seedSession, STORE_OPTIONS, type OpenReplica } from "./local-store-fixture.ts";
 import { sharedHook } from "./shared-hook.ts";
+import { structureScript } from "./structure-harness.ts";
+import { createBrowserNativeLocalStore } from "../../../../src/adapters/collab/native/browser-local-store.ts";
 
 Object.assign(globalThis, { SPLITPAGE_COLLAB_UI: true });
 const { bootApp, closeApp } = await import("../../../../src/test/_app-boot.mjs");
 const { requestRetainedLeave } = await import("../../../../src/bootstrap/wiring/collaboration.ts");
+const { retainedSharingControls } = await import("../../../../src/bootstrap/wiring/retained-shared-script.ts");
 const { currentDocument, sharedSession } = await import("../../../../src/bootstrap/wiring/session-owner.ts");
 const { appActions } = await import("../../../../src/bootstrap/wiring/ports/actions.ts");
 const { notices } = await import("../../../../src/bootstrap/wiring/ports/effects.ts");
@@ -20,6 +23,30 @@ before(async () => {
   await localFilesOwner().tryResumeLastProject();
 });
 after(closeApp);
+
+const LEAVE_HINT = {
+  owner: "The script will stay shared. This computer will give up its owner controls and remove its local shared copy. You can save a separate project first.",
+  guest: "Leaving disconnects this device and removes its shared copy. You can save a separate project first."
+};
+for (const format of OLDER_FORMATS) for (const role of ["owner", "guest"] as const) {
+  test(`leaving a Format ${format} copy tells its ${role} what is given up`, { timeout: 10_000 }, async t => {
+    const entry = { deployment: "older-leave", script: `${format}-${role}` };
+    const copy = await createBrowserNativeLocalStore().open(entry.deployment + "/" + entry.script, STORE_OPTIONS);
+    assert.equal(copy.kind, "opened");
+    assert.equal(copy.seed(olderState(format, structureScript({ A: "Narration" }))), true);
+    await copy.membership?.join({ role, token: randomBytes(32).toString("base64url") });
+    copy.session.close();
+    assert.equal((await copy.closed).kind, "stored");
+    t.after(async () => {
+      document.querySelector<HTMLButtonElement>("#leave-script-modal [data-dialog-cancel]")?.click();
+      if (sharedSession()) await sharedHook().leave();
+    });
+    assert.deepEqual(await sharedHook().enterRetained({ ...entry, relayUrl: "ws://127.0.0.1:9" }), { ok: true });
+    assert.equal(requestRetainedLeave(), true);
+    assert.equal(document.querySelector("#leave-script-modal .modal-hint")?.textContent, LEAVE_HINT[role]);
+    assert.equal(retainedSharingControls()?.role, "viewer", "the menu and the people panel stay read-only");
+  });
+}
 
 test("Save a copy first warns about a left-out picture once the copy is written, and not when its dialog is cancelled", { timeout: 10_000 }, async t => {
   const source = seedSession({ A: "Narration" });

@@ -351,7 +351,7 @@ for (const [scenario, title] of [
   ...(scenario === "storage" ? [["check-queue", async () => assert.equal((await pendingRequests()).length, 0)]] : []),
   ...(scenario === "viewer" ? [["owner-edit", async () => {
     const editor = kit.copy(port, { kind: "state", state }, scriptId, owner.token);
-    await kit.until(() => editor.text() === "word" || undefined);
+    await kit.until(() => editor.relay.status().firstSyncDone || undefined);
     appendText(editor.session, " owner", 4);
   }]] : [])];
   const running = exec(process.execPath, [driver, "--script", suite, "--port", "0", "--cdp-port", String(await freePort()),
@@ -726,7 +726,7 @@ for (const variant of ["accepted", "phone", "refused", "deleted", "pictures", "r
   if (variant === "phone") {
     assert.ok(owner);
     const editor = kit.copy(relayPort, { kind: "state", state }, script, owner.token);
-    await kit.until(() => editor.text() === "word" || undefined);
+    await kit.until(() => editor.relay.status().firstSyncDone || undefined);
     appendText(editor.session, " updated", 4);
     await kit.until(() => run.messages.includes(`stored:${script}`) || undefined);
     const named = await run.owner(`scripts/${script}/history/v1/2/name`, {

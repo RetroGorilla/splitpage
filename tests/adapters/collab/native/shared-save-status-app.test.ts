@@ -618,7 +618,8 @@ test("a removed member can export the local edit that the relay refused", { time
     invitation: { token }
   }), { ok: true });
   t.after(async () => { if (sharedSession()) await hook().leave(); });
-  await waitUntil(() => collaborationState().snapshot().relay.serverSaved && witness.text() === "word", t.signal);
+  await waitUntil(() => collaborationState().snapshot().relay.serverSaved && witness.relay.status().firstSyncDone, t.signal);
+  assert.equal(witness.text(), "word");
   run.send({ holdSyncType: messageYjsUpdate });
   await kit.until(() => run.messages.includes("traffic-armed") || undefined);
   const previousTitle = witness.session.document().title;

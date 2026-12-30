@@ -195,7 +195,8 @@ test("joining from a relay invitation clears old Undo when a restore lands befor
   const { scriptId, owner, guest } = await run.createScriptWithCredentials(randomUUID(), state);
   assert.ok(owner && guest);
   const writer = kit.copy(port, { kind: "state", state }, scriptId, owner.token);
-  await kit.until(() => writer.text() === "alpha" || undefined);
+  await kit.until(() => writer.relay.status().firstSyncDone || undefined);
+  assert.equal(writer.text(), "alpha");
   typeAt(writer.session, 0, "new ");
   await kit.until(() => run.messages.includes(`stored:${scriptId}`) || undefined);
   const http = sharedHistoryHttp(`http://127.0.0.1:${port}`, scriptId, owner.token);
@@ -1417,7 +1418,8 @@ test("a new link replaces the credential and sends unsent work to another copy",
   assert.equal(issued.status, 201);
   const replacement = await issued.json() as { token: string };
   const witness = kit.copy(port, undefined, NAME, replacement.token);
-  await kit.until(() => witness.text() === "word" || undefined);
+  await kit.until(() => witness.relay.status().firstSyncDone || undefined);
+  assert.equal(witness.text(), "word");
 
   assert.deepEqual(await hook().enterRetained({
     ...entry, invitation: { token: replacement.token }, relayUrl: "ws://127.0.0.1:" + port, signal: t.signal

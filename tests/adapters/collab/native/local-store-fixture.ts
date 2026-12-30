@@ -8,6 +8,10 @@ import type { NativeLocalStoreOpen } from "../../../../src/adapters/collab/nativ
 import type { RetainedSharedScript } from "../../../../src/bootstrap/wiring/retained-shared-script.ts";
 import { documentToFormat4 } from "../../../../src/adapters/collab/format4/convert.ts";
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
+import { createNativeShareSnapshot } from "../../../../src/adapters/collab/native/convert.ts";
+import { convertGalleryHead } from "../../../../src/adapters/collab/native/convert-gallery.ts";
+import { convertJoinHead } from "../../../../src/adapters/collab/native/convert-joins.ts";
+import type { ValidatedDocument } from "../../../../src/core/document/validated.ts";
 import { cells } from "./helpers.ts";
 import { idbResult } from "./indexeddb-fixture.ts";
 import { structureScript } from "./structure-harness.ts";
@@ -35,6 +39,16 @@ export function seedOlderSession(rows: Record<string, string>) {
   return openNativeSession({
     kind: "document", document: structureScript(rows), conversion: { cells, creation: "seed", at: "2026-01-01", by: "Editor" }
   }, STORE_OPTIONS);
+}
+
+export const OLDER_FORMATS = [1, 2, 3] as const;
+export type OlderFormat = typeof OLDER_FORMATS[number];
+
+export function olderState(format: OlderFormat, source: ValidatedDocument): Uint8Array {
+  const first = createNativeShareSnapshot(source, { cells, creation: source.docId, at: "2026-11-19T00:00:00.000Z", by: "Writer" });
+  if (format === 1) return first;
+  const second = convertGalleryHead(first, []).state;
+  return format === 2 ? second : convertJoinHead(second).state;
 }
 
 export function seedReplica(session: StoreSession, rows: Record<string, string> = { A: "start" }): void {

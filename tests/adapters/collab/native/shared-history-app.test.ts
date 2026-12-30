@@ -128,7 +128,8 @@ test("shared history reads and compares relay versions, saves copies and enforce
   assert.equal(await pictureHttp.upload(picture.sha256, png, picture.mime, t.signal), "stored");
 
   const peer = kit.copy(port, { kind: "state", state: stored }, scriptId, owner.token);
-  await kit.until(() => peer.session.document().rows.length === 2 || undefined);
+  await kit.until(() => peer.relay.status().firstSyncDone || undefined);
+  assert.equal(peer.session.document().rows.length, 2);
   const initialCut = peer.session.document();
   assert.equal(peer.session.commands.removeRows(["B"]).kind, "written");
   const editedCut = peer.session.document();

@@ -3,13 +3,11 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 import type { TestContext } from "node:test";
 import { bootApp, closeApp } from "../../../../src/test/_app-boot.mjs";
-import { STORE_OPTIONS, storedEntries, typeAt } from "./local-store-fixture.ts";
+import { OLDER_FORMATS, olderState, STORE_OPTIONS, storedEntries, typeAt } from "./local-store-fixture.ts";
+import type { OlderFormat } from "./local-store-fixture.ts";
 import { finishStartup, sharedHook as hook } from "./shared-hook.ts";
 import { NAME, serverHarness } from "./server-harness.ts";
 import { cells, png } from "./helpers.ts";
-import { createNativeShareSnapshot } from "../../../../src/adapters/collab/native/convert.ts";
-import { convertGalleryHead } from "../../../../src/adapters/collab/native/convert-gallery.ts";
-import { convertJoinHead } from "../../../../src/adapters/collab/native/convert-joins.ts";
 import { documentToFormat4 } from "../../../../src/adapters/collab/format4/convert.ts";
 import { createBrowserNativeLocalStore } from "../../../../src/adapters/collab/native/browser-local-store.ts";
 import { StateFirstProvider } from "../../../../src/adapters/collab/native/state-first-provider.ts";
@@ -29,8 +27,6 @@ import { BEATS_MIME, buildBeatPayload } from "../../../../src/features/clipboard
 import { pasteBeatsAt } from "../../../../src/features/clipboard/beat-select.ts";
 import type { ValidatedDocument } from "../../../../src/core/document/validated.ts";
 
-const FORMATS = [1, 2, 3] as const;
-type OlderFormat = typeof FORMATS[number];
 const OFFLINE_RELAY = "ws://127.0.0.1:9";
 const at = "2026-11-19T00:00:00.000Z";
 
@@ -67,18 +63,11 @@ async function script(): Promise<ValidatedDocument> {
   });
 }
 
-function storedAs(format: OlderFormat, source: ValidatedDocument): Uint8Array {
-  const first = createNativeShareSnapshot(source, { cells, creation: source.docId, at, by: "Writer" });
-  if (format === 1) return first;
-  const second = convertGalleryHead(first, []).state;
-  return format === 2 ? second : convertJoinHead(second).state;
-}
-
 async function keepCopy(format: OlderFormat, role: "owner" | "guest" | "viewer" = "owner") {
   const entry = { deployment: "older-format", script: randomUUID() }, name = entry.deployment + "/" + entry.script;
   const copy = await createBrowserNativeLocalStore().open(name, { ...STORE_OPTIONS, noticeJournal: true });
   assert.equal(copy.kind, "opened");
-  assert.equal(copy.seed(storedAs(format, await script())), true);
+  assert.equal(copy.seed(olderState(format, await script())), true);
   assert.equal(copy.session.ydoc.getMap("meta").get("format"), format);
   await copy.membership?.join({ role, token: randomBytes(32).toString("base64url") });
   typeAt(copy.session, 0, "Unsent words. ");
@@ -141,7 +130,7 @@ const STRUCTURE: readonly DocumentStructureIntent[] = [
   { kind: "shift-beats", ids: ["B"], direction: 1 }
 ];
 
-for (const format of FORMATS) {
+for (const format of OLDER_FORMATS) {
   test(`a device copy in Format ${format} opens with everything it holds, unsent words included, and says how to keep it`, async t => {
     const copy = await open(t, format);
     const app = currentDocument();
@@ -283,7 +272,7 @@ for (const format of FORMATS) {
     const kit = serverHarness(t);
     const run = kit.launch();
     const relayUrl = "ws://127.0.0.1:" + await run.port();
-    const { scriptId, guest } = await run.createScriptWithCredentials(randomUUID(), storedAs(format, await script()));
+    const { scriptId, guest } = await run.createScriptWithCredentials(randomUUID(), olderState(format, await script()));
     assert.ok(guest);
     const before = JSON.stringify(currentDocument());
     assert.deepEqual(await hook().enterRetained({ deployment: "older-join", script: scriptId, relayUrl, invitation: { token: guest.token } }),
@@ -296,7 +285,7 @@ for (const format of FORMATS) {
   test(`a new share cannot start in Format ${format}`, async () => {
     const entry = { deployment: "older-share", script: randomUUID() };
     assert.deepEqual(await hook().enterRetained({ ...entry, relayUrl: OFFLINE_RELAY, created: {
-      state: storedAs(format, await script()), membership: { role: "owner", token: randomBytes(32).toString("base64url") },
+      state: olderState(format, await script()), membership: { role: "owner", token: randomBytes(32).toString("base64url") },
       complete: () => Promise.resolve(true)
     } }), { ok: false, reason: "enter-failed" });
     assert.equal(sharedSession(), false);
