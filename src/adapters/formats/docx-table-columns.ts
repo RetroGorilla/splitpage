@@ -1,4 +1,4 @@
-import { audioColumn, visualColumn } from "./script-column.ts";
+import { audioColumn, spokenColumn, visualColumn } from "./script-column.ts";
 
 const VISUAL_HEAD = /^(?:video|visual|picture|image|shots?|action|camera|b-?roll|screen|graphics?)\b/;
 const AUDIO_HEAD = /^(?:audio|voice|vo|narration|narrator|dialogue|dialog|script|lines?|copy|speech)\b/;
@@ -128,7 +128,7 @@ export function mapTableColumns(rows: readonly (readonly DocxTableCell[])[], pic
   const vi = visual ?? knownVi, ai = audio ?? knownAi;
   if (vi !== -1 && ai !== -1 && vi !== ai) {
     const hasHeader = head.includes("#") || readsAsLabel(head[vi] ?? "") && readsAsLabel(head[ai] ?? "");
-    return { reference: firstRow, vi, ai, hasHeader };
+    return { reference: firstRow, vi, ai: hasHeader ? spokenColumn(head, ai, vi, cells) : ai, hasHeader };
   }
 
   const used = new Set<number>(), withText = new Set<number>();

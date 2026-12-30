@@ -31,11 +31,24 @@ export function visualColumn(header: readonly string[], alias: Alias, cells: Col
   return filled === -1 ? named : filled;
 }
 
+// why: a web address is not speech; a visual column keeps counting one, since it may be all the column holds.
+function speechIn(cells: ColumnCells, column: number): number {
+  return textIn(cells(column).map(cell => cell.replace(/https?:\/\/[^\s<]+/gi, "")));
+}
+
+// why: a loose match such as "Voice actor" gives way only to more text, so a stray spoken cell cannot replace it.
+export function spokenColumn(header: readonly string[], taken: number, visual: number, cells: ColumnCells): number {
+  if (taken === -1 || namesSpokenWords(header[taken] ?? "")) return taken;
+  if (header.some(cell => /^audio\s*:?$/i.test(cell.trim()))) return taken;
+  const loose = speechIn(cells, taken);
+  const spoken = header.findIndex((cell, i) => i !== visual && namesSpokenWords(cell) && speechIn(cells, i) > loose);
+  return spoken === -1 ? taken : spoken;
+}
+
 export function audioColumn(header: readonly string[], alias: Alias, cells: ColumnCells): number {
   const named = scriptColumn(header, "audio", alias);
   if (!/^audio\s*:?$/i.test(header[named]?.trim() ?? "")) return named;
-  // why: a web address is not speech; a visual column keeps counting one, since it may be all the column holds.
-  const speech = (column: number) => textIn(cells(column).map(cell => cell.replace(/https?:\/\/[^\s<]+/gi, "")));
+  const speech = (column: number) => speechIn(cells, column);
   const audio = speech(named);
   // why: beside spoken words, "Audio" holds shorter music and effects notes; a stray cell is shorter still.
   const spoken = header.findIndex((cell, i) => namesSpokenWords(cell) && speech(i) > audio);

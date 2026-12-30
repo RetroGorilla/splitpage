@@ -381,6 +381,84 @@ test("a Word section label merged over an empty Dialogue column does not put it 
   assert.deepEqual(plainRows(imported.rows), [{ v: "Wide shot", a: "Rain" }, { v: "", a: "Act two: the boats come home" }]);
 });
 
+const FILE_READERS = ["csv", "word"];
+const ONE_QUOTE = ["Sam: We never set an alarm.", ""];
+const ACTORS = ["Sam", "Ann"];
+
+async function assertFileColumns(head, body, visual, spoken) {
+  for (const name of FILE_READERS) {
+    assert.deepEqual(plainRows(await readers[name]([head, ...body])), body.map(row => ({ v: row[visual], a: row[spoken] })),
+      name + ": " + head.join(" | ") + " " + JSON.stringify(body));
+  }
+}
+
+test("CSV and Word take spoken words with more text than the loose heading they would have taken", async () => {
+  for (const spoken of ["Dialogue", "Dialog", "Narration", "Narration:", "VO", "V.O.", "Voice over", "Script",
+    "Narration (VO)", "Dialogue / VO"]) {
+    for (const loose of ["Voice actor", "Audio (SFX)", "Audio notes"]) {
+      await assertFileColumns(["Visual", loose, spoken], beats(SHOTS, ACTORS, NARRATION), 0, 2);
+      await assertFileColumns(["Visual", spoken, loose], beats(SHOTS, NARRATION, ACTORS), 0, 1);
+      await assertFileColumns([loose, "Visual", spoken], beats(ACTORS, SHOTS, NARRATION), 1, 2);
+    }
+  }
+});
+
+test("every reader reads an actor or effects column beside Dialogue as the narration", async () => {
+  await assertColumns(["Visual", "Voice actor", "Dialogue"], beats(SHOTS, ACTORS, NARRATION), 0, 2);
+  await assertColumns(["Visual", "Audio (SFX)", "Dialogue"], beats(SHOTS, MUSIC, NARRATION), 0, 2);
+});
+
+test("among several headings for the spoken words the first with more text is taken", async () => {
+  await assertFileColumns(["Visual", "Voice actor", "Narration", "Dialogue"], beats(SHOTS, ACTORS, NARRATION, INTERVIEW), 0, 2);
+  await assertFileColumns(["Visual", "Voice actor", "Dialogue", "Narration"], beats(SHOTS, ACTORS, INTERVIEW, NARRATION), 0, 2);
+  await assertFileColumns(["Visual", "Voice actor", "Voiceover", "Dialogue"], beats(SHOTS, ACTORS, ["", ""], INTERVIEW), 0, 3);
+  await assertColumns(["Visual", "Narration (French)", "Narration"], beats(SHOTS, ONE_QUOTE, NARRATION), 0, 2);
+});
+
+test("a web address, a dash and N/A do not count against the spoken words", async () => {
+  const links = ["https://media.example.com/audio/music/harbour-dawn/slow-strings-version-three.mp3", "N/A"];
+  await assertFileColumns(["Visual", "Audio (SFX)", "Dialogue"], beats(SHOTS, links, ["Go.", "-"]), 0, 2);
+});
+
+test("without an Audio column, shorter or empty spoken words leave each reader's choice as it was", async () => {
+  const longEffects = ["Thunder rolls far off, then rain on tin", "The bell tolls twice over the water"];
+  for (const [head, columns, sheet, csv = sheet, word = csv] of [
+    [["Audio (VO)", "Dialogue"], [NARRATION, ONE_QUOTE], 2, 1],
+    [["Narration (English)", "Dialogue"], [NARRATION, ONE_QUOTE], 2, 1],
+    [["Narrator", "Dialogue"], [NARRATION, ONE_QUOTE], 2, 2, 1],
+    [["Audio (VO)", "Script"], [NARRATION, ["p. 3", "p. 4"]], 2, 1],
+    [["Voice over text", "VO"], [NARRATION, ACTORS], 2, 1],
+    [["Audio (SFX)", "Dialogue"], [longEffects, ["Go.", "Now!"]], 2, 1],
+    [["Voice actor", "Dialogue"], [["Samantha Reyes", "Annika Berg"], ["Go.", "Now!"]], 2, 1],
+    [["Narration (French)", "Narration"], [INTERVIEW.map(line => line + " Every morning."), NARRATION], 2, 1],
+    [["Dialogue", "Voice actor"], [["", ""], ACTORS], 1],
+    [["Voiceover", "Audio (VO)"], [["", ""], NARRATION], 1, 1, 2],
+    [["V.O.", "Script"], [ACTORS, NARRATION], 2]
+  ]) {
+    const body = beats(SHOTS, ...columns);
+    for (const [name, at] of Object.entries({ sheet, markdown: sheet, csv, word })) {
+      assert.deepEqual(plainRows(await readers[name]([["Visual", ...head], ...body])), body.map(row => ({ v: row[0], a: row[at] })),
+        name + ": " + head.join(" | "));
+    }
+  }
+});
+
+test("a CSV table with no heading row keeps the columns of its first row", async () => {
+  const body = [["Wide shot", "Hello.", "V.O."], ["Close up", "Yes.", NARRATION[0]]];
+  assert.deepEqual(plainRows(await readers.csv(body)), body.map(row => ({ v: row[0], a: row[1] })));
+});
+
+test("a table with one loose heading for the spoken words imports it, filled or not", async () => {
+  for (const name of ["Voice actor", "Audio (SFX)", "Audio notes", "Narration (French)"]) {
+    for (const cells of [NARRATION, ["", ""]]) {
+      for (const reader of FILE_READERS) {
+        const rows = await readers[reader]([["Visual", name], ...beats(SHOTS, cells)]);
+        assert.deepEqual(plainRows(rows), SHOTS.map((v, i) => ({ v, a: cells[i] })), reader + ": " + name);
+      }
+    }
+  }
+});
+
 test("Word takes the exact Visual column, and a narrated Voiceover column over Audio", async () => {
   const headings = ["#", "Visuals", "Visual", "Voiceover", "Audio"];
   const imported = await docxToRows(asFile(foreignDocx(table("TableGrid", [

@@ -3,7 +3,7 @@ import type { ExportDocument } from "../../core/document/export-document.ts";
 import type { ImportedRow } from "../../application/formats/import-formats.ts";
 import type { TableCell } from "./export-projections.ts";
 import { audioDirectionsHtml } from "./audio-import.ts";
-import { audioColumn, visualColumn } from "./script-column.ts";
+import { audioColumn, spokenColumn, visualColumn } from "./script-column.ts";
 import { beatFacts, breakdownRows, breakdownTable, brollTable, commentBodyText } from "./export-projections.ts";
 import { exportBrollBeats, exportComments, exportFacts } from "./export-kit.ts";
 import { makeId } from "../identity/ids.ts";
@@ -252,6 +252,7 @@ export function csvToRows(text: unknown): ImportedRow[] {
     }
   }
   if (looksLikeHeader && start === 0) start = 1;
+  if (start) ai = spokenColumn(head, ai, vi, cells);
 
   const ours = (head[0] === "scene" || head[0] === "beat") && head.indexOf("status") !== -1 && namedVisual !== -1 && namedAudio !== -1;
 
