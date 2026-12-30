@@ -28,11 +28,11 @@ const cellOf = (field, rowId = "r1") => {
 
 const KEYED = '<span class="broll-key" data-broll-id="bs1" contenteditable="false">B-roll:</span> drone';
 
-async function open(t, shared, visualText = "", otherVisual = "Wide") {
+async function open(t, shared, visualText = "", otherVisual = "Wide", origin = "script") {
   writerControls().closeWriter();
   adoptReplacement(migrateRows({ schema: 2, title: "B-roll line", paragraphsDecided: true, rows: [
     { id: "r1", audioText: "Pour the coffee", visualText }, { id: "r2", audioText: "Other", visualText: otherVisual }
-  ], brollShots: visualText.startsWith(KEYED) ? [{ id: "bs1", name: "drone", status: "shot", notes: "Dawn", origin: "script" }] : [] }));
+  ], brollShots: visualText.startsWith(KEYED) ? [{ id: "bs1", name: "drone", status: "shot", notes: "Dawn", origin }] : [] }));
   if (!shared) return;
   assert.deepEqual(await hook.enter(), { ok: true });
   t.after(() => { if (sharedSession()) assert.deepEqual(hook.leave(), { ok: true }); });
@@ -600,6 +600,19 @@ for (const shared of [false, true]) {
       assert.deepEqual([script()[0][0], left()], ["", kept]);
     });
   }
+
+  test(`${mode}: a shot made in the list keeps its name and description when its line loses the name first`, async t => {
+    await open(t, shared, KEYED + "<br>slow pan", "Wide", "list");
+    const before = currentDocument().brollShots.map(({ id, name, desc }) => [id, name, desc]);
+    assert.deepEqual(before, [["bs1", "drone", "slow pan"]]);
+    deleteBetween(cellOf("visualText"), 1, 1 + " drone".length);
+    await click(cellOf("audioText", "r2"));
+    await click(cellOf("visualText"));
+    deleteBetween(cellOf("visualText"), 0, 1 + "\nslow pan".length);
+    await settled();
+    assert.equal(script()[0][0], "");
+    assert.deepEqual(currentDocument().brollShots.map(({ id, name, desc }) => [id, name, desc]), before);
+  });
 
   test(`${mode}: a line typed, described and deleted in one session leaves its description`, async t => {
     await open(t, shared);

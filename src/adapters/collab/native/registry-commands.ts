@@ -384,7 +384,7 @@ function tagTargets(script: NativeEditingScript, ids: readonly string[]): readon
   return [...new Set(ids.flatMap(id => script.reader.tagGroup(id) ?? [id]))];
 }
 
-export function shotTargets(script: NativeEditingScript, ids: readonly string[]): readonly string[] {
+function shotTargets(script: NativeEditingScript, ids: readonly string[]): readonly string[] {
   const claims = script.reader.brollClaims();
   const sources = new Set(ids.flatMap(id => claims.get(id)?.source ?? []));
   if (!sources.size) return ids;

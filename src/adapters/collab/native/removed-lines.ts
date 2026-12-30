@@ -1,7 +1,7 @@
 import * as Y from "yjs";
 import { brollInCell } from "../../../core/production/broll.ts";
 import type { NativeReadRow } from "./reader.ts";
-import { planFields, SHOT_NAME_ORIGIN, shotTargets, stored } from "./registry-commands.ts";
+import { planFields, SHOT_NAME_ORIGIN, stored } from "./registry-commands.ts";
 import type { NativeEditingScript } from "./script.ts";
 import { nativeFieldKey } from "./values.ts";
 
@@ -22,19 +22,25 @@ export function keepRemovedLineWords(script: NativeEditingScript): void {
     });
     if (!lost.length) return;
     const live = new Set(now.flatMap(lineIds)), writes: (() => void)[] = [];
+    const claims = reader.brollClaims(), named = new Map<string, string[]>(), touched = new Map<unknown, ReadonlySet<string | null>>(transaction.changed);
+    for (const [id, { source, state }] of claims) if (state === "named") named.set(source, [...named.get(source) ?? [], id]);
     const nameOf = (id: string) => {
       const record = shots.get(id), name = record instanceof Y.Map ? stored(record, "name") : undefined;
       return typeof name === "string" ? name : undefined;
     };
-    for (const { row, gone } of lost) for (const { id, name, desc } of brollInCell(row.visual, nameOf)) {
-      const targets = name && gone.includes(id) ? shotTargets(script, [id]) : [];
+    // why: as in the B-roll list, only a shot made from the script takes its name from the line under an empty label
+    const splitName = (id: string) => {
+      const record = shots.get(id);
+      return record instanceof Y.Map && stored(record, "origin") === "script" ? nameOf(id) : undefined;
+    };
+    for (const { row, gone } of lost) for (const { id, name, desc } of brollInCell(row.visual, splitName)) {
+      const targets = name && gone.includes(id) ? named.get(claims.get(id)?.source ?? "") ?? [id] : [];
       if (targets.some(target => live.has(target))) continue;
       for (const target of targets) {
         const record = shots.get(target);
         if (!(record instanceof Y.Map) || record.get("removed") === true || !nameOf(target)) continue;
-        const touched = [...transaction.changed].find(([type]) => Object.is(type, record))?.[1];
         // why: a field Redo left alone holds what someone wrote since the removal, which must stay
-        const words = Object.entries({ name, desc }).filter(([field]) => !redoing(transaction) || touched?.has(nativeFieldKey(field)));
+        const words = Object.entries({ name, desc }).filter(([field]) => !redoing(transaction) || touched.get(record)?.has(nativeFieldKey(field)));
         planFields(writes, record, Object.fromEntries(words));
       }
     }

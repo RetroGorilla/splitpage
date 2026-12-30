@@ -6,7 +6,7 @@ import { openFormat4LiveSession } from "../../../../src/adapters/collab/format4/
 import type { NativeTextTarget } from "../../../../src/adapters/collab/native/text-commands.ts";
 import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
 import { scriptCellOf } from "../../../../src/bootstrap/richtext.ts";
-import { brollInCell } from "../../../../src/core/production/broll.ts";
+import { brollInCell, brollMarkerLines } from "../../../../src/core/production/broll.ts";
 import { cellLength } from "../../../../src/core/text/runs.ts";
 import type { NativeWriterEdit } from "../../../../src/adapters/collab/native/writer-edit.ts";
 import { open as openStored, receive, seed, written } from "./restore-harness.ts";
@@ -27,6 +27,7 @@ const source = {
   ],
   people: [{ id: "p1", name: "Jo" }], brollShots: [STORED, OTHER]
 };
+const LISTED = { ...source, brollShots: [{ ...STORED, origin: "list" }, { ...OTHER, origin: "list" }] };
 const KEY = "Wide\n".length, NAME = KEY + " drone".length + 1, END = NAME + "\nold words".length;
 
 type Session = RestoreTestSession;
@@ -121,6 +122,17 @@ for (const mode of MODES) {
     assert.equal(JSON.stringify(session.ydoc.getMap("shots").toJSON()["bs2"]), before);
   });
 
+  test(`${mode}: a shot made in the list keeps its name when its line loses only the name before it goes`, t => {
+    const session = start(t, mode, LISTED), { commands } = session;
+    describe(session);
+    const record = () => session.document().brollShots.find(shot => shot.id === "bs1");
+    const stored = [record()?.name, record()?.desc];
+    written(commands.deleteText(range(session, KEY + 1, NAME), stamp));
+    written(commands.deleteText(range(session, KEY, NEW_END - " drone".length), stamp));
+    assert.equal(holds(session), false);
+    assert.deepEqual([record()?.name, record()?.desc], stored);
+  });
+
   test(`${mode}: moving a line, or deleting its shot, writes no words`, t => {
     const session = start(t, mode);
     describe(session);
@@ -169,8 +181,8 @@ test("putting a beat in the archive keeps its shot's last words, and taking it o
 
 const SHARED: readonly Mode[] = ["shared", "shared, older storage"];
 
-function pair(t: TestContext, mode: Mode, clients: readonly [number, number]) {
-  const base = start(t, mode);
+function pair(t: TestContext, mode: Mode, clients: readonly [number, number], fields?: Record<string, unknown>) {
+  const base = start(t, mode, fields);
   describe(base);
   return [join(t, base, clients[0]), join(t, base, clients[1])] as const;
 }
@@ -255,31 +267,37 @@ function numbers(state: number) {
   };
 }
 
+const lineIds = (session: Session) =>
+  new Set(session.document().rows.flatMap(row => visual(session, row.id).flatMap(run => run.atom === "broll" ? [run.id] : [])));
+
 function shownWords(session: Session) {
-  const names = new Map(session.document().brollShots.map(shot => [shot.id, shot.name]));
+  const names = new Map(session.document().brollShots.filter(shot => shot.origin === "script").map(shot => [shot.id, shot.name]));
   return new Map(session.document().rows.flatMap(row => brollInCell(visual(session, row.id), id => names.get(id)))
     .filter(found => found.id && found.name).map(found => [found.id, [found.name, found.desc]]));
 }
 
 for (const mode of MODES) test(`${mode}: generated edits leave every removed line's shot the words it had just before`, t => {
-  let removed = 0, returned = 0, changed = 0;
+  let removed = 0, returned = 0, changed = 0, nameless = 0;
   for (let run = 0; run < 60; run++) {
-    const pick = numbers(run * 7919 + 17), session = start(t, mode), { commands } = session;
+    const pick = numbers(run * 7919 + 17), session = start(t, mode, run % 2 ? LISTED : source), { commands } = session;
     const first = new Map(session.document().brollShots.map(shot => [shot.id, [shot.name, shot.desc]]));
     for (let step = 0; step < 14; step++) {
       const rows = session.document().rows, row = rows[pick(rows.length)];
       if (!row) break;
       const length = cellLength(visual(session, row.id)), from = pick(length + 1), to = from + pick(length - from + 1);
       const before = shownWords(session), prior = new Map(session.document().brollShots.map(shot => [shot.id, [shot.name, shot.desc]]));
-      const kind = pick(9);
+      const kind = pick(10), had = lineIds(session);
       if (kind < 3) commands.typeText(range(session, from, from, row.id), ["a", " b", "\n"][kind] ?? "", {}, stamp);
       else if (kind === 3) commands.deleteText(range(session, from, to, row.id), stamp);
       else if (kind === 4) commands.typeText(range(session, from, to, row.id), "z", {}, stamp);
       else if (kind === 5) commands.deleteTextInRun(range(session, Math.max(0, from - 1), from, row.id), -1, step, stamp);
       else if (kind === 6 && rows.length > 1) commands.removeRows([row.id]);
-      else if (kind === 7) commands.undo();
+      else if (kind === 9) {
+        const [found] = brollMarkerLines(visual(session, row.id));
+        if (found?.marker.key) commands.deleteText(range(session, found.marker.key.pos + 1, found.line.end, row.id), stamp);
+      } else if (kind === 7) commands.undo();
       else commands.redo();
-      const now = shownWords(session), live = new Set(session.document().rows.flatMap(row => visual(session, row.id).flatMap(run => run.atom === "broll" ? [run.id] : [])));
+      const now = shownWords(session), live = lineIds(session);
       const shots = new Map(session.document().brollShots.map(shot => [shot.id, [shot.name, shot.desc]]));
       for (const [id, words] of before) {
         if (live.has(id)) continue;
@@ -288,16 +306,19 @@ for (const mode of MODES) test(`${mode}: generated edits leave every removed lin
         assert.deepEqual(shots.get(id), words, `run ${run}, step ${step}, kind ${kind}, ${id}`);
       }
       for (const id of now.keys()) if (!before.has(id)) returned++;
-      for (const [id, words] of prior) if (!live.has(id) && !before.has(id) && kind < 7) assert.deepEqual(shots.get(id), words, "a leftover shot stays as it is");
+      for (const [id, words] of prior) if (!live.has(id) && !before.has(id) && kind !== 7 && kind !== 8) {
+        if (had.has(id)) nameless++;
+        assert.deepEqual(shots.get(id), words, "a shot without a named line stays as it is");
+      }
     }
     session.close();
   }
-  assert.ok(removed > 40 && changed > 20 && returned > 5, JSON.stringify({ removed, changed, returned }));
+  assert.ok(removed > 40 && changed > 20 && returned > 5 && nameless > 5, JSON.stringify({ removed, changed, returned, nameless }));
 });
 
 test("generated edits by two people end equal, and no note or status is lost", t => {
   for (let run = 0; run < 40; run++) {
-    const pick = numbers(run * 104729 + 5), copies = pair(t, "shared", run % 2 ? [5101, 5202] : [5202, 5101]);
+    const pick = numbers(run * 104729 + 5), copies = pair(t, "shared", run % 2 ? [5101, 5202] : [5202, 5101], run % 4 < 2 ? source : LISTED);
     for (let round = 0; round < 4; round++) {
       for (const session of copies) for (let step = 0; step < 2; step++) {
         const rows = session.document().rows, row = rows[pick(rows.length)];
