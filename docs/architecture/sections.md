@@ -17,7 +17,11 @@ back, returns into its group. In Format 4 the hidden header stays in the
 script's order with its hidden beats. Removing the header below it moves them
 under the beats that joined the scene above, so the returning scene stands
 there and takes no beat that is not its own. In the old engine it stands above
-them and takes them. Undo of the removal puts the order back. Inserting or
+them and takes them. Undo of the removal puts the order back. One overlap
+drops a shared scene's name from view: one person empties the scene and
+removes the header below it while another, who has not received that, adds a
+beat to it. The beat stays where it stood and joins the scene above, until the
+removal is undone. Inserting or
 splitting a beat inherits membership from its position. Moving a header moves
 every beat in its group. Removing it joins its beats to the preceding group,
 or joins them to automatic, unnamed Scene A at the top.

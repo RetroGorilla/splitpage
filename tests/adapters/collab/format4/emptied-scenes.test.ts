@@ -105,6 +105,17 @@ test("one person deletes a scene's only beat while another removes the header be
   });
 });
 
+test("one person empties a scene and removes the header below while another adds a beat to it: the beat stays where it stood, in the scene above", t => {
+  everyOrder(t, (ann, ben, meet) => {
+    removeKitchen(ann);
+    removeGarden(ann);
+    written(ben.commands.insertAdjacentBeat("K", "below", undefined, undefined, "sink"));
+    meet("[Intro] alpha sink garden zulu");
+    undo(ann);
+    meet("[Intro] alpha [Kitchen] sink [Garden] garden zulu");
+  });
+});
+
 test("two people each delete one of a scene's last beats: the header below joins the scene above, and one Undo brings back beat and name", t => {
   everyOrder(t, (ann, ben, meet) => {
     const sink = written(ann.commands.insertAdjacentBeat("K", "below", undefined, undefined, "sink")).created;
@@ -229,7 +240,7 @@ function randomSource(seed: number) {
     return (value >>> 0) % count;
   };
 }
-const RUNS = Number(process.env.EMPTIED_SCENE_RUNS ?? 40);
+const RUNS = 60;
 
 test("random deletes, archives, restores, put backs, header removals, adds, undos and redos follow the plain rule", t => {
   for (let seed = 1; seed <= RUNS; seed++) {
