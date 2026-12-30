@@ -1,0 +1,55 @@
+# A co-writer splits or joins the beat being read in Present (#2910): the word at the reading line stays there,
+# and in Beats the readout names the beat that now holds it.
+#
+# Every `eval` is one physical line (the driver splits on newlines).
+
+open
+viewport 1440 900
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;const words=b=>Array.from({length:60},(_,i)=>b+'w'+i).join(' ')+'.';F.openFile(new File([JSON.stringify({schema:2,title:'Split and join',rows:['a','b','c','d'].map(id=>({id:id,audioText:words(id),visualText:''}))})],'split-join.splitpage'));true
+wait F.state().title === 'Split and join'
+eval S.enter()
+wait S.read().peer && JSON.stringify(S.read().app)===JSON.stringify(S.read().peer)
+eval window.Q=s=>document.querySelector(s);window.sc=()=>Q('#prompter-scroll');window.word=t=>[...document.querySelectorAll('#prompter-content .w')].find(w=>w.textContent===t);window.y=t=>word(t).offsetTop-sc().scrollTop;window.read=t=>{sc().scrollTop=word(t).offsetTop-sc().clientHeight/2;const top=word(t).offsetTop;return [...document.querySelectorAll('#prompter-content .w')].find(w=>w.offsetTop===top).textContent};window.readout=()=>Q('#pp-scene-readout').textContent;true
+
+jsclick #btn-present
+wait !Q('#prompter').hidden && word('cw40')
+
+# ===== Scroll: split the beat being read, above the reading line ==================
+eval window.at=read('cw30');window.top_=y(at);true
+eval S.nativePeer.split('c',S.read().peer.rows[2].audioText.indexOf('cw10 ')).kind
+wait S.read().app.rows.length === 5
+expect Math.abs(y(at)-top_) < 3
+
+# ===== Scroll: join it back =====================================================
+eval S.nativePeer.join(S.read().peer.rows[3].id,'c').kind
+wait S.read().app.rows.length === 4
+expect Math.abs(y(at)-top_) < 3
+
+# ===== Scroll: join the beat being read into the one before ======================
+eval S.nativePeer.join('c','b').kind
+wait S.read().app.rows.length === 3
+expect Math.abs(y(at)-top_) < 3
+eval S.nativePeer.undoPeer().kind
+wait S.read().app.rows.length === 4
+jsclick #pp-close
+
+# ===== Beats ====================================================================
+jsclick #btn-present
+wait !Q('#prompter').hidden && word('cw40')
+jsclick #pp-scene-mode
+jsclick #pp-scene-next
+jsclick #pp-scene-next
+wait readout() === 'Beat A.3 of 4'
+eval window.at=read('cw30');window.top_=y(at);true
+eval S.nativePeer.split('c',S.read().peer.rows[2].audioText.indexOf('cw10 ')).kind
+wait readout() === 'Beat A.4 of 5'
+expect Math.abs(y(at)-top_) < 3
+eval S.nativePeer.join(S.read().peer.rows[3].id,'c').kind
+wait readout() === 'Beat A.3 of 4'
+expect Math.abs(y(at)-top_) < 3
+eval S.nativePeer.join('c','b').kind
+wait readout() === 'Beat A.2 of 3'
+expect Math.abs(y(at)-top_) < 3
+jsclick #pp-close
+eval S.leave()

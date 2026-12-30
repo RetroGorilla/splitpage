@@ -1,7 +1,7 @@
 import { endsSentence } from "../../core/text/sentences.ts";
 import { numberHtml } from "../common/number-html.ts";
 import { forgetReadingLine, sizePrompterBar } from "./bar-fit.ts";
-import { firstSurvivingBeat, indexBeatRows, lineBreaksChanged, paragraphMembership, resolveWordAtPlace } from "./beat-place.ts";
+import { indexBeatRows, keptBeat, lineBreaksChanged, paragraphMembership, resolveWordAtPlace, wordsUnchanged } from "./beat-place.ts";
 import type { PrompterLineBreaks, PrompterWordPlace } from "./beat-place.ts";
 import { VOICE_FLOW_MS, matchedWords, voiceJump } from "./voice-match.ts";
 import { VOICE_NOT_MATCHING, isClearableVoiceWarning, voiceLostPlace, voiceWarningText } from "./voice-warnings.ts";
@@ -694,7 +694,8 @@ function wordPlace(word: number): PrompterWordPlace | null {
   if (word < 0 || word >= state.promptWords.length || !state.beatRowIds.length) return null;
   const beat = beatAtWord(word);
   const start = state.beatWordStart[beat] as number;
-  return { rowIds: state.beatRowIds, from: beat, offset: word - start, words: beatWords(start, state.beatWordEnd[beat] as number) };
+  const script = beatWords(0, state.promptWords.length), words = script.slice(start, state.beatWordEnd[beat] as number);
+  return { rowIds: state.beatRowIds, from: beat, offset: word - start, words, word, script };
 }
 
 function wordAtPlace(place: PrompterWordPlace): number {
@@ -711,6 +712,7 @@ function rebuildForBeatChange(): void {
   const prevBeatRowIds = state.beatRowIds;
   const findPlace = state.promptBeatFind ? wordPlace(state.promptBeatFind.word) : null;
   const cued = state.cuedWord === readingWord;
+  const held = state.promptBeatMode && prevBeatIndex !== -1 ? wordPlace(Math.min(Math.max(readingWord, state.beatWordStart[prevBeatIndex] as number), (state.beatWordEnd[prevBeatIndex] as number) - 1)) : null;
   buildPrompterContent();
   const readingAt = reading ? wordAtPlace(reading) : -1;
   if (cued) state.cuedWord = readingAt;
@@ -723,11 +725,9 @@ function rebuildForBeatChange(): void {
     applySpokenUpTo(state.wordCursor);
   }
   if (state.promptBeatMode && prevBeatIndex !== -1) {
-    const kept = firstSurvivingBeat(prevBeatRowIds, state.beatRowIndex, prevBeatIndex);
-    let beat = kept === -1 ? -1 : findNonEmptyBeatIndex(kept, 1);
-    if (beat === -1) beat = findNonEmptyBeatIndex(kept === -1 ? state.beatRowIds.length - 1 : kept, -1);
+    const beat = held && wordsUnchanged(held, beatWords(0, state.promptWords.length)) ? beatAtWord(held.word) : keptBeat(prevBeatRowIds, prevBeatIndex, state.beatRowIndex, findNonEmptyBeatIndex, state.beatRowIds.length - 1);
     state.promptBeatIndex = beat;
-    if (findPlace && state.beatRowIds[beat] === prevBeatRowIds[prevBeatIndex]) {
+    if (findPlace && (state.beatRowIds[beat] === prevBeatRowIds[prevBeatIndex] || wordsUnchanged(findPlace, beatWords(0, state.promptWords.length)))) {
       state.promptBeatFind = { word: wordAtPlace(findPlace), range: null };
     }
   } else if (state.promptBeatMode) cueBeatForCurrentPosition();

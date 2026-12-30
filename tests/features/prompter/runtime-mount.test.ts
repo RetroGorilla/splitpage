@@ -310,6 +310,47 @@ test("Present shows a peer's rewrite of a beat and keeps the word on the reading
   } finally { runtime.dispose(); }
 });
 
+const regroup = {
+  before: [
+    { id: "a", audioText: "One two." }, { id: "b", audioText: "three four five six seven." },
+    { id: "c", audioText: "eight nine ten." }, { id: "d", audioText: "Last one here." }
+  ],
+  split: {
+    list: [
+      { id: "a", audioText: "One two." }, { id: "b", audioText: "three four " }, { id: "new", audioText: "five six seven." },
+      { id: "c", audioText: "eight nine ten." }, { id: "d", audioText: "Last one here." }
+    ],
+    part: { rowsInserted: ["new"], cells: [{ rowId: "b", field: "audioText" as const }] },
+    cue: 2, at: 500, word: "six", readout: "Beat A.3 of 5"
+  },
+  join: {
+    list: [
+      { id: "a", audioText: "One two." }, { id: "b", audioText: "three four five six seven. eight nine ten." },
+      { id: "d", audioText: "Last one here." }
+    ],
+    part: { rowsRemoved: ["c"], cells: [{ rowId: "b", field: "audioText" as const }] },
+    cue: 3, at: 800, word: "nine", readout: "Beat A.2 of 3"
+  }
+};
+
+for (const kind of ["split", "join"] as const) for (const beatMode of [false, true]) {
+  test("A peer's " + kind + " of the beat being read keeps the place with its words, " + (beatMode ? "Beats" : "Scroll"), (t) => {
+    const { list, part, cue, at, word, readout } = regroup[kind];
+    const { runtime, scroller, words, change } = liveBeatHarness(t, regroup.before, beatMode);
+    const reading = () => words()[scroller.scrollTop / 100]?.textContent;
+    try {
+      runtime.openPrompter();
+      if (beatMode) for (let step = beatMode ? 1 : 0; step < cue; step++) runtime.stepBeat(1);
+      scroller.scrollTop = at;
+      assert.equal(reading(), word);
+      change(list, part);
+      assert.equal(reading(), word);
+      assert.equal(scroller.scrollTop, at);
+      if (beatMode) assert.equal(document.getElementById("pp-scene-readout")?.textContent, readout);
+    } finally { runtime.dispose(); }
+  });
+}
+
 test("Skip filmed drops a beat a peer marks Filmed while Present is open, and the counter still counts every beat", (t) => {
   const first = { id: "a", audioText: "One." }, last = { id: "c", audioText: "Three." };
   const initial = [first, { id: "b", audioText: "Two." }, last];

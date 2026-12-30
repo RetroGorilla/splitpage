@@ -6,6 +6,8 @@ export interface PrompterWordPlace {
   readonly from: number;
   readonly offset: number;
   readonly words: readonly string[];
+  readonly word: number;
+  readonly script: readonly string[];
 }
 
 export interface PrompterLineBreaks {
@@ -53,6 +55,23 @@ export function firstSurvivingBeat(
   return -1;
 }
 
+export function keptBeat(
+  rowIds: readonly string[],
+  from: number,
+  index: ReadonlyMap<string, number>,
+  nonEmptyBeat: (from: number, dir: number) => number,
+  last: number
+): number {
+  const kept = firstSurvivingBeat(rowIds, index, from);
+  const beat = kept === -1 ? -1 : nonEmptyBeat(kept, 1);
+  return beat !== -1 ? beat : nonEmptyBeat(kept === -1 ? last : kept, -1);
+}
+
+// why: a co-writer's split or join regroups the beats without changing a word, so each word keeps its index
+export function wordsUnchanged(place: PrompterWordPlace, words: readonly string[]): boolean {
+  return place.script.length === words.length && place.script.every((word, i) => word === words[i]);
+}
+
 export function offsetAfterEdit(
   place: Pick<PrompterWordPlace, "offset" | "words">,
   words: readonly string[]
@@ -90,6 +109,7 @@ export function resolveWordAtPlace(
   wordsInBeat: (start: number, end: number) => readonly string[]
 ): number {
   if (!wordCount) return -1;
+  if (wordsUnchanged(place, wordsInBeat(0, wordCount))) return place.word;
   for (let i = place.from; i < place.rowIds.length; i++) {
     const beat = index.get(place.rowIds[i] as string);
     if (beat === undefined) continue;
