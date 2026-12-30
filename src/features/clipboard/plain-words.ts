@@ -52,11 +52,12 @@ function drawnItems(pasted: string): Items {
 
 // why: each list item vouches for one line, in order, so it cannot excuse a second line's symbol
 function inOrder(items: Items): Listed {
+  const prepared = items.map(forms => forms.map(joined));
   let from = 0;
   return (rest, whole) => {
     const words = joined(withoutInlineSyntax(rest));
-    const holds = (item: string) => whole ? joined(item) === words : joined(item).startsWith(words);
-    const at = words ? items.findIndex((forms, index) => index >= from && forms.some(holds)) : -1;
+    const holds = (item: string) => whole ? item === words : item.startsWith(words);
+    const at = words ? prepared.findIndex((forms, index) => index >= from && forms.some(holds)) : -1;
     if (at >= 0) from = at + 1;
     return at >= 0;
   };
@@ -121,17 +122,14 @@ function withoutSyntax(lines: readonly string[], listed: Listed): string[] {
     });
 }
 
-// why: only a line range or a file name may follow a fence's language, so any other words there stay words
-const FENCE = /^\s*(?:>\s*)*(?:`{3,}|~{3,})[\w+#-]*(?:[ \t]+(?:(?:(?:title|file|filename)=(["']?))?[\w./\\-]*\w\.[a-z0-9]{1,5}\1|\{[\d ,-]*\}))*\s*$/;
 const PICTURE = /!\[([^\]]*)\]\(\s*<?((?:[^\s<>()]|\([^\s()]*\))*)>?(?:\s+"([^"]*)")?\s*\)/g;
 const PICTURE_FILE = /^[^\s/\\]+\.(?:png|jpe?g|gif|webp|svg|bmp|tiff?|heic|avif)$/i;
 
 // why: these Markdown symbols read as words, so each is dropped only where the HTML holds what it turns into
 function withoutMarkdownBlocks(lines: readonly string[], body: Element): string[] {
-  const code = !!body.querySelector("pre"), pictures = Array.from(body.querySelectorAll("img"));
+  const pictures = Array.from(body.querySelectorAll("img"));
   const titles = new Set(Array.from(body.querySelectorAll("h1"), title => joined(title.textContent)).filter(Boolean));
   return lines.map((line, index) => {
-    if (code && FENCE.test(line)) return "";
     if (/^\s*={2,}\s*$/.test(line) && titles.has(joined(withoutInlineSyntax(lines[index - 1] ?? "")))) return "";
     return line.replace(PICTURE, (written, alt: string, source: string, title: string | undefined) => {
       const at = pictures.findIndex(image => source !== "" && sameAddress(image.getAttribute("src") ?? "") === sameAddress(source)

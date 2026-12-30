@@ -23,7 +23,7 @@ const formatted = {
   "a ticked task list": ["- [x] Buy **milk** now\n- [ ] Film the *intro*", "<ul><li><input type=checkbox checked> Buy <b>milk</b> now</li><li><input type=checkbox> Film the <i>intro</i></li></ul>"],
   "a page with a picture": [`Get **milk** now\n\n![image.png](${PICTURE})\n\nThen stop`, `<p>Get <b>milk</b> now</p><img src='${PICTURE}'><p>Then stop</p>`],
   "a list with plus bullets": ["+ Buy **milk** now\n+ Two", "<ul><li>Buy <b>milk</b> now</li><li>Two</li></ul>"],
-  "code with a file name": ["```js title=app.js\nrun()\n```\nBuy **milk**", "<pre><code>run()</code></pre><p>Buy <b>milk</b></p>"],
+  "code with a language": ["```js\nrun()\n```\nBuy **milk**", "<pre><code>run()</code></pre><p>Buy <b>milk</b></p>"],
   "an underlined heading": ["Shop\n====\n\nBuy **milk**", "<h1>Shop</h1><p>Buy <b>milk</b></p>"]
 };
 
@@ -40,6 +40,7 @@ const lost = {
   "a leading letter": ["A. Let him go.", "<b>Let him go.</b>"],
   "an initial behind a bullet": ["- J. Smith enters\n- He sits", "<ul><li><b>Smith</b> enters</li><li>He sits</li></ul>"],
   "a number behind a bullet": ["- 5. Stop there\n- He sits", "<ul><li><b>Stop</b> there</li><li>He sits</li></ul>"],
+  "a word on a fence line": ["```js Stop.now\nrun()\n```\nGo on", "<pre><code>run()</code></pre><p><b>Go</b> on</p>"],
   "a picture's description": [`Go on\n![Do not enter](${PICTURE})\nStop`, `<p>Go <b>on</b></p><img src="${PICTURE}" alt="Do enter"><p>Stop</p>`],
   "a picture's title": [`Go on\n![Boat](${PICTURE} "Never leave")\nStop`, `<p>Go <b>on</b></p><img src="${PICTURE}" alt="Boat"><p>Stop</p>`],
   "a plus in a sum": ["2\n+ 2 is four\n- 2 is four too", "<p><b>2</b></p><p>2 is four</p><ul><li>2 is four too</li></ul>"]

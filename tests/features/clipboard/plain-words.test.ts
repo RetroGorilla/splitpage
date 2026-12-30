@@ -84,8 +84,11 @@ for (const [name, html, plain, lost] of [
   ["a numbered, quoted ticked box", ITEMS, "> 1. [X] Buy milk\nGo on", false],
   ["a ticked box before a code span", ITEMS, "* [x] Buy `milk`\nGo on", false],
   ["a plus bullet", ITEMS, "+ Buy milk\nGo on", false],
-  ["a fence with a range and a path", CODE, fence("```ts {1,3} src/app.ts"), false],
-  ["a fence with a quoted title", CODE, fence('~~~py title="app.py"').replace("\n```", "\n~~~"), false],
+  ["a fence with a language", CODE, fence("```js"), false],
+  ["a tilde fence with a language", CODE, fence("~~~py").replace("\n```", "\n~~~"), false],
+  ["a dotted word after a fence's language", CODE, fence("```js Stop.now"), true],
+  ["a fence with a range and a path", CODE, fence("```ts {1,3} src/app.ts"), true],
+  ["a fence with a quoted title", CODE, fence('~~~py title="app.py"').replace("\n```", "\n~~~"), true],
   ["words in a fence's title", CODE, fence('```js title="Do not run this"'), true],
   ["words in a fence's braces", CODE, fence("```js {do not run}"), true],
   ["dotted words on a fence line", CODE, fence("``` Stop.Now Wait.There"), true],
@@ -158,6 +161,14 @@ for (const [name, held, plain, expected] of [
     assert.equal(holdsCellWords(plain, [{ text: held, marks: {} }]), expected);
   });
 }
+
+test("each list item is prepared once, however many lines match none", t => {
+  const items = Array.from({ length: 200 }, (_, at) => ["item " + at]);
+  const plain = Array.from({ length: 200 }, (_, at) => "- other " + at).join("\n");
+  const prepared = t.mock.method(String.prototype, "normalize");
+  assert.equal(lacksWords("Go", plain, items), true);
+  assert.ok(prepared.mock.callCount() < 1000, `${prepared.mock.callCount()} texts prepared`);
+});
 
 test("a link's address can stand for its title beside the other words", () => {
   assert.equal(holdsCellWords("Do not read https://example.com/a", [
