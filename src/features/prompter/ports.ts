@@ -34,7 +34,7 @@ export interface PrompterPorts {
   readonly followPrompterLayout: () => void;
   readonly buildPrompterContent: () => void;
   readonly updateVoiceAvailability: () => void;
-  readonly cueBeatForCurrentPosition: () => void;
+  readonly rebuildForBeatChange: () => void;
   readonly updateBeatReadout: () => void;
   readonly setPrompterMirror: (value: boolean) => void;
   readonly setPrompterFlip: (value: boolean) => void;
@@ -95,6 +95,7 @@ export interface PrompterRuntime extends PrompterPorts {
   readonly jumpToFind: (range: Range) => void;
   readonly onViewChange: (listener: () => void) => () => void;
   readonly openPrompter: () => void;
+  readonly cueBeatForCurrentPosition: () => void;
   readonly startVoiceFollow: () => Promise<void>;
   readonly acquireWakeLock: (owns?: () => boolean) => void;
   readonly dispose: () => void;
