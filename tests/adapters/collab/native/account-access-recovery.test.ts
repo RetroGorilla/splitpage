@@ -51,7 +51,7 @@ for (const outcome of ["denied", "busy", "offline", "viewer", "viewer promoted t
     const run = kit.launch({ SPLITPAGE_DEPLOYMENT_ID: deployment });
     const port = await run.port();
     const origin = `http://127.0.0.1:${port}`;
-    const { scriptId, owner, guest } = await run.createScriptWithCredentials(randomUUID(), kit.seedFormat4());
+    const { scriptId, owner, guest } = await run.createScriptWithCredentials(randomUUID(), kit.seed());
     assert.ok(owner && guest);
     const promoted = outcome === "viewer promoted to editor";
     const viewer = outcome === "viewer" || promoted;
@@ -171,7 +171,7 @@ for (const when of ["connected", "closed"] as const) {
     const run = kit.launch({ SPLITPAGE_DEPLOYMENT_ID: deployment });
     const port = await run.port();
     const origin = `http://127.0.0.1:${port}`;
-    const { scriptId } = await run.createScriptWithCredentials(randomUUID(), kit.seedFormat4());
+    const { scriptId } = await run.createScriptWithCredentials(randomUUID(), kit.seed());
     const { accountId, code } = await run.account("Test account");
     const request = globalThis.fetch;
     const withOrigin = (input: RequestInfo | URL, init?: RequestInit) => {

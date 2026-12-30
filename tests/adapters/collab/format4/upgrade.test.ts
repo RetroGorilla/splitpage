@@ -55,6 +55,19 @@ for (const format of [1, 2, 3]) {
   });
 }
 
+test("a returning copy that only gained a picture is kept for recovery with that picture", () => {
+  const source = seed(), state = f.upgradeNativeToFormat4(source), session = open(source);
+  try {
+    const imageRef = { sha256: "1".repeat(64), width: 1, height: 1, mime: "image/png" };
+    session.ydoc.getMap<Y.Map<unknown>>("beats").get("A")?.set("gallery", JSON.stringify({ imageRef }));
+    assert.deepEqual(session.document().rows[0]?.imageRef, imageRef);
+    const device = session.encodeState(), result = f.returningNativeCopyToFormat4(state, device);
+    assert.equal(result.kind, "recovery");
+    assert.deepEqual(result.original, device);
+    assert.match(result.file, new RegExp(imageRef.sha256));
+  } finally { session.close(); }
+});
+
 test("unrelated scripts, malformed states, fresh Format 4 and invalid metadata are invalid", () => {
   const source = seed(), state = f.upgradeNativeToFormat4(source);
   const current = f.createFormat4Session(state), fresh = f.createFormat4Session();

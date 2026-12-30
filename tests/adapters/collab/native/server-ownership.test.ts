@@ -16,8 +16,7 @@ import { DB_NAME, openWriter, verifyDatabase } from "../../../../collab-server/s
 import { ownershipTransfers, TRANSFER_OFFER_MS } from "../../../../collab-server/transfer.ts";
 import type { ScriptPermissions, TransferOffer } from "../../../../shared/collaboration-ownership.ts";
 import type { SharingPeople } from "../../../../shared/collaboration-sharing.ts";
-import { buildNativeRestoreUpdate } from "../../../../src/adapters/collab/native/restore.ts";
-import { seed, written } from "./restore-harness.ts";
+import { relaySeed, restoreUpdate, written } from "./restore-harness.ts";
 import { contentHash, NAME, ORIGIN, removeTransferSchema, serverHarness, socketAuth } from "./server-harness.ts";
 
 type Account = { accountId: string; deviceId: string; displayName: string; token: string; path: string };
@@ -120,12 +119,9 @@ async function restoreKit(f: Fixture, scriptId: string, writerToken: string, own
   assert.equal(cut.status, 200);
   const original = new Uint8Array(await cut.arrayBuffer());
   function proposal() {
-    const old = Y.createDocFromSnapshot(writer.session.ydoc, Y.decodeSnapshotV2(original));
-    try {
-      const update = buildNativeRestoreUpdate(writer.session.ydoc, old);
-      assert.ok(update);
-      return { snapshot: Y.snapshot(writer.session.ydoc), update };
-    } finally { old.destroy(); }
+    const update = restoreUpdate(writer.session.ydoc, original);
+    assert.ok(update);
+    return { snapshot: Y.snapshot(writer.session.ydoc), update };
   }
   function restore(token: string, restoredBy?: string) {
     const { snapshot, update } = proposal();
@@ -348,7 +344,7 @@ test("acceptance and the recipient's own creation race for the last hosting slot
 });
 
 test("delete, reset and restore re-check their authority whichever side of a handoff commits second", async t => {
-  const f = await relayFixture(t, seed({}, 1));
+  const f = await relayFixture(t, relaySeed());
   const avery = await f.account("Avery", 3), blake = await f.account("Blake", 3);
   const doomed = await f.hosted(avery);
   const late = await f.offered(doomed.scriptId, doomed.owner.token, blake);
@@ -376,7 +372,7 @@ test("delete, reset and restore re-check their authority whichever side of a han
 });
 
 test("editors restore only through a verified account while the owner allows it, and the relay stamps who restored", async t => {
-  const f = await relayFixture(t, seed({}, 1));
+  const f = await relayFixture(t, relaySeed());
   const avery = await f.account("Avery", 1);
   const eden = await f.account("Eden", null), twin = await f.account("Eden", null), vale = await f.account("Vale", null);
   const { scriptId, owner, guest } = await f.hosted(avery);

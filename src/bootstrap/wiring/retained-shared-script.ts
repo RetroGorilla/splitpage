@@ -5,7 +5,6 @@ import type { NativeInvitationStage, NativeLocalStoreOpen, NativeLocalStoreRecei
 import { applyNativePeerUpdate } from "../../adapters/collab/native/peer-update.ts";
 import { openNativeSession } from "../../adapters/collab/native/session.ts";
 import { openFormat4Relay } from "../../adapters/collab/format4/relay.ts";
-import { fileDelivery } from "./ports/files.ts";
 import { sharedPresence } from "./ports/presence.ts";
 import type { NativeRelayEvent } from "../../adapters/collab/native/relay.ts";
 import { InvitationSnapshotError, readInvitationSeed } from "../../adapters/collab/native/invitation-snapshot.ts";
@@ -18,8 +17,8 @@ import { relayAccountsPort } from "./ports/relay-accounts.ts";
 import type { SharingChange, SharingPeople } from "../../../shared/collaboration-sharing.ts";
 import { checkLinkPasswordRecovery, exchangeLinkPassword } from "../../adapters/collab/native/password-exchange.ts";
 import { requestJoinApproval } from "../../adapters/collab/native/join-approval.ts";
-import { ensureBytes, inlineStateImages, missingInlineImages, showSharedPicturePending } from "../../adapters/storage/02c-blobs.ts";
-import { desktopPort, runningOnDesktop } from "../../adapters/desktop/desktop-port.ts";
+import { showSharedPicturePending } from "../../adapters/storage/02c-blobs.ts";
+import { desktopPort } from "../../adapters/desktop/desktop-port.ts";
 import { ACCESS_CHANGED_REOPEN, canReenterLinkPassword, isPermanentCollaborationRefusal, localWriteErrorMessage, OLDER_FORMAT_COPY, VIEWER_READ_ONLY } from "../../application/collaboration/state.ts";
 import type { CollaborationLocalWriteError } from "../../application/collaboration/state.ts";
 import { sanitizeHtml } from "../richtext.ts";
@@ -242,7 +241,7 @@ export function createRetainedPictureBinding(options: {
         options.onRelayConnected?.(event.status.connected && event.status.firstSyncDone);
       } else if (event.kind === "temporary-refusal") {
         if (event.reason !== STORAGE_UNAVAILABLE) options.onRelayConnected?.(false);
-      } else if (event.kind === "merge-too-large" || event.kind === "join-recovery") {
+      } else if (event.kind === "merge-too-large") {
         permanentlyStopped = true;
         collaborationState().setMergeTooLarge(event.message);
         detach();
@@ -604,17 +603,6 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
           const relay = openFormat4Relay(replica.session, {
             url: entry.relayUrl, name: entry.script, token, readOnly: readOnly(), reopen: replica.reopen,
             sessionOptions: { actor: () => ports.editor(), sanitize: sanitizeHtml, noticeJournal: true },
-            async saveJoinRecovery(file) {
-              if (!sessionCurrent()) return false;
-              const copy: unknown = JSON.parse(file);
-              await ensureBytes(missingInlineImages(copy));
-              if (!sessionCurrent()) return false;
-              const missing = inlineStateImages(copy);
-              const savedMsg = runningOnDesktop() ? "Saved a separate recovery copy." : "Check your downloads for the recovery copy.";
-              return fileDelivery.deliver("Recovered script.splitpage", JSON.stringify(copy, null, 2), {
-                savedMsg: savedMsg + (missing.length ? " Keep this device copy for missing pictures." : "")
-              });
-            },
             pictureEvidence: { reconnect: pictureBinding.reconnect, confirmed: pictureBinding.confirmedOnRelay },
             onVersionStored: () => { if (sessionCurrent()) noteSharedVersionStored(); },
             ...(typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI && {

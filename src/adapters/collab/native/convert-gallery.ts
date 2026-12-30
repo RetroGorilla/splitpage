@@ -47,17 +47,15 @@ export function returningGalleryCopy(original: Uint8Array, device: Uint8Array) {
   }
 }
 
-export function upgradeNativeGalleries(doc: Y.Doc, restore?: { retained: ReadonlySet<unknown>; baseline: Uint8Array }) {
+function upgradeNativeGalleries(doc: Y.Doc) {
   const roots = declareNativeRoots(doc);
   if (roots.meta.get("format") !== 1) throw new Error("Unexpected gallery format");
-  const marker = restore?.baseline ?? Y.encodeSnapshotV2(Y.snapshot(doc));
+  const marker = Y.encodeSnapshotV2(Y.snapshot(doc));
   const encode = nativeGalleryEncoder(doc), expected = new Map<string, Record<string, unknown>>();
   const rows = readNativeOnce(roots, reader => reader.rows());
   const plans = new Map<string, [string, string][]>();
   function plan(id: string, after?: string | null) {
     const beat = roots.beats.get(id);
-    // why: history keeps hidden beats created after this cut so a later restore can bring their item keys back.
-    if (beat && restore?.retained.has(beat) && !beat.has("gallery")) return after;
     if (!(beat instanceof Y.Map) || [...beat.keys()].some(key => key.startsWith("g:"))) throw new Error("Mixed gallery formats");
     if (!beat.has("gallery")) return after;
     const gallery = readNativeGallery(beat.get("gallery"));
@@ -91,23 +89,6 @@ export function upgradeNativeGalleries(doc: Y.Doc, restore?: { retained: Readonl
       { imageRef: null, ...nativeGalleryDisplayNames(old.fields) }, nativeGalleryDisplayNames(row.fields));
   })) throw new Error("Displayed gallery changed during conversion");
   return expected;
-}
-
-export function galleryReturnStatus(converted: Uint8Array, device: Uint8Array) {
-  const current = new Y.Doc({ gc: false }), base = new Y.Doc({ gc: false });
-  try {
-    const roots = load(current, converted, NATIVE_GALLERY_ITEM_FORMAT);
-    const bytes = roots.meta.get("galleryBaseline");
-    if (!(bytes instanceof Uint8Array)) throw new Error("Missing original gallery snapshot");
-    const marker = Y.decodeSnapshotV2(bytes);
-    declareNativeRoots(base);
-    Y.createDocFromSnapshot(current, marker, base);
-    if (!Y.equalSnapshots(Y.snapshot(base), marker)) throw new Error("Incomplete gallery baseline");
-    return returningGalleryCopy(Y.encodeStateAsUpdate(base), device);
-  } finally {
-    base.destroy();
-    current.destroy();
-  }
 }
 
 export function convertGalleryHead(bytes: Uint8Array, markers: Iterable<Uint8Array>) {

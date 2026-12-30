@@ -8,13 +8,14 @@ import * as Y from "yjs";
 import { readHistoryRestoreSignal } from "../../../../shared/collaboration-restore.ts";
 import { readInvitationSeed } from "../../../../src/adapters/collab/native/invitation-snapshot.ts";
 import { nativeStoreSession } from "../../../../src/adapters/collab/native/local-store.ts";
-import { openNativeRelay } from "../../../../src/adapters/collab/native/relay.ts";
+import { openFormat4Relay } from "../../../../src/adapters/collab/format4/relay.ts";
 import type { NativeRelayEvent } from "../../../../src/adapters/collab/native/relay.ts";
 import { prepareNativeHistoryRestore } from "../../../../src/adapters/collab/native/restore.ts";
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
 import { sharedHistoryHttp } from "../../../../src/adapters/collab/native/version-http.ts";
 import { fixture, STORE_OPTIONS } from "./local-store-fixture.ts";
-import { anchor, seed, written } from "./restore-harness.ts";
+import { anchor, relaySeed, written } from "./restore-harness.ts";
+import { EMPTY_COPY } from "./shared-seed.ts";
 import { RelayBridge, RelaySignals } from "./relay-harness.ts";
 import { ORIGIN, serverHarness } from "./server-harness.ts";
 
@@ -26,7 +27,7 @@ async function setup(t: TestContext) {
   const kit = serverHarness(t);
   const run = kit.launch();
   const port = await run.port();
-  const { scriptId, owner, guest } = await run.createScriptWithCredentials(randomUUID(), seed());
+  const { scriptId, owner, guest } = await run.createScriptWithCredentials(randomUUID(), relaySeed());
   assert.ok(owner && guest);
   const http = sharedHistoryHttp(`http://127.0.0.1:${port}`, scriptId, owner.token);
   const writer = kit.copy(port, { kind: "empty" }, scriptId, owner.token);
@@ -63,8 +64,8 @@ for (const restore of ["waiting to connect", "already in seed", "none"] as const
     const replica = await store.open(f.scriptId, journalOptions);
     assert.equal(replica.kind, "opened");
     assert.equal(replica.restored, false);
+    assert.equal(replica.seed(state), true);
     const session = replica.session;
-    Y.applyUpdate(session.ydoc, state);
     const storeSession = nativeStoreSession(session);
     assert.ok(storeSession && lastRestore !== undefined);
     storeSession.rememberRestore(lastRestore);
@@ -78,7 +79,7 @@ for (const restore of ["waiting to connect", "already in seed", "none"] as const
     let held = true;
     bridge.configure = link => { link.upload = (_, forward) => { if (held) uploads.push(forward); else forward(); }; };
     const events: NativeRelayEvent[] = [];
-    const relay = openNativeRelay(session, {
+    const relay = openFormat4Relay(session, {
       url: await bridge.listen(), name: f.scriptId, token: f.guest.token, sessionOptions: journalOptions, reopen: replica.reopen,
       onEvent(event) {
         events.push(event);
@@ -257,9 +258,9 @@ test("an offline session catches up after a relay restart and ignores the same m
   t.after(() => bridge.close());
   const url = await bridge.listen();
   const sessionOptions = { actor: "writer", sanitize: (text: unknown) => typeof text === "string" ? text : "", noticeJournal: true as const };
-  const session = openNativeSession({ kind: "empty" }, sessionOptions);
+  const session = openNativeSession(EMPTY_COPY, sessionOptions);
   const events: NativeRelayEvent[] = [];
-  const relay = openNativeRelay(session, {
+  const relay = openFormat4Relay(session, {
     url, name: f.scriptId, token: f.guest.token, sessionOptions,
     onEvent(event) { events.push(event); signals.notify(); }
   });
@@ -346,8 +347,14 @@ for (const [label, previousRestore, interveningRestore] of [
     async function openCopy() {
       const replica = await store.open(f.scriptId, journalOptions);
       assert.equal(replica.kind, "opened");
+      if (!replica.restored) {
+        const { state, lastRestore } = await readInvitationSeed(`ws://127.0.0.1:${f.port}`, f.scriptId, f.guest.token, t.signal);
+        assert.equal(replica.seed(state), true);
+        assert.ok(lastRestore !== undefined);
+        nativeStoreSession(replica.session)?.rememberRestore(lastRestore);
+      }
       const events: NativeRelayEvent[] = [];
-      const relay = openNativeRelay(replica.session, {
+      const relay = openFormat4Relay(replica.session, {
         url, name: f.scriptId, token: f.guest.token, sessionOptions: journalOptions, reopen: replica.reopen,
         onEvent(event) {
           events.push(event);

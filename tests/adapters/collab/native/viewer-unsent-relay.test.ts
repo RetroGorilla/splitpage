@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import test from "node:test";
 import * as Y from "yjs";
 import { nativeStoreSession } from "../../../../src/adapters/collab/native/local-store.ts";
-import { openNativeRelay } from "../../../../src/adapters/collab/native/relay.ts";
+import { openFormat4Relay } from "../../../../src/adapters/collab/format4/relay.ts";
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
 import { fixture } from "./local-store-fixture.ts";
 import { IMAGE } from "./record-harness.ts";
@@ -32,15 +32,15 @@ for (const [who, before] of [["an editor who became a viewer", true], ["someone 
     const port = await run.port();
     const replica = await fixture().store.open("deployment/viewer", OPTIONS);
     assert.equal(replica.kind, "opened");
-    const { session } = replica;
     const source = openNativeSession({ kind: "state", state: kit.seed("source") }, OPTIONS);
-    const editor = before ? session : source;
-    if (before) Y.applyUpdate(session.ydoc, source.encodeState(), "initial copy");
+    if (before) assert.equal(replica.seed(source.encodeState()), true);
+    const editor = before ? replica.session : source;
     const row = editor.document().rows[0];
     assert.ok(row);
     assert.equal(editor.commands.setField({ kind: "gallery", id: row.id }, { imageRef: IMAGE }).kind, "written");
-    if (!before) Y.applyUpdate(session.ydoc, source.encodeState(), "initial copy");
+    if (!before) assert.equal(replica.seed(source.encodeState()), true);
     source.close();
+    const { session } = replica;
     assert.deepEqual(session.pictureReferences().required, [IMAGE.sha256]);
     const store = nativeStoreSession(session);
     assert.ok(store);
@@ -48,7 +48,7 @@ for (const [who, before] of [["an editor who became a viewer", true], ["someone 
     const { scriptId } = await run.createScriptWithCredentials(randomUUID(), session.encodeState());
     const { token } = await run.inviteViewer(scriptId);
     let changed = () => {}, stored = false;
-    const relay = openNativeRelay(session, {
+    const relay = openFormat4Relay(session, {
       url: `ws://127.0.0.1:${port}`, name: scriptId, token, readOnly: true, sessionOptions: OPTIONS, reopen: replica.reopen,
       pictureEvidence: { confirmed: () => stored, reconnect() {} },
       onEvent() { changed(); }
@@ -71,8 +71,8 @@ for (const [what, unsent, edit] of offlineEdits) {
     const port = await run.port();
     const replica = await fixture().store.open("deployment/viewer", OPTIONS);
     assert.equal(replica.kind, "opened");
+    assert.equal(replica.seed(kit.seed("source")), true);
     const { session } = replica;
-    Y.applyUpdate(session.ydoc, kit.seed("source"), "initial copy");
     title(session).insert(0, "Title ");
     const store = nativeStoreSession(session);
     assert.equal(store?.unconfirmed(), true, "setup: an editor's change was never confirmed");
@@ -80,7 +80,7 @@ for (const [what, unsent, edit] of offlineEdits) {
     const { token } = await run.inviteViewer(scriptId);
     edit(session);
     let changed = () => {};
-    const relay = openNativeRelay(session, {
+    const relay = openFormat4Relay(session, {
       url: `ws://127.0.0.1:${port}`, name: scriptId, token, readOnly: true, sessionOptions: OPTIONS, reopen: replica.reopen,
       onEvent() { changed(); }
     });
@@ -105,7 +105,7 @@ for (const [what, unsent, edit] of offlineEdits) {
     edit(session);
     const before = Y.encodeStateVector(session.ydoc);
     let changed = () => {};
-    const relay = openNativeRelay(session, {
+    const relay = openFormat4Relay(session, {
       url: `ws://127.0.0.1:${port}`, name: scriptId, token: viewer, readOnly: true, sessionOptions: OPTIONS,
       onEvent() { changed(); }
     });

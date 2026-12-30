@@ -9,11 +9,10 @@ import { WebSocketServer } from "ws";
 import { scriptAccess } from "../../../../collab-server/access.ts";
 import { refsIn } from "../../../../shared/blob-policy.ts";
 import { bootApp, closeApp, rewireRunningApp } from "../../../../src/test/_app-boot.mjs";
-import { capture, DB_NAME, invitation, olderInvitation, REPLICAS, seedSession, STORE_OPTIONS, storedEntries, typeAt } from "./local-store-fixture.ts";
+import { capture, DB_NAME, invitation, olderInvitation, olderState, REPLICAS, seedSession, STORE_OPTIONS, storedEntries, typeAt } from "./local-store-fixture.ts";
 import { finishStartup, sharedHook as hook } from "./shared-hook.ts";
 import { eventResult, idbResult } from "./indexeddb-fixture.ts";
 import { openWriter } from "../../../../collab-server/storage.ts";
-import { convertJoinHead } from "../../../../src/adapters/collab/native/convert-joins.ts";
 import { upgradeNativeToFormat4 } from "../../../../src/adapters/collab/format4/convert.ts";
 import { createBrowserNativeLocalStore } from "../../../../src/adapters/collab/native/browser-local-store.ts";
 import { OLDER_FORMAT_COPY } from "../../../../src/application/collaboration/state.ts";
@@ -32,6 +31,7 @@ import { screen } from "../../../../src/bootstrap/wiring/ports/screen.ts";
 import { cycleRowStatus } from "../../../../src/bootstrap/wiring/beat-status.ts";
 import { setCellSelection } from "../../../../src/features/common/cell-selection.ts";
 import { NAME, ORIGIN, serverHarness } from "./server-harness.ts";
+import { structureScript } from "./structure-harness.ts";
 import { RelayBridge, RelaySignals } from "./relay-harness.ts";
 import { sharedHistoryHttp } from "../../../../src/adapters/collab/native/version-http.ts";
 import { prepareNativeHistoryRestore } from "../../../../src/adapters/collab/native/restore.ts";
@@ -248,7 +248,7 @@ async function openAfterCancelledJoin(name: string, signal: AbortSignal) {
 
 test("a retained invitation gets its first state from the existing relay provider", { timeout: 10_000 }, async t => {
   const kit = serverHarness(t);
-  kit.seedFormat4();
+  kit.seed();
   const port = await kit.launch().port();
   const token = kit.invitation().token;
   const connected = eventResult<undefined>();
@@ -265,7 +265,7 @@ test("a retained invitation gets its first state from the existing relay provide
 for (const result of ["delayed", "failed", "cancelled"] as const) {
   test(`real relay entry waits for its initial write receipt when storage is ${result}`, { timeout: 10_000 }, async t => {
     const kit = serverHarness(t);
-    kit.seedFormat4();
+    kit.seed();
     const port = await kit.launch().port();
     const deployment = "initial-" + result, name = deployment + "/" + NAME;
     const previous = randomBytes(32).toString("base64url");
@@ -334,7 +334,7 @@ for (const result of ["delayed", "failed", "cancelled"] as const) {
 
 test("an online retained reopen resumes a picture upload after temporary refusal and reconnect", { timeout: 20_000 }, async t => {
   const kit = serverHarness(t);
-  const state = kit.seedFormat4();
+  const state = kit.seed();
   const port = await kit.launch({ SPLITPAGE_MAX_CONNECTIONS_PER_INVITATION: "1" }).port();
   const token = kit.invitation().token;
   const entry = { deployment: "resume-upload", script: NAME };
@@ -383,7 +383,7 @@ test("an online retained reopen resumes a picture upload after temporary refusal
 test("a reconnected or reopened shared script asks about its pictures instead of sending them again", { timeout: 20_000 },
   async t => {
     const kit = serverHarness(t);
-    const state = kit.seedFormat4();
+    const state = kit.seed();
     const port = await kit.launch().port();
     const entry = { deployment: "picture-reopen", script: NAME };
     const opened = capture();
@@ -449,7 +449,7 @@ test("a reconnected or reopened shared script asks about its pictures instead of
 
 test("a stalled first sync can be cancelled without retaining the invitation", { timeout: 10_000 }, async t => {
   const kit = serverHarness(t);
-  kit.seedFormat4();
+  kit.seed();
   const run = kit.launch();
   const port = await run.port();
   run.send("hold-load");
@@ -471,7 +471,7 @@ test("a stalled first sync can be cancelled without retaining the invitation", {
 
 test("cancelling a real relay join waiting for a picture preserves the previous membership", { timeout: 10_000 }, async t => {
   const kit = serverHarness(t);
-  kit.seedFormat4();
+  kit.seed();
   const run = kit.launch();
   const port = await run.port();
   const writer = kit.copy(port), witness = kit.copy(port);
@@ -539,7 +539,7 @@ test("a picture held only in memory cannot complete a retained join", { timeout:
 
 test("a stalled Format 3 reopen preload times out and opens the retained copy", { timeout: 10_000 }, async t => {
   const entry = identity("preload-timeout"), opened = capture();
-  const credential = olderInvitation(), state = convertJoinHead(credential.state).state;
+  const credential = olderInvitation(), state = olderState(3, structureScript({ A: "Retained narration" }));
   assert.deepEqual(await hook().enterRetained({ ...entry, invitation: { ...credential, state }, connect: opened.connect }), ok);
   await rewireRunningApp({});
   await finishStartup();
@@ -579,7 +579,7 @@ for (const cachedSnapshot of [false, true]) {
   test("a revoked saved owner falls back to a guest link" + (cachedSnapshot ? " with a snapshot" : ""),
     { timeout: 15_000 }, async t => {
       const kit = serverHarness(t), owner = kit.provision(NAME);
-      const state = kit.seedFormat4();
+      const state = kit.seed();
       let guestToken: string;
       {
         using db = openWriter(kit.directory);
@@ -621,7 +621,8 @@ for (const route of ["catalogue", "guest link", "divergent copy"]) {
   test("a saved Format 3 owner returns after a Format 4 upgrade via " + route, { timeout: 15_000 }, async t => {
     const link = route === "guest link", divergent = route === "divergent copy";
     const kit = serverHarness(t), owner = kit.provision(NAME);
-    const state = convertJoinHead(kit.seed()).state;
+    kit.seed();
+    const state = olderState(3, structureScript({ R: "word" }));
     const converted = upgradeNativeToFormat4(state);
     {
       using db = openWriter(kit.directory);
@@ -1054,7 +1055,7 @@ for (const target of ["browser", "desktop"] as const) {
 
 test("retained-shared-script delivers offline notice clashes before releasing the relay offline gate", { timeout: 20_000 }, async t => {
   const kit = serverHarness(t);
-  const state = kit.seedFormat4();
+  const state = kit.seed();
   const port = await kit.launch().port();
   const token = kit.invitation().token;
   const entry = { deployment: "offline-gate", script: NAME };
@@ -1096,7 +1097,7 @@ test("retained-shared-script delivers offline notice clashes before releasing th
 
 test("ordinary online edits leave no offline notice after the retained relay reconnects", { timeout: 20_000 }, async t => {
   const kit = serverHarness(t);
-  kit.seedFormat4();
+  kit.seed();
   const port = await kit.launch().port();
   const peer = kit.copy(port);
   await kit.until(() => peer.relay.status().firstSyncDone || undefined);
@@ -1147,7 +1148,7 @@ test("ordinary online edits leave no offline notice after the retained relay rec
 
 test("words typed while a restore removes their beat reach the offline review without a reconnect", { timeout: 20_000 }, async t => {
   const kit = serverHarness(t);
-  kit.seedFormat4();
+  kit.seed();
   const port = await kit.launch().port();
   const owner = kit.invitation().token;
   const peer = kit.copy(port, undefined, NAME, owner);
@@ -1207,7 +1208,7 @@ test("words typed while a restore removes their beat reach the offline review wi
 for (const peerAction of ["edit", "remove"] as const) {
   test(`return after an offline restart reviews a peer ${peerAction} and restores the beat in one undo step`, { timeout: 20_000 }, async t => {
     const kit = serverHarness(t);
-    kit.seedFormat4();
+    kit.seed();
     const port = await kit.launch().port();
     const token = kit.invitation().token;
     const peer = kit.copy(port);
@@ -1397,7 +1398,7 @@ for (const progressing of [true, false]) {
 
 test("a new link replaces the credential and sends unsent work to another copy", { timeout: 10_000 }, async t => {
   const kit = serverHarness(t);
-  const state = kit.seedFormat4();
+  const state = kit.seed();
   const run = kit.launch();
   const port = await run.port();
   const entry = { deployment: "rejoin", script: NAME };

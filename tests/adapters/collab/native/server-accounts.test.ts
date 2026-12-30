@@ -27,6 +27,7 @@ interface Enrolled {
 async function fixture(t: TestContext, withOperator = true) {
   const kit = serverHarness(t);
   const state = kit.seed();
+  kit.seed("viewer-script");
   const secondary = kit.provision("viewer-script", kit.directory, "viewer");
   const managementSecret = withOperator ? randomBytes(32).toString("base64url") : "";
   const run = kit.launch({ SPLITPAGE_MANAGEMENT_SECRET: managementSecret });
