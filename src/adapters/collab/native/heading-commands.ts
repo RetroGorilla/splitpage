@@ -101,8 +101,8 @@ function markHeading(script: NativeScript, id: string, removed: boolean): Native
     if (!nativeWellFormed(id) || !id) return refused("missing");
     const record = script.roots.headings.get(id);
     if (!(record instanceof Y.Map) || !script.reader.headingBoundary(id, !removed)) return refused("missing");
-    if (removed) record.set("removed", true);
-    else record.delete("removed");
+    // why: Yjs cannot undo past a deleted key that was set again, and every release reads false as not removed
+    record.set("removed", removed);
     return WRITTEN;
   });
 }

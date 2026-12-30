@@ -52,9 +52,9 @@ export function sharedUndoRoute(): SharedUndoRoute | null {
   return routes.at(-1)?.route ?? null;
 }
 
-export function stepSharedUndo(route: SharedUndoRoute, direction: UndoDirection, warn: (message: string) => void): SharedUndoOutcome {
+export function stepSharedUndo(route: SharedUndoRoute, direction: UndoDirection, warn: (message: string) => void, alone = false): SharedUndoOutcome {
   const outcome = direction === "undo" ? route.actions.undo() : route.actions.redo();
-  const notice = sharedUndoNotice(outcome, direction);
+  const notice = sharedUndoNotice(outcome, direction, alone);
   if (notice) warn(notice);
   return outcome;
 }

@@ -155,7 +155,8 @@ export function beatStep(field: string, value: unknown, id = "A"): RecordStep {
         if (cleared === undefined) Reflect.deleteProperty(gallery, field);
         else gallery[field] = cleared;
         record.gallery = JSON.stringify(Object.fromEntries(galleryFields.filter(name => Object.hasOwn(gallery, name)).map(name => [name, gallery[name]])));
-      } else if (clear) Reflect.deleteProperty(record, key);
+      } else if (clear && field === "lengthSeconds") record[key] = "null";
+      else if (clear) Reflect.deleteProperty(record, key);
       else record[key] = JSON.stringify(value);
       const row = read.rows.find(row => row.id === id), file = read.document.rows.find(row => row.id === id);
       assert.ok(row && file);

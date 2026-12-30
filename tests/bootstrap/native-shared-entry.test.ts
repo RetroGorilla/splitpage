@@ -50,6 +50,19 @@ for (const direction of ["undo", "redo"] as const) test("skipped shared " + dire
   assert.deepEqual(native.encodeState(), before);
 });
 
+for (const standalone of [true, false]) test("a used-up step " + (standalone ? "names no one else when working alone" : "in a shared script says someone else changed it"), () => {
+  const spent = () => ({ kind: "unchanged", spent: true }) as const, messages: string[] = [], native = open(seed());
+  const route = nativeUndoRoute({
+    native: { ...native, commands: { ...native.commands, undo: spent, redo: spent } }, standalone, admission: { admit: () => null },
+    publish: () => assert.fail("used-up step published"), input: () => null, warn: message => messages.push(message)
+  });
+  route.replay?.("undo");
+  route.replay?.("redo");
+  native.close();
+  const end = standalone ? "." : " because someone else changed it.";
+  assert.deepEqual(messages, ["That step could not be undone" + end, "That step could not be redone" + end]);
+});
+
 test("native hydration consumes the revision already included in its first paint", async t => {
   const { ports } = entrySwitchFixture(), doc = currentDocument();
   assert.ok(doc);

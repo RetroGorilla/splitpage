@@ -156,6 +156,13 @@ included; when both changed it, or with no base, a set person stays.
 not archived. A restore writes `false` instead of deleting the key, because Yjs cannot undo past a deleted key that was
 set again.
 
+**A cleared beat length in a Yjs document** keeps its key for the same reason. Format 4 stores `undefined` in
+`b:<id>/duration`, and clearing a status or paragraph start does the same. Formats 1 to 3 store `"null"` in the beat's
+`lengthSeconds`, because they reject a script that holds `undefined` there; the reader leaves it out. All of these, and
+a missing key, mean that nothing is set. 0.9.2 reads them so too. A saved file never holds them, except that 0.9.2 can
+save `"lengthSeconds": null` from a script in Format 1 to 3, which every version drops on opening. A scene heading put
+back in Formats 1 to 3 stores `removed` as `false`.
+
 **A beat's length** (#179) is `rowSeconds(row)` (`src/core/production/timing.ts`):
 `rows[].lengthSeconds` when it is set, which replaces the estimate outright,
 otherwise the Audio words at `wordsPerMinute`. Every consumer — the gutter's

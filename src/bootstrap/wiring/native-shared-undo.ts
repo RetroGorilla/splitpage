@@ -89,7 +89,7 @@ export function nativeUndoRoute({ native, standalone, admission, input, publish,
     replay: (direction: UndoDirection) => {
       const writerFocused = document.activeElement?.id === "writer-doc";
       const { outcome, selection, narrationPlacementLost } = press(direction);
-      const notice = sharedUndoNotice(outcome, direction);
+      const notice = sharedUndoNotice(outcome, direction, standalone);
       if (selection) {
         input()?.show(selection);
       } else if (writerFocused && narrationPlacementLost) {

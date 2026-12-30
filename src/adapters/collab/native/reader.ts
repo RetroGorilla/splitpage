@@ -961,7 +961,7 @@ export class NativeScriptReader {
       const where = "beats/" + id;
       for (const name of NATIVE_BEAT_FIELDS) {
         const value = decoded(record, name, where, problems);
-        if (value) entries.push([name, value.value]);
+        if (value && !(name === "lengthSeconds" && value.value === null)) entries.push([name, value.value]);
       }
       const items = usesNativeGalleryItems(this.roots.meta);
       if (this.invalidGalleries.has(id)) problems?.push({ kind: "bad-value", where: where + "/gallery" });

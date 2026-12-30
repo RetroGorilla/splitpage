@@ -6,8 +6,8 @@
     {
       "label": "used-up shared undo steps do not warn",
       "file": "src/bootstrap/wiring/undo.ts",
-      "find": "const notice = sharedUndoNotice(outcome, direction);",
-      "replace": "const notice = !outcome.ok ? sharedUndoNotice(outcome, direction) : null;",
+      "find": "const notice = sharedUndoNotice(outcome, direction, alone);",
+      "replace": "const notice = !outcome.ok ? sharedUndoNotice(outcome, direction, alone) : null;",
       "tests": [
         "tests/application/editing/undo/shared-undo-notice.test.ts"
       ]

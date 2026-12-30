@@ -214,6 +214,8 @@ function changeField(script: NativeScript, target: NativeFieldTarget, value: unk
     if (!named && record.has(key) && !decodeNativeValue(record.get(key))) return refuseRecord("stored");
     if (!clear) return writeRecordFields(record, { [key]: copied });
     if (!record.has(key)) return RECORD_UNCHANGED;
+    // why: Yjs cannot undo past a deleted key that was set again, and 0.9.2 reads a stored null as no length
+    if (field === "lengthSeconds") return writeRecordFields(record, { [key]: null });
     record.delete(key);
     return RECORD_WRITTEN;
   });

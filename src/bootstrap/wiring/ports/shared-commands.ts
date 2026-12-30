@@ -33,10 +33,10 @@ export const sharedGalleryCommands: SharedGalleryCommands = {
 export const sharedAwareUndo: Pick<UndoControl, "undo" | "redo"> = {
   undo: () => {
     const route = sharedUndoRoute();
-    return route ? stepSharedUndo(route, "undo", message => { notices.show(message, "warn"); }) : undoOwner().undo();
+    return route ? stepSharedUndo(route, "undo", message => { notices.show(message, "warn"); }, !sharedSession()) : undoOwner().undo();
   },
   redo: () => {
     const route = sharedUndoRoute();
-    return route ? stepSharedUndo(route, "redo", message => { notices.show(message, "warn"); }) : undoOwner().redo();
+    return route ? stepSharedUndo(route, "redo", message => { notices.show(message, "warn"); }, !sharedSession()) : undoOwner().redo();
   }
 };

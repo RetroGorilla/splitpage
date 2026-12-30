@@ -17,6 +17,16 @@ test("rules 71 and 90: a skipped step and a used-up step each have their short m
     assert.equal(sharedUndoNotice(outcome, "undo"), null, JSON.stringify(outcome));
 });
 
+test("working alone, a used-up step names no one else", () => {
+  const usedUp = { ok: true, effective: false, label: "typing", selection: null, reason: "used-up" } as const;
+  const passed = { ok: true, effective: true, label: "undo", selection: null, passedUsedUp: true } as const;
+  for (const outcome of [usedUp, passed]) {
+    assert.deepEqual([sharedUndoNotice(outcome, "undo", true), sharedUndoNotice(outcome, "redo", true)],
+      ["That step could not be undone.", "That step could not be redone."]);
+  }
+  assert.equal(sharedUndoNotice({ ok: true, effective: true, label: "typing", selection: null }, "undo", true), null);
+});
+
 test("the shared undo route warns for a used-up step in either direction", () => {
   const used = { ok: true, effective: false, reason: "used-up", label: "typing", selection: null } as const;
   const route = { actions: { undo: () => used, redo: () => used }, breakGroup: () => {}, replayed: () => null };
