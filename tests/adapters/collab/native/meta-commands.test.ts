@@ -3,9 +3,9 @@ import { test } from "node:test";
 import { setNativeMeta } from "../../../../src/adapters/collab/native/meta-commands.ts";
 import type { DocumentSetting } from "../../../../src/application/commands/document-settings.ts";
 import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
+import { cells, edit } from "./helpers.ts";
 import type { Delivery } from "./helpers.ts";
-import { beatField, recordUndo, unchangedRecord, agree, copies } from "./record-harness.ts";
-import { setNativeField } from "../../../../src/adapters/collab/native/record-commands.ts";
+import { recordUndo, unchangedRecord, agree, copies } from "./record-harness.ts";
 
 const WRITTEN = { kind: "written" };
 const orders: readonly Delivery[] = ["forward", "reverse", "twice", "shuffled", "state"];
@@ -61,13 +61,13 @@ test("the author's Undo restores each previous value as one step, Redo reapplies
     try {
       assert.deepEqual(setNativeMeta(left, { field: "targetSeconds", value: 120 }), WRITTEN);
       assert.deepEqual(setNativeMeta(left, { field: "wordsPerMinute", value: 200 }), WRITTEN);
-      assert.deepEqual(setNativeField(right, beatField("B", "status"), "ready"), WRITTEN);
+      assert.deepEqual(edit(right, { beat: "B", cell: "narration" }, 0, 0, cells("Z")), WRITTEN);
       net.settle(delivery);
       assert.ok(history.undo());
       net.settle(delivery);
       for (const script of scripts) {
         assert.deepEqual(settings(script), { targetSeconds: 120, wordsPerMinute: 150 });
-        assert.equal(script.reader.row("B")?.fields.status, "ready");
+        assert.equal(script.reader.row("B")?.audioText, "Zbravo");
       }
       assert.ok(history.undo());
       net.settle(delivery);

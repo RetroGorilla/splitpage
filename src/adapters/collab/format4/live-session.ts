@@ -33,12 +33,12 @@ import { nativeBusy, nativeCallbackGuard } from "../native/script.ts";
 import type { StrandEditingScript } from "../native/script.ts";
 import { followCommentCopies } from "./comment-copies.ts";
 import { openEditingSession } from "../native/editing-session.ts";
-import type { SessionEdits, NativeSessionOptions, NativeSessionSource } from "../native/editing-session.ts";
+import type { NativeSessionOptions, NativeSessionSource } from "../native/editing-session.ts";
 import { nativeAvailability, nativeLiveRange, nativeRangeSnapshot, encodeNativeEditStamp, writeNativeEditStamp } from "../native/text-commands.ts";
 import type { NativeTextRange, NativeEditStamp } from "../native/text-commands.ts";
 import { openEditingUndo } from "../native/undo-commands.ts";
 import { encodeNativeValue, mintNativeId, nativeFieldKey, nativeGalleryOf, sameNativeValue } from "../native/values.ts";
-import type { NativeWriterEdit } from "../native/writer-edit.ts";
+import type { NativeWriterEdit, SessionEdits } from "../native/session-edits.ts";
 import { allocate, beforeBlock, createHeading, joinBeats, mendNarration, moveBlocks, removeHeading, splitBeat } from "./commands.ts";
 import { startFormat4Document } from "./convert.ts";
 import { cueItems } from "./cue-items.ts";
@@ -180,7 +180,6 @@ const edits: SessionEdits<LiveScript> = {
     if (issue) return refused(issue);
     return joinBeats(s, upper, lower, glue) ? written : refused("above");
   },
-  unjoinNativeRow: script => available(script) ?? refused("missing"),
   removeNativeRows(script, ids) {
     const denied = available(script);
     if (denied) return denied;
@@ -595,5 +594,5 @@ export function openFormat4LiveSession(source: Exclude<NativeSessionSource, { ki
       doc.destroy();
       throw error;
     }
-  }, edits, script => script);
+  }, edits);
 }

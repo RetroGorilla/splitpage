@@ -42,7 +42,6 @@ const rowsOf = rows => rows.map(([id, audioText, visualText = ""]) => ({ id, aud
 const beatName = (id, originalIds) => originalIds && !originalIds.has(id) ? newBeat : id;
 const snapshot = (doc, originalIds) => doc.rows.map(({ id, audioText }) => [beatName(id, originalIds), audioText]);
 const docOf = (rows, schema) => migrateRows({ schema, title: "Shared script", paragraphsDecided: true, rows: rowsOf(rows) });
-const refused = [["This is not available in a shared session yet.", "warn"]];
 
 function source(t, rows = seed, schema) {
   const doc = docOf(rows, schema);
@@ -340,7 +339,7 @@ for (const size of [2, 50]) {
 }
 
 for (const view of ["Writer", "Split"]) {
-  for (const glue of [false, true]) test(`${view}: accepting deletion ${glue ? "of synthetic join space" : "across joined members"} keeps the editor usable`, async t => {
+  for (const glue of [false, true]) test(`${view}: accepting deletion ${glue ? "of the space a join wrote" : "across the place of a join"} keeps the editor usable`, async t => {
     const rows = glue ? [["r1", "a "], ["r2", " b"]] : [["r1", "abcd"], ["r2", "ef"]];
     const [from, to] = glue ? [2, 3] : [2, 6];
     await enter(t, rows, source(t, rows).encodeState());
@@ -356,6 +355,7 @@ for (const view of ["Writer", "Split"]) {
     press(surface, "Backspace");
     assert.equal(input(editable, "deleteContentBackward", null, range), true);
     surface.dispatchEvent(new window.KeyboardEvent("keyup", { key: "Backspace", bubbles: true }));
+    window.dispatchEvent(new window.Event("pagehide"));
     const original = rows.map(([, text]) => text).join(" ");
     const shown = () => (view === "Writer" ? beat("r1") : cell()).textContent.replaceAll("\u00a0", " ");
     const deleted = original.slice(0, from) + original.slice(to);
@@ -558,27 +558,21 @@ test("Writer: buffered typing keeps a held peer prefix and a later edit", async 
 });
 
 for (const afterSwitch of [false, true]) {
-  test(`Writer: cross-beat bold leaves both beats unchanged ${afterSwitch ? "after switching to Split" : "through history presses"}`, async t => {
-    const rows = [["r1", "abcd"], ["r2", "efgh"]];
-    await enter(t, rows, source(t, rows).encodeState());
+  test(`Writer: cross-beat bold formats both beats and replays ${afterSwitch ? "after switching to Split" : "in the Writer"}`, async t => {
+    const rows = [["r1", "abcd"], ["r2", "efgh"]], bold = [["r1", "ab<strong>cd</strong>"], ["r2", "<strong>ef</strong>gh"]];
+    await enter(t, rows);
     const show = t.mock.method(notices, "show", () => {});
     writer.openWriter();
     place("Writer", 2, 2, "r1", "r2");
     assert.equal(press(beat("r1"), "b", { ctrlKey: true }), true);
-    assert.deepEqual(show.mock.calls.map(call => call.arguments), refused);
+    await agreed(bold);
     assert.deepEqual(selection("Writer"), expectedSelection("Writer", 2, 2, "r1", "r2"));
-    await agreed(rows);
-    if (afterSwitch) {
-      writer.closeWriter();
-      assert.deepEqual(selection("Split"), expectedSelection("Split", 2, 2, "r2"));
-    }
+    if (afterSwitch) writer.closeWriter();
     for (const key of ["z", "y", "z"]) {
       assert.equal(press(afterSwitch ? document.body : beat("r1"), key, { ctrlKey: true }), true);
-      await agreed(rows);
-      if (afterSwitch) assert.deepEqual(selection("Split"), expectedSelection("Split", 2, 2, "r2"));
-      else assert.deepEqual(selection("Writer"), expectedSelection("Writer", 2, 2, "r1", "r2"));
+      await agreed(key === "y" ? bold : rows);
     }
-    assert.deepEqual(show.mock.calls.map(call => call.arguments), refused);
+    assert.deepEqual(show.mock.calls, []);
     leave(rows);
   });
 }
@@ -924,9 +918,9 @@ for (const order of ["forward", "reverse", "duplicate"]) {
 }
 
 for (const remove of [false, true]) {
-  test(`Split: B-roll close racing a peer ${remove ? "beat deletion" : "line edit"}`, async t => {
+  test(`Split: B-roll close racing a peer ${remove ? "deleting the beat" : "editing the line"}`, async t => {
     const rows = [["r1", "Hello", "Desk"], ["r2", "World"]];
-    await enter(t, rows, remove ? source(t, rows).encodeState() : undefined);
+    await enter(t, rows);
     const target = cell("r1", "visualText"), peer = hook.nativePeer;
     target.focus();
     setCellSelection(target, 0);
@@ -943,7 +937,8 @@ for (const remove of [false, true]) {
     const { app, peer: remote } = hook.read();
     assert.deepEqual(app, remote);
     if (remove) {
-      assert.ok(!app.rows.some(row => row.id === "r1"));
+      assert.equal(app.rows[0].audioText, "");
+      assert.match(app.rows[0].visualText, /^<span class="broll-key"[^>]*>B-roll:<\/span>$/);
       written(peer.undoPeer());
       await new Promise(setImmediate);
       assert.deepEqual(hook.read().app, hook.read().peer);

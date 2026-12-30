@@ -14,7 +14,7 @@ import { applyNativePeerUpdate } from "../../../../src/adapters/collab/native/pe
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
 import { desktopFixture, desktopTestCipher, replicasAt } from "./desktop-local-store-fixture.ts";
 import { eventResult, failNextIdbWrite, idbDone, idbResult } from "./indexeddb-fixture.ts";
-import { DB_NAME, REPLICAS, STORE_OPTIONS, fixture, seedReplica, seedOlderSession, stored, typeAt } from "./local-store-fixture.ts";
+import { DB_NAME, REPLICAS, STORE_OPTIONS, fixture, seedReplica, seedSession, stored, typeAt } from "./local-store-fixture.ts";
 
 globalThis.IDBKeyRange = IDBKeyRange;
 
@@ -118,7 +118,7 @@ test("pending edits journal codec writes versioned bytes and rejects unsupported
 });
 
 test("a journal entry edited again after a peer update decodes to what the session wrote", t => {
-  const source = seedOlderSession({ A: "abc", B: "def" });
+  const source = seedSession({ A: "abc", B: "def" });
   const session = openNativeSession({ kind: "state", state: source.encodeState() }, JOURNAL_OPTIONS);
   source.close();
   t.after(() => session.close());
@@ -138,7 +138,7 @@ for (const oldVersion of [1, 2] as const) {
   test(`browser store upgrades pre-journal v${oldVersion} database without losing replica data`, async () => {
     const factory = new IDBFactory();
     const name = `deployment/pre-journal-v${oldVersion}`;
-    const source = seedOlderSession({ A: "existing narration", B: "second beat" });
+    const source = seedSession({ A: "existing narration", B: "second beat" });
     const bytes = source.encodeState();
     source.close();
 
@@ -192,7 +192,7 @@ for (const oldVersion of [1, 2] as const) {
 test("desktop store reads pre-journal v1 records without data loss and persists later journal updates", async t => {
   const { first, restart } = await desktopFixture(t);
   const name = "deployment/pre-journal-desktop";
-  const source = seedOlderSession({ A: "existing desktop", B: "second beat" });
+  const source = seedSession({ A: "existing desktop", B: "second beat" });
   const initialBytes = source.encodeState();
   source.close();
 
@@ -228,7 +228,7 @@ for (const kind of ["browser", "desktop"] as const) {
       const name = `deployment/journal-${kind}`;
       const replica = await backend.open(name);
       assert.equal(replica.kind, "opened");
-      seedReplica(replica.session, { A: "alpha", B: "beta" });
+      seedReplica(replica, { A: "alpha", B: "beta" });
       const seededState = replica.session.encodeState();
       assert.deepEqual(await replica.flush(), stored(1));
 
@@ -300,7 +300,8 @@ for (const kind of ["browser", "desktop"] as const) {
       const clashBeforeRestart = afterCompactRestart.session.offlineNotice("returning");
       assert.equal(clashBeforeRestart.length, 1);
       assert.equal(clashBeforeRestart[0]?.id, "A");
-      assert.equal(clashBeforeRestart[0]?.possibleRemoval, true);
+      assert.equal(clashBeforeRestart[0]?.possibleRemoval, false, "the beat stays with the words typed here");
+      assert.equal(afterCompactRestart.session.document().rows.find(row => row.id === "A")?.audioText, "kept one ");
       afterCompactRestart.session.close();
       await afterCompactRestart.closed;
 
@@ -331,7 +332,7 @@ for (const kind of ["browser", "desktop"] as const) {
     };
 
     const first = await open();
-    seedReplica(first.replica.session, { A: "alpha" });
+    seedReplica(first.replica, { A: "alpha" });
     const seeded = first.replica.session.encodeState();
     await first.close();
     assert.equal(await reopened(), undefined, "words from elsewhere are no change made here");
@@ -372,7 +373,7 @@ for (const kind of ["browser", "desktop"] as const) {
     const name = `deployment/unanswered-${kind}`;
     const replica = await backend.open(name);
     assert.equal(replica.kind, "opened");
-    seedReplica(replica.session, { A: "alpha" });
+    seedReplica(replica, { A: "alpha" });
     typeAt(replica.session, 0, "typed ");
     assert.equal((await replica.flush()).kind, "stored");
     const data = replica.session.pendingEdits?.data();
@@ -400,7 +401,7 @@ for (const kind of ["browser", "desktop"] as const) {
       const name = `deployment/fault-${kind}`;
       const replica = await backend.open(name);
       assert.equal(replica.kind, "opened");
-      seedReplica(replica.session, { A: "start" });
+      seedReplica(replica, { A: "start" });
       assert.deepEqual(await replica.flush(), stored(1));
       typeAt(replica.session, 0, "first ", "A");
       assert.deepEqual(await replica.flush(), stored(2));
@@ -470,7 +471,7 @@ test("desktop keeps updates log bounded across 600+ commands with a large stuck 
   const name = "deployment/bounded-600";
   const replica = await desktop.store.open(name, JOURNAL_OPTIONS);
   assert.equal(replica.kind, "opened");
-  seedReplica(replica.session, { A: "x".repeat(60_000), B: "beta" });
+  seedReplica(replica, { A: "x".repeat(60_000), B: "beta" });
   assert.deepEqual(await replica.flush(), stored(1));
 
   typeAt(replica.session, 0, "stuck ", "A");
@@ -494,7 +495,7 @@ test("desktop writes one journal for a backlog and writes again when the pending
   const name = "deployment/backlog-journal";
   const replica = await desktop.store.open(name, JOURNAL_OPTIONS);
   assert.equal(replica.kind, "opened");
-  seedReplica(replica.session, { A: "alpha", B: "beta" });
+  seedReplica(replica, { A: "alpha", B: "beta" });
   assert.deepEqual(await replica.flush(), stored(1));
   const journalWrites = () => desktop.phases.filter(phase => phase === "journal.new:rename").length;
   const storedEdits = async () => {
@@ -550,7 +551,7 @@ for (const [what, words, fail] of [
     const name = "deployment/marked-ahead";
     const replica = await desktop.store.open(name, JOURNAL_OPTIONS);
     assert.equal(replica.kind, "opened");
-    seedReplica(replica.session, { A: "alpha" });
+    seedReplica(replica, { A: "alpha" });
     typeAt(replica.session, 0, "kept ");
     assert.equal((await replica.flush()).kind, "stored");
     const through = replica.session.pendingEdits?.through();
@@ -592,7 +593,7 @@ for (const kind of ["browser", "desktop"] as const) {
     const name = `deployment/oversized-${kind}`;
     const replica = await backend.open(name);
     assert.equal(replica.kind, "opened");
-    seedReplica(replica.session, { A: "a".repeat(8_500_000), B: "small" });
+    seedReplica(replica, { A: "a".repeat(8_500_000), B: "small" });
     assert.deepEqual(await replica.flush(), stored(1));
 
     typeAt(replica.session, 0, "stale ", "B");
@@ -620,7 +621,7 @@ test("desktop falls back to an empty journal when an oversized >16MB journal fil
   const name = "deployment/oversized-on-disk";
   const replica = await desktop.store.open(name, JOURNAL_OPTIONS);
   assert.equal(replica.kind, "opened");
-  seedReplica(replica.session, { A: "kept" });
+  seedReplica(replica, { A: "kept" });
   assert.deepEqual(await replica.flush(), stored(1));
   replica.session.close();
   await replica.closed;

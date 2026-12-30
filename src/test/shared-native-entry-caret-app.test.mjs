@@ -175,29 +175,9 @@ for (const writer of [true, false]) {
     checkUnplaced(writer);
   });
 
-  test(`${surface} maps a joined member's range to the assembled row`, async t => {
-    const beats = [{ id: "first", audioText: "Unrelated first beat" }, ...rows];
-    start(t, writer, project(beats));
-    place(writer, beatPos("r2", 0), beatPos("r2", 5));
-    const bytes = stored(beats, native => assert.equal(native.commands.joinRow("r2", "r1", " ").kind, "written"));
-    assert.deepEqual(await hook.enterFrom(bytes), success);
-    check(writer, beatPos("r1", 12), beatPos("r1", 17));
-    typeNative("!");
-    assert.deepEqual(hook.leave(), success);
-    assert.deepEqual(hook.read().app.rows.map(row => row.audioText), ["Unrelated first beat", "Hello there ! again"]);
-  });
-
-  test(`${surface} leaves a range unplaced when joining inserts text between its members`, async t => {
+  test(`${surface} leaves a range unplaced when a join put text between its two beats`, async t => {
     start(t, writer);
     place(writer, beatPos("r1", 8), beatPos("r2", 4));
-    const bytes = stored(rows, native => assert.equal(native.commands.joinRow("r2", "r1", " ").kind, "written"));
-    assert.deepEqual(await hook.enterFrom(bytes), success);
-    checkUnplaced(writer);
-  });
-
-  test(`${surface} does not accept identical paint when the original beat is now split across members`, async t => {
-    start(t, writer, project([{ ...rows[0], audioText: "Hello there World again" }]));
-    place(writer, beatPos("r1", 12), beatPos("r1", 17));
     const bytes = stored(rows, native => assert.equal(native.commands.joinRow("r2", "r1", " ").kind, "written"));
     assert.deepEqual(await hook.enterFrom(bytes), success);
     checkUnplaced(writer);

@@ -1,4 +1,4 @@
-import type { NativeWriterEdit } from "../../adapters/collab/native/writer-edit.ts";
+import type { NativeWriterEdit } from "../../adapters/collab/native/session-edits.ts";
 import { readFlowBaseReference } from "../../core/collab/base-reference.ts";
 import { addGalleryPicture } from "../../core/document/gallery.ts";
 import { sceneFirstBeatId, scenesInOrder, storedSceneName } from "../../core/document/scenes.ts";

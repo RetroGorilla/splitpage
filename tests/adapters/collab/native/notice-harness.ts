@@ -1,59 +1,41 @@
 import assert from "node:assert/strict";
 import * as Y from "yjs";
+import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
 import { tagStack } from "../../../../src/core/text/runs.ts";
-import { nativeInitialRank } from "../../../../src/adapters/collab/native/convert.ts";
-import { readNativeOnce } from "../../../../src/adapters/collab/native/reader.ts";
-import { declareNativeRoots } from "../../../../src/adapters/collab/native/roots.ts";
+import { readHistoryCut } from "../../../../src/adapters/collab/native/history-reader.ts";
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
 import type { NativeSessionOptions } from "../../../../src/adapters/collab/native/editing-session.ts";
 import type { NativeTextTarget } from "../../../../src/adapters/collab/native/text-commands.ts";
-import { encodeNativeValue } from "../../../../src/adapters/collab/native/values.ts";
-import { blocks, need } from "./notice-histories.ts";
+import { sharedState } from "./helpers.ts";
+import { need } from "./notice-histories.ts";
 import type { NoticeFixtureStoredReading, NoticeHistoryCommand } from "./notice-histories.ts";
 
 type NoticeTestSession = ReturnType<typeof openNativeSession>;
 
 export function noticeSeed(stored: NoticeFixtureStoredReading): Uint8Array {
-  const doc = new Y.Doc();
-  doc.clientID = 1;
-  const roots = declareNativeRoots(doc), names = new Map<string, string>();
-  doc.transact(() => {
-    roots.order.push(stored.order);
-    for (const key of stored.order) {
-      const record = new Y.Map<unknown>(), cell = new Y.Text(), { head, units } = need(stored.segments[key], key);
-      roots.segments.set(key, record);
-      record.set("text", cell);
-      if (head) record.set("head", { [head.kind]: head.id });
-      let block = head;
-      for (const unit of units) {
-        if (typeof unit !== "string") {
-          cell.insertEmbed(cell.length, { [unit.kind]: unit.id }, {});
-          block = unit;
-        } else if (block?.kind === "h") names.set(block.id, (names.get(block.id) ?? "") + unit);
-        else cell.insert(cell.length, unit, {});
+  const rows: { id: string; audioText: string; visualText: string; status?: string }[] = [];
+  const sections: { id: string; name: string; firstSceneId: string }[] = [];
+  const above: { id: string; name: string }[] = [];
+  for (const key of stored.order) {
+    const { head, units } = need(stored.segments[key], key);
+    let words: string[] = [];
+    for (const unit of [...head ? [head] : [], ...units]) {
+      if (typeof unit === "string") { words.push(unit); continue; }
+      words = [];
+      const own = words;
+      if (unit.kind === "h") {
+        const section = { id: unit.id, get name() { return own.join(""); } };
+        above.push(section);
+        continue;
       }
+      const status = stored.beats[unit.id]?.status;
+      rows.push({ id: unit.id, get audioText() { return own.join(""); }, visualText: stored.visuals[unit.id] ?? "", ...status ? { status } : {} });
+      for (const section of above.splice(0)) sections.push({ ...section, get name() { return section.name; }, firstSceneId: unit.id });
     }
-    for (const [index, { kind, id }] of blocks(stored).entries()) {
-      const record = new Y.Map<unknown>(), cell = new Y.Text();
-      if (kind === "b") {
-        roots.beats.set(id, record);
-        roots.visuals.set(id, cell);
-        const { status, joined } = need(stored.beats[id], id);
-        if (status) record.set("status", encodeNativeValue(status));
-        if (joined) record.set("joined", joined);
-        cell.insert(0, stored.visuals[id] ?? "", {});
-      } else {
-        roots.headings.set(id, record);
-        roots.names.set(id, cell);
-        if (stored.headings[id]?.removed) record.set("removed", true);
-        cell.insert(0, names.get(id) ?? "", {});
-      }
-      record.set("rank", nativeInitialRank(index));
-    }
-  });
-  const state = Y.encodeStateAsUpdate(doc);
-  doc.destroy();
-  return state;
+  }
+  return sharedState(migrateRows(JSON.parse(JSON.stringify({
+    schema: 2, title: "", docId: "d" + "0".repeat(32), rev: 0, rows, sections, comments: [], people: [], productionTags: [], brollShots: []
+  }))));
 }
 
 export function noticeCopy(state: Uint8Array, client: number, journal?: NativeSessionOptions["noticeJournal"]): NoticeTestSession {
@@ -64,7 +46,10 @@ export function noticeCopy(state: Uint8Array, client: number, journal?: NativeSe
 }
 
 export function noticeDeliver(sender: NoticeTestSession, receiver: NoticeTestSession): void {
+  const client = receiver.ydoc.clientID;
   Y.applyUpdate(receiver.ydoc, Y.encodeStateAsUpdate(sender.ydoc, Y.encodeStateVector(receiver.ydoc)), "peer");
+  // why: Yjs draws a random id for a copy that writes while it receives, and ids decide which concurrent edit wins
+  receiver.ydoc.clientID = client;
 }
 
 export function noticeRange(copy: NoticeTestSession, beat: string, cell: NativeTextTarget["cell"], from: number, to = from) {
@@ -73,9 +58,17 @@ export function noticeRange(copy: NoticeTestSession, beat: string, cell: NativeT
   return anchored.range;
 }
 
+function readCopy<T>(copy: NoticeTestSession, fn: Parameters<typeof readHistoryCut<T>>[1]): T {
+  const doc = new Y.Doc();
+  try {
+    Y.applyUpdate(doc, copy.encodeState());
+    return readHistoryCut(doc, fn);
+  } finally { doc.destroy(); }
+}
+
 export function playNoticeCommand(copy: NoticeTestSession, command: NoticeHistoryCommand, ids: Map<string, string>) {
   const commands = copy.commands, key = (id: string) => ids.get(id) ?? id;
-  const read = <T>(fn: Parameters<typeof readNativeOnce<T>>[1]) => readNativeOnce(declareNativeRoots(copy.ydoc), fn);
+  const read = <T>(fn: Parameters<typeof readHistoryCut<T>>[1]) => readCopy(copy, fn);
   const range = (id: string, field: "audio" | "visual" | "name", from: number, to = from) =>
     noticeRange(copy, key(id), field === "audio" ? "narration" : field, from, to);
   const field = (name: string, id: string, value: unknown) =>
@@ -141,7 +134,6 @@ export function playNoticeCommand(copy: NoticeTestSession, command: NoticeHistor
       });
       return commands.joinRow(key(command.id), need(into, "join neighbour"), " ");
     }
-    case "unjoin": return commands.unjoinRow(key(command.id));
     case "move": {
       const drop = read(reader => {
         const order = reader.rankedOrder(), at = order.findIndex(entry => entry.kind === "beat" && entry.id === key(command.after));
@@ -154,7 +146,7 @@ export function playNoticeCommand(copy: NoticeTestSession, command: NoticeHistor
 }
 
 function witness(copy: NoticeTestSession) {
-  return readNativeOnce(declareNativeRoots(copy.ydoc), reader => {
+  return readCopy(copy, reader => {
     const names = new Map(reader.outline().flatMap(entry => entry.kind === "heading" ? [[entry.id, entry.name] as const] : []));
     return reader.rankedOrder().map(block =>
       block.kind === "beat" ? { id: block.id, kind: block.kind, beat: reader.noticeBeat(block.id) } :
@@ -237,12 +229,12 @@ export function noticeCommandWitness() {
         assert.equal(name(after, command.id), command.value, message);
         assert.equal(at(after, command.id, "heading") + 1, at(after, command.above), message);
         break;
-      case "join":
-        assert.deepEqual(beat(after, command.id)?.joined, { into: before[at(before, command.id) - 1]?.id, glue: " " }, message);
+      case "join": {
+        const into = need(before[at(before, command.id) - 1]?.id, "join neighbour");
+        assert.equal(at(after, command.id), -1, message);
+        assert.equal(text(after, into, "audio"), text(before, into, "audio") + " " + text(before, command.id, "audio"), message);
         break;
-      case "unjoin":
-        assert.equal(beat(after, command.id)?.joined, null, message);
-        break;
+      }
       case "move":
         assert.ok(at(after, command.after) >= 0, message);
         assert.equal(at(after, command.id), at(after, command.after) + 1, message);

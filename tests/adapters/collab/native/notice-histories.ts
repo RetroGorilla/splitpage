@@ -6,7 +6,7 @@ export interface NoticeFixtureSegmentReading { head: NoticeFixtureMarker | null;
 export interface NoticeFixtureStoredReading {
   order: string[];
   segments: Record<string, NoticeFixtureSegmentReading>;
-  beats: Record<string, { status?: string; joined?: { into: string; glue: string } }>;
+  beats: Record<string, { status?: string }>;
   visuals: Record<string, string>;
   headings: Record<string, { removed?: boolean }>;
 }
@@ -44,7 +44,6 @@ export type NoticeFixtureDeleteCommand =
   | { op: "split"; id: string; at: number; created: string }
   | { op: "insert"; before: string; created: string; value: string }
   | { op: "join"; id: string }
-  | { op: "unjoin"; id: string }
   | { op: "create"; above: string; id: string; value: string };
 
 export function need<T>(value: T | undefined, description: string): T {
@@ -73,10 +72,6 @@ function histories(seed: number): DeleteHistory[] {
   const at = seed % 4, inside = 1 + seed % 2;
   const make = (name: string, a: NoticeFixtureDeleteCommand, b: NoticeFixtureDeleteCommand[], initial = base): DeleteHistory =>
     ({ name, initial, forks: [[a], b] });
-  const joined = structuredClone(base);
-  joined.beats.C = { joined: { into: "B", glue: " " } };
-  const across = structuredClone(joined);
-  across.beats.D = { joined: { into: "C", glue: " " } };
   return [
     make("inline narration", rows("B"), [typing("B", "audio", at)]),
     make("head narration", rows("A"), [typing("A", "audio", at)]),
@@ -94,8 +89,7 @@ function histories(seed: number): DeleteHistory[] {
     make("only beat split", rows("A"), [{ op: "split", id: "A", at: inside, created: "N" }, typing("N", "visual", 0)], sole),
     make("only beat split then narration", rows("A"), [{ op: "split", id: "A", at: inside, created: "N" }, typing("N", "audio", 1)], sole),
     make("join deleted up", rows("B"), [{ op: "join", id: "B" }]),
-    make("join below to deleted", rows("B"), [{ op: "join", id: "C" }, typing("C", "audio", 1)]),
-    make("unjoin selected member", rows("B"), [{ op: "unjoin", id: "C" }], joined),
+    make("join below to deleted", rows("B"), [{ op: "join", id: "C" }, typing("B", "audio", 5)]),
     make("inline heading create", rows("B"), [{ op: "create", above: "B", id: "J", value: "Ω" }]),
     make("segment heading create", rows("A"), [{ op: "create", above: "A", id: "J", value: "Ω" }]),
     make("heading name insert", rows("E"), [typing("H", "name", seed % 4)]),
@@ -109,7 +103,6 @@ function histories(seed: number): DeleteHistory[] {
     make("same row", rows("B"), [rows("B")]),
     make("neighbor left", rows("B"), [rows("A")]),
     make("neighbor right", rows("B"), [rows("C")]),
-    make("cross segment joined", rows("B"), [typing("D", "audio", at)], across),
     make("run of rows", rows("B", "C", "D"), [typing(seed % 2 ? "C" : "D", "audio", at)]),
     make("scene name", { op: "scene", id: "H" }, [typing("H", "name", at)]),
     make("scene beat", { op: "scene", id: "H" }, [typing("E", "audio", at)]),
@@ -153,7 +146,7 @@ const mark = (person: number, id: string, field: "audio" | "visual", key: string
 const status = (person: number, id: string, value: string): NoticeFixtureStep =>
   step(person, { op: "field", id, value }, edit(id, "record", { field: "status" }));
 const note = (person: number, id: string): NoticeFixtureStep =>
-  step(person, { op: "detail", id, key: "notes", value: "changed" }, edit(id, "record", { field: "notes" }));
+  step(person, { op: "detail", id, key: "lengthSeconds", value: 60 }, edit(id, "record", { field: "lengthSeconds" }));
 const split = (person: number, id: string, created: string, at = 1): NoticeFixtureStep =>
   step(person, { op: "split", id, at, created }, { action: "create", id: created, from: id });
 const insert = (person: number, before: string, created: string): NoticeFixtureStep =>
@@ -164,8 +157,7 @@ export function namedHistories(): NoticeHistory[] {
     const steps = forks.flatMap((commands, person) => commands.map(command => {
       let effect = other;
       switch (command.op) {
-        case "rows": effect = remove(...command.ids, ...name === "cross segment joined" ? ["C", "D"] :
-          name === "unjoin selected member" ? ["C"] : []); break;
+        case "rows": effect = remove(...command.ids); break;
         case "scene": effect = remove(command.id, command.id === "H" ? "E" : "F"); break;
         case "heading": if (command.removal === "delete") effect = remove(command.id); break;
         case "type":
@@ -175,7 +167,6 @@ export function namedHistories(): NoticeHistory[] {
           column: command.field === "audio" ? "narration" : "visual" }); break;
         case "field": effect = edit(command.id, "record", { field: "status" }); break;
         case "join": effect = edit(command.id, "join", { into: command.id === "C" ? "B" : "A" }); break;
-        case "unjoin": effect = edit(command.id, "join"); break;
         case "split": effect = { action: "create", id: command.created, from: command.id }; break;
         case "insert": effect = { action: "create", id: command.created }; break;
       }

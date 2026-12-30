@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
-import { convertJoinHead } from "../adapters/collab/native/convert-joins.ts";
-import { seed } from "../../tests/adapters/collab/native/restore-harness.ts";
+import { relaySeed as seed } from "../../tests/adapters/collab/native/restore-harness.ts";
 import { trackGlobalListeners } from "./_global-listener-inventory.mjs";
 import { agree, caret, enter as enterWriter, root, send, shape as scriptShape, standalone as standaloneWriter, written }
   from "./_shared-writer.mjs";
@@ -117,8 +116,8 @@ function select(id, anchor, head) {
 
 const standalone = (source, run) => standaloneWriter(source, run, shape);
 
-const enter = (t, source = SOURCE, upgraded = false) => enterWriter(t, source, { listeners: listenerInventory,
-  stored: script => upgraded ? convertJoinHead(seed(script)).state : seed(script) });
+const enter = (t, source = SOURCE) => enterWriter(t, source, { listeners: listenerInventory,
+  stored: seed });
 
 function land(f) {
   const snapshot = structuredClone(app());
@@ -160,7 +159,7 @@ test("a shared comment follows the first visible anchor on import, restore and a
 test("deleting the highlighted words in a joined beat leaves the comment on the visible beat", async t => {
   const { native } = await enter(t);
   menuJoin("r2", "back");
-  const range = native.commands.anchorText({ beat: "r2", cell: "narration" }, 5, 8);
+  const range = native.commands.anchorText({ beat: "r1", cell: "narration" }, 16, 19);
   assert.equal(range.kind, "anchored");
   written(native.commands.replaceText(range.range, []));
   const doc = native.document();
@@ -249,7 +248,9 @@ for (const typed of ["r1", "r2"]) {
     await agree(f);
     assert.equal(app().rows.length, 2);
     assert.equal(app().rows[0].id, "r1");
-    assert.match(app().rows[0].audioText, typed === "r1" ? /^XAlpha <strong>one<\/strong>\. Beta / : /^Alpha <strong>one<\/strong>\. XBeta /);
+    const spaceFirst = f.native.ydoc.clientID < f.peer.ydoc.clientID;
+    assert.match(app().rows[0].audioText, typed === "r1" ? /^XAlpha <strong>one<\/strong>\. Beta /
+      : spaceFirst ? /^Alpha <strong>one<\/strong>\. XBeta / : /^Alpha <strong>one<\/strong>\.X Beta /);
     undoKey();
     await agree(f);
     assert.deepEqual(app().rows.map(row => row.id), ["r1", "r2", "r3"]);
@@ -345,12 +346,12 @@ const SIMPLE = { schema: 2, title: "Selections", paragraphsDecided: true, rows: 
 for (const [name, join] of [["Join Back", () => menuJoin("r2", "back")], ["Join Next", () => menuJoin("r2", "next")],
   ["Alt+Backspace", () => keydown(root(), "Backspace", { altKey: true })]]) {
   for (const [direction, from, to] of [["forward", 2, 4], ["backward", 4, 2]]) {
-    for (const upgraded of [false, true]) test(`Writer: ${name} with a ${direction} selection restores that selection on Undo and the seam on Redo, as in standalone, upgraded=${upgraded}`, async t => {
+    test(`Writer: ${name} with a ${direction} selection restores that selection on Undo and the seam on Redo, as in standalone`, async t => {
       const steps = [() => { select("r2", from, to); join(); }];
       let solo;
       standalone(SIMPLE, () => { solo = history(steps); });
       assert.deepEqual(solo.undone[0].caret, ["beat", "r2", from, to]);
-      const f = await enter(t, SIMPLE, upgraded);
+      const f = await enter(t, SIMPLE);
       const shared = history(steps);
       assert.deepEqual(shared, solo);
       await agree(f);

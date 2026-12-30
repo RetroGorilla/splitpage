@@ -10,7 +10,6 @@ import { changeNativeRegistry } from "../../../../src/adapters/collab/native/reg
 import { transactNativeCommand } from "../../../../src/adapters/collab/native/script.ts";
 import { projectNativeRegistries } from "../../../../src/adapters/collab/native/registry-projection.ts";
 import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
-import { removeNativeRows } from "../../../../src/adapters/collab/native/structure-commands.ts";
 import { anchorNativeText, typeNativeText } from "../../../../src/adapters/collab/native/text-commands.ts";
 import { encodeNativeValue, mintNativeId, nativeFieldKey } from "../../../../src/adapters/collab/native/values.ts";
 import { cells, convertedScript, edit } from "./helpers.ts";
@@ -201,10 +200,6 @@ test("a removed registry follows new inline tags and narration on a surviving ke
     const reloaded = migrateRows(structuredClone(updated));
     assert.deepEqual(updated.productionTags, reloaded.productionTags);
     assert.deepEqual(updated.brollShots, reloaded.brollShots);
-    assert.equal(removeNativeRows(script, ["r1"]).kind, "written");
-    const removed = script.reader.document();
-    assert.equal(removed.productionTags.some(tag => tag?.name === "Case"), false);
-    assert.deepEqual(removed.brollShots, []);
   } finally { script.doc.destroy(); }
 });
 

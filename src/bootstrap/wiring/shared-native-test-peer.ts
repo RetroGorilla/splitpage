@@ -5,7 +5,7 @@ import type { NativeFieldTarget } from "../../adapters/collab/native/record-comm
 import type { NativeRegistryChange } from "../../adapters/collab/native/registry-commands.ts";
 import type { NativeMarkChange } from "../../adapters/collab/native/format-commands.ts";
 import type { NativeTextTarget } from "../../adapters/collab/native/text-commands.ts";
-import type { NativeMoveBlock } from "../../adapters/collab/native/move-commands.ts";
+import type { NativeMoveBlock } from "../../adapters/collab/native/session-edits.ts";
 import type { NativePackagingChange } from "../../adapters/collab/native/packaging.ts";
 import type { DocumentSetting } from "../../application/commands/document-settings.ts";
 
@@ -136,7 +136,6 @@ export function createNativeTestPeer(app: ReturnType<typeof openNativeSession>, 
       return anchored.kind === "anchored" ? forward(peer.commands.formatText(anchored.range, change)) : anchored;
     },
     join: (lower: string, upper: string, glue = " ") => forward(peer.commands.joinRow(lower, upper, glue)),
-    unjoin: (lower: string) => forward(peer.commands.unjoinRow(lower)),
     split: (beat: string, offset: number) => {
       const at = peer.commands.anchorText({ beat, cell: "narration" }, offset);
       return at.kind === "anchored" ? forward(peer.commands.splitRow(at.range)) : at;

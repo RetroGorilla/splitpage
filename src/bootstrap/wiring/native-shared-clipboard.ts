@@ -25,7 +25,7 @@ import { cellFromClipboard, clipboardOfCell, readCellPaste, unnumberedCell } fro
 import { readSelection } from "../../features/common/cell-dom.ts";
 import { emojiPicturesToText } from "../../features/common/clipboard-html.ts";
 import { inheritOpenedTags } from "../../features/common/clipboard-tags.ts";
-import type { NativeWriterEdit } from "../../adapters/collab/native/writer-edit.ts";
+import type { NativeWriterEdit } from "../../adapters/collab/native/session-edits.ts";
 import type { NativeEditorRecords } from "./native-shared-records.ts";
 import { inertBody, scriptCellOf } from "../richtext.ts";
 import { losesPlainWords, withoutWordNotes } from "../../features/clipboard/plain-words.ts";

@@ -4,11 +4,6 @@ import { isValidNativeRank } from "./rank.ts";
 import type { NativeRoots } from "./roots.ts";
 import { decodeNativeValue, encodeNativeValue } from "./values.ts";
 
-interface GallerySource {
-  readonly roots: NativeRoots;
-  readonly reader: { readonly rowMembers: (beat: string) => readonly { readonly id: string }[] };
-}
-
 export interface NativeGalleryComponent {
   readonly inherited?: boolean;
   readonly birth: string;
@@ -77,10 +72,6 @@ function resolveOwners(items: ReadonlyMap<string, StoredComponent>, live: Readon
   return resolved;
 }
 
-export function nativeGalleryInventory(script: GallerySource) {
-  return inventory(script.roots.beats, beat => !!script.reader.rowMembers(beat).length);
-}
-
 function inventory(beats: NativeRoots["beats"], visible: (beat: string) => boolean) {
   const exits = new Map<string, Map<string, Destination>>(), live = new Set<string>();
   const removed = new Set<string>();
@@ -125,12 +116,6 @@ function inventory(beats: NativeRoots["beats"], visible: (beat: string) => boole
     if (video && typeof id === "string") register(birth, record, id, parent, tuple(video.record.get("g:" + parent))[0]);
   }
   return resolveOwners(items, live, exits, removed);
-}
-
-export function ownedGalleryFields(script: GallerySource, beat: string, items = nativeGalleryInventory(script)) {
-  const members = new Set(script.reader.rowMembers(beat).map(member => member.id));
-  const target = (id: string) => members.has(id) ? beat : undefined;
-  return groupFields(script.roots.beats, items, target).get(beat) ?? emptyFields();
 }
 
 function emptyFields() {

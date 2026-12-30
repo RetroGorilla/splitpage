@@ -1,4 +1,3 @@
-import { legacyNativeState } from "./_legacy-native-state.mjs";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
@@ -33,7 +32,7 @@ function exchange(f) {
   send(f.native, f.peer);
 }
 
-async function enter(t, rows, view = "split", legacy = false) {
+async function enter(t, rows, view = "split") {
   const writer = writerControls();
   writer.closeWriter();
   const fixture = entrySwitchFixture();
@@ -47,7 +46,7 @@ async function enter(t, rows, view = "split", legacy = false) {
   const show = t.mock.method(notices, "show", () => {});
   const ports = { ...fixture.ports, commandRefused: sharedCommandRefusalNotice(notices) };
   const baseline = listenerInventory();
-  const native = await enterNativeShared(ports, legacy ? legacyNativeState : undefined);
+  const native = await enterNativeShared(ports);
   t.after(() => {
     try {
       assert.deepEqual(fixture.errors, []);
@@ -383,8 +382,8 @@ for (const view of ["writer", "split"]) {
       land(f, [["R1", "abc<strong>d</strong>", ""]]);
     });
 
-    for (const legacy of [false, true]) test(`${view} ${legacy ? "legacy" : "Format 4"}: delete inside a row the other person joins (${order}) restores the range on Undo and the seam on Redo`, async t => {
-      const f = await enter(t, [["R1", "aa"], ["R2", "a"]], view, legacy);
+    test(`${view}: delete inside a row the other person joins (${order}) restores the range on Undo and the seam on Redo`, async t => {
+      const f = await enter(t, [["R1", "aa"], ["R2", "a"]], view);
       if (order === "peer first") {
         written(f.peer.commands.joinRow("R2", "R1", ""));
         exchange(f);
@@ -407,7 +406,7 @@ for (const view of ["writer", "split"]) {
       expectCaret(view, "R1", 2, 2);
 
       assert.deepEqual(f.notices(), []);
-      land(f, [["R1", "aa", ""]], { waitOnLeave: legacy });
+      land(f, [["R1", "aa", ""]]);
     });
   }
 }

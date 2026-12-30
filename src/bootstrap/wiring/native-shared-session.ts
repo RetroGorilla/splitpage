@@ -349,8 +349,7 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
       }
       input ??= mountNativeSharedInput({
         native, session, editAttribution, preparePictures: records.preparePictures, now: ports.now, report: ports.report,
-        publish, paintIsCurrent,
-        paintedJoinSeams: beat => paintedJoins.get(beat)?.seams ?? null
+        publish, paintIsCurrent
       });
     },
     unbind: () => {

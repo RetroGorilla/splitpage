@@ -1,4 +1,3 @@
-import { legacyNativeState } from "./_legacy-native-state.mjs";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
@@ -25,7 +24,7 @@ async function enterJoined(t, first, second, visuals = ["", ""], glue = " ") {
   adoptReplacement(migrateRows({ title: "Script", rows: [
     { id: "r1", audioText: first, visualText: visuals[0] }, { id: "r2", audioText: second, visualText: visuals[1] }
   ] }));
-  assert.deepEqual(await hook.enterFrom(legacyNativeState()), { ok: true });
+  assert.deepEqual(await hook.enter(), { ok: true });
   t.after(() => leaveToStandby(() => hook.leave()));
   assert.equal(hook.nativePeer.join("r2", "r1", glue).kind, "written");
   await Promise.resolve();
@@ -99,7 +98,7 @@ function type(editor, data) {
 }
 
 async function expectText(editor, text) {
-  await Promise.resolve();
+  await delay(55);
   const { app, peer } = hook.read();
   assert.deepEqual(app.rows.map(row => row.audioText), [text]);
   assert.deepEqual(peer.rows.map(row => row.audioText), [text]);
@@ -132,7 +131,7 @@ for (const name of ["Writer", "Split"]) {
     document.getSelection().setBaseAndExtent(a.node, a.offset, b.node, b.offset);
     const peer = hook.nativePeer;
     peer.hold();
-    assert.equal(peer.type("r2", 7, "!", "visualText").kind, "written");
+    assert.equal(peer.type("r1", offset + 7, "!", "visualText").kind, "written");
     type({ surface: visual }, "X");
     peer.deliver();
     await assertVisual("cXeup!", before + 1, before + 1);
@@ -144,44 +143,21 @@ for (const name of ["Writer", "Split"]) {
     assert.deepEqual(hook.leave(), { ok: true });
   });
 
-  for (const offset of [3, 4]) test(name + ": typing inside a generated separator leaves no blocked preview at " + offset, async t => {
+  for (const offset of [3, 4]) test(name + ": typing inside the separator a join wrote is ordinary typing at " + offset, async t => {
     const warn = await enterJoined(t, "ab", "cd", ["", ""], " / ");
     const editor = openEditor(t, name);
     editor.select(offset);
     type(editor, "X");
-    await expectText(editor, "ab / cd");
-    assert.deepEqual(editor.selection(), [offset, offset]);
-    assert.equal(warn.mock.callCount(), 1);
-    editor.select(5);
-    type(editor, "Y");
-    await delay(55);
-    await expectText(editor, "ab / Ycd");
-    assert.deepEqual(editor.selection(), [6, 6]);
+    const typed = "ab / cd".slice(0, offset) + "X" + "ab / cd".slice(offset);
+    await expectText(editor, typed);
+    assert.deepEqual(editor.selection(), [offset + 1, offset + 1]);
     assert.equal(press(editor, "z", true), true);
     await expectText(editor, "ab / cd");
-    assert.equal(warn.mock.callCount(), 1);
+    assert.equal(press(editor, "y", true), true);
+    await expectText(editor, typed);
+    assert.equal(warn.mock.callCount(), 0);
     assert.deepEqual(hook.leave(), { ok: true });
   });
-
-  for (const [start, offset, expected] of [[1, 4, "aQb / cd"], [6, 3, "ab / cQd"]]) {
-    test(name + ": buffered typing survives refusal inside the separator from " + start, async t => {
-      const warn = await enterJoined(t, "ab", "cd", ["", ""], " / ");
-      const editor = openEditor(t, name);
-      editor.select(start);
-      type(editor, "Q");
-      editor.select(offset);
-      type(editor, "X");
-      await expectText(editor, expected);
-      assert.deepEqual(editor.selection(), [offset, offset]);
-      assert.equal(warn.mock.callCount(), 1);
-      editor.select(0);
-      type(editor, "Y");
-      await delay(55);
-      await expectText(editor, "Y" + expected);
-      assert.equal(warn.mock.callCount(), 1);
-      assert.deepEqual(hook.leave(), { ok: true });
-    });
-  }
 
   for (const onlySeparator of [true, false]) test(name + ": edits across the Visual separator and restores it on Undo " + onlySeparator, async t => {
     const warn = await enterJoined(t, "abcd", "ef", ["wide", "detail"]);
@@ -229,7 +205,7 @@ for (const name of ["Writer", "Split"]) {
       field.value = match;
       field.dispatchEvent(new window.Event("input", { bubbles: true }));
       document.getElementById("replace-input").value = "X";
-      assert.equal(peer.type("r2", 3, "!").kind, "written");
+      assert.equal(peer.type("r1", 8 + glue.length, "!").kind, "written");
       base = "BCD" + match + "E!F " + match;
       expected = expected.replace("EF", "E!F");
       document.getElementById(gesture === "Replace All" ? "find-replace-all" : "find-replace").click();
@@ -244,7 +220,7 @@ for (const name of ["Writer", "Split"]) {
           data, bubbles: true, cancelable: true
         }));
         assert.equal(compose("start", ""), true);
-        assert.equal(peer.type("r2", 3, "!").kind, "written");
+        assert.equal(peer.type("r1", 8 + glue.length, "!").kind, "written");
         base = "BCD" + match + "E!F " + match;
         expected = expected.replace("EF", "E!F");
         compose("update", "X");
@@ -351,45 +327,6 @@ for (const name of ["Writer", "Split"]) {
     assert.deepEqual(hook.leave(), { ok: true });
   });
 
-  for (const buffered of [false, true]) {
-    test(name + ": a stale deletion inside a joined member keeps the editor usable " + (buffered ? "with buffered typing" : "after a peer prefix"), async t => {
-      const first = "abcd", second = "ef";
-      const warn = await enterJoined(t, first, second);
-      const editor = openEditor(t, name);
-      const peer = hook.nativePeer;
-      if (buffered) {
-        editor.select(1);
-        type(editor, "X");
-      }
-      peer.hold();
-      const peerEdit = buffered ? peer.unjoin("r2") : peer.type("r1", 0, "P");
-      assert.equal(peerEdit.kind, "written");
-      erase(editor, buffered ? 6 : 1, buffered ? 7 : 2, () => peer.deliver());
-
-      const base = buffered ? [first, second] : ["P" + first + " " + second];
-      const expected = buffered ? [first[0] + "X" + first.slice(1), second] : base;
-      const expectRows = async rows => {
-        await Promise.resolve();
-        for (const copy of [hook.read().app, hook.read().peer]) assert.deepEqual(copy.rows.map(row => row.audioText), rows);
-        assert.equal(shown(editor.cell()), rows[0]);
-      };
-      await expectRows(expected);
-      assert.equal(press(editor, "z", true), true);
-      await expectRows(base);
-      assert.equal(press(editor, "y", true), true);
-      await expectRows(expected);
-      assert.deepEqual(warn.mock.calls.map(call => call.arguments), [["This is not available in a shared session yet.", "warn"]]);
-
-      editor.select(1);
-      type(editor, "!");
-      const entered = [expected[0][0] + "!" + expected[0].slice(1), ...expected.slice(1)];
-      await delay(55);
-      await expectRows(entered);
-      assert.deepEqual(hook.leave(), { ok: true });
-      assert.deepEqual(hook.read().app.rows.map(row => row.audioText), entered);
-    });
-  }
-
   for (const [description, first, second, from, to] of [
     ["Delete across a join", "abcd", "ef", 2, 6],
     ["Delete synthetic join space", "a ", " b", 2, 3]
@@ -427,59 +364,22 @@ for (const name of ["Writer", "Split"]) {
     });
   }
 
-  for (const peerFirst of [false, true]) {
-    test(name + ": a joined deletion preserves peer typing delivered " + (peerFirst ? "before" : "after") + " beforeinput", async t => {
-      const first = "abcd", second = "ef", added = "P";
-      const warn = await enterJoined(t, first, second);
-      const editor = openEditor(t, name);
-      const peer = hook.nativePeer;
-      peer.hold();
-      const deliver = () => {
-        assert.equal(peer.type("r2", 1, added).kind, "written");
-        peer.deliver();
-      };
-
-      erase(editor, 2, first.length + 2, peerFirst ? deliver : undefined);
-      if (!peerFirst) deliver();
-      const before = first + " " + second.slice(0, 1) + added + second.slice(1);
-      const after = "abPf";
-      const text = peerFirst ? before : after;
-      await expectText(editor, text);
-      assert.equal(warn.mock.callCount(), peerFirst ? 1 : 0);
-      if (!peerFirst) {
-        assert.equal(press(editor, "z", true), true);
-        await expectText(editor, before);
-        assert.equal(press(editor, "y", true), true);
-        await expectText(editor, after);
-      }
-      assert.deepEqual(hook.leave(), { ok: true });
-      assert.deepEqual(hook.read().app.rows.map(row => row.audioText), [text]);
-    });
-
-    test(name + ": a joined deletion preserves a peer unjoin delivered " + (peerFirst ? "before" : "after") + " the edit", async t => {
-      const first = "abcd", second = "ef", from = 2, to = 6;
-      const warn = await enterJoined(t, first, second);
-      const editor = openEditor(t, name);
-      const peer = hook.nativePeer;
-      const unjoin = () => assert.equal(peer.unjoin("r2").kind, "written");
-
-      if (!peerFirst) peer.hold();
-      erase(editor, from, to, peerFirst ? unjoin : undefined);
-      if (!peerFirst) { unjoin(); peer.deliver(); }
-      await Promise.resolve();
-      for (const copy of [hook.read().app, hook.read().peer]) assert.deepEqual(copy.rows.map(row => row.audioText), peerFirst ? [first, second] : ["ab", "f"]);
-      assert.equal(press(editor, "z", true), true);
-      await Promise.resolve();
-      for (const copy of [hook.read().app, hook.read().peer]) assert.deepEqual(copy.rows.map(row => row.audioText), [first, second]);
-      assert.equal(shown(editor.cell()), first);
-      assert.equal(warn.mock.callCount(), peerFirst ? 1 : 0);
-      editor.select(from);
-      type(editor, "!");
-      const entered = first.slice(0, from) + "!" + first.slice(from);
-      await delay(55);
-      for (const copy of [hook.read().app, hook.read().peer]) assert.deepEqual(copy.rows.map(row => row.audioText), [entered, second]);
-      assert.deepEqual(hook.leave(), { ok: true });
-      assert.deepEqual(hook.read().app.rows.map(row => row.audioText), [entered, second]);
-    });
-  }
+  test(name + ": a joined deletion preserves peer typing delivered after beforeinput", async t => {
+    const first = "abcd", second = "ef";
+    const warn = await enterJoined(t, first, second);
+    const editor = openEditor(t, name);
+    const peer = hook.nativePeer;
+    peer.hold();
+    erase(editor, 2, first.length + 2);
+    assert.equal(peer.type("r1", first.length + 2, "P").kind, "written");
+    peer.deliver();
+    await expectText(editor, "abPf");
+    assert.equal(warn.mock.callCount(), 0);
+    assert.equal(press(editor, "z", true), true);
+    await expectText(editor, "abcd ePf");
+    assert.equal(press(editor, "y", true), true);
+    await expectText(editor, "abPf");
+    assert.deepEqual(hook.leave(), { ok: true });
+    assert.deepEqual(hook.read().app.rows.map(row => row.audioText), ["abPf"]);
+  });
 }

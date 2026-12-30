@@ -1,13 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { NativePendingEditsData } from "../../../../src/adapters/collab/native/pending-edits.ts";
-import { NativeScriptReader, readNativeOnce } from "../../../../src/adapters/collab/native/reader.ts";
-import { declareNativeRoots } from "../../../../src/adapters/collab/native/roots.ts";
 import { tagStack } from "../../../../src/core/text/runs.ts";
 import { base, sole } from "./notice-histories.ts";
 import { noticeCopy, noticeDeliver, noticeRange, noticeSeed } from "./notice-harness.ts";
-import { measureNoticeGrowth } from "./notice-growth.ts";
-import { largeState } from "./structural.ts";
+import { largeState, measureNoticeGrowth } from "./notice-growth.ts";
 
 const text = (beat: { readonly narration: readonly { readonly text: string }[] }) =>
   beat.narration.map(run => run.text).join("");
@@ -186,7 +183,8 @@ test("confirming a held status leaves the visual edit pending without attributin
     assert.deepEqual(writer.pendingEdits?.data().entries.map(entry => [entry.id, entry.first, entry.last]), [["B", 2, 2]]);
     assert.equal(peer.commands.removeRows(["B"]).kind, "written");
     noticeDeliver(peer, writer);
-    assert.deepEqual(writer.offlineNotice("returning").map(clash => clash.kinds), [["visual"]]);
+    assert.deepEqual(writer.document().rows.find(row => row.id === "B")?.visualText, "L");
+    assert.deepEqual(writer.offlineNotice("returning"), []);
   } finally { writer.close(); peer.close(); }
 });
 
@@ -204,14 +202,14 @@ test("canceling local text on a cell with peer text does not attribute the peer 
   } finally { writer.close(); peer.close(); cutter.close(); }
 });
 
-test("a peer cut reports reordered narration even when the same letters remain", () => {
+test("narration retyped in a beat a peer cuts stays in that beat", () => {
   const state = noticeSeed(base), writer = noticeCopy(state, 2, true), peer = noticeCopy(state, 3);
   try {
     assert.equal(writer.commands.replaceText(noticeRange(writer, "B", "narration", 0, 3), [{ text: "fed", marks: {} }]).kind, "written");
     assert.equal(peer.commands.removeRows(["B"]).kind, "written");
     noticeDeliver(peer, writer);
-    const [clash] = writer.offlineNotice("returning");
-    assert.deepEqual([clash?.id, clash?.kinds, clash?.mine && text(clash.mine)], ["B", ["narration"], "fed"]);
+    assert.equal(writer.document().rows.find(row => row.id === "B")?.audioText, "fed");
+    assert.deepEqual(writer.offlineNotice("returning"), []);
   } finally { writer.close(); peer.close(); }
 });
 
@@ -258,7 +256,7 @@ test("plain data reopens with the saved beat and a receipt clears only acknowled
     const receipt = writer.pendingEdits?.confirmationPoint();
     assert.equal(receipt, 1);
     assert.equal(writer.commands.typeText(noticeRange(writer, "B", "visual", 1), "Ψ", {}).kind, "written");
-    assert.equal(writer.commands.setField({ kind: "beat", id: "B", field: "notes" }, { text: "details" }).kind, "written");
+    assert.equal(writer.commands.setField({ kind: "beat", id: "B", field: "lengthSeconds" }, 60).kind, "written");
     assert.equal(writer.commands.formatText(noticeRange(writer, "B", "narration", 1, 2),
       { kind: "tag", id: "t:prop:tag", on: true }).kind, "written");
 
@@ -275,10 +273,12 @@ test("plain data reopens with the saved beat and a receipt clears only acknowled
       noticeDeliver(cutter, restored);
       const [clash] = restored.offlineNotice("returning");
       assert.ok(clash?.mine);
-      assert.deepEqual(clash.kinds, ["visual", "marks", "record"]);
+      assert.deepEqual(clash.kinds, ["marks"]);
+      assert.deepEqual([clash.merged?.visual, clash.merged?.fields.status, clash.merged?.fields.lengthSeconds],
+        [[{ text: "Ψ", marks: {} }], "ready", 60]);
       assert.equal(text(clash.mine), "def");
       assert.deepEqual(clash.mine.visual, [{ text: "2Ψ", marks: {} }]);
-      assert.deepEqual(clash.mine.fields, { status: "ready", notes: { text: "details" } });
+      assert.deepEqual([clash.mine.fields.status, clash.mine.fields.lengthSeconds], ["ready", 60]);
       assert.ok(clash.mine.narration.some(run => tagStack(run.marks).includes("t:prop:tag")));
       assert.deepEqual(clash.mine.placement, { scene: null, left: "A", right: "C", sceneOrder: ["A", "B", "C", "D"] });
       restored.pendingEdits?.clearThrough(4);
@@ -334,9 +334,8 @@ test("a heading cut at the start of the script has no displaced-text predecessor
   const copy = noticeCopy(noticeSeed(base), 2, true);
   try {
     assert.equal(copy.commands.createHeading(noticeRange(copy, "A", "narration", 0), "start", "Start").kind, "written");
-    const before = copy.pendingEdits?.data().entries;
     assert.equal(copy.commands.removeHeading("start").kind, "written");
-    assert.deepEqual(copy.pendingEdits?.data().entries, before);
+    assert.ok(copy.pendingEdits?.data().entries.every(entry => entry.landing === null));
     assert.deepEqual(copy.offlineNotice("returning"), []);
   } finally { copy.close(); }
 });
@@ -357,73 +356,6 @@ test("a restored heading is not a displaced-text source", () => {
   } finally { writer.close(); peer.close(); }
 });
 
-test("ordinary cell and field writes do not ask the reader to rebuild journal placement", t => {
-  const copy = noticeCopy(noticeSeed(base), 2, true);
-  const outline = t.mock.method(NativeScriptReader.prototype, "outline");
-  try {
-    assert.equal(copy.commands.setField({ kind: "beat", id: "B", field: "notes" }, "new").kind, "written");
-    assert.equal(copy.commands.typeText(noticeRange(copy, "B", "visual", 1), "x", {}).kind, "written");
-    assert.equal(outline.mock.callCount(), 0);
-    assert.equal(copy.commands.removeHeading("H").kind, "written");
-    assert.ok(outline.mock.callCount() > 0);
-  } finally { outline.mock.restore(); copy.close(); }
-});
-
-test("a joined member's own field is journaled even when it is absent from the displayed row", () => {
-  const initial = structuredClone(base);
-  initial.beats.C = { joined: { into: "B", glue: " " } };
-  const state = noticeSeed(initial), writer = noticeCopy(state, 2, true), cutter = noticeCopy(state, 3);
-  try {
-    assert.equal(writer.commands.setField({ kind: "beat", id: "C", field: "notes" }, "member only").kind, "written");
-    assert.equal(writer.document().rows.find(row => row.id === "B")?.notes, undefined);
-    assert.equal(cutter.commands.removeRows(["C"]).kind, "written");
-    noticeDeliver(cutter, writer);
-    const [clash] = writer.offlineNotice("returning");
-    assert.equal(clash?.id, "C");
-    assert.ok(clash.mine);
-    assert.deepEqual(clash?.kinds, ["record"]);
-    assert.equal(clash?.mine?.row, "B");
-    assert.equal(clash.mine.fields.notes, "member only");
-    assert.equal(text(clash.mine), "ghi");
-  } finally {
-    writer.close();
-    cutter.close();
-  }
-});
-
-test("cutting a joined member updates placement while its visible row stays", () => {
-  const initial = structuredClone(base);
-  initial.beats.C = { joined: { into: "B", glue: " " } };
-  const copy = noticeCopy(noticeSeed(initial), 2, true);
-  try {
-    const rows = copy.document().rows.map(row => row.id);
-    assert.equal(copy.commands.removeRows(["C"]).kind, "written");
-    assert.deepEqual(copy.document().rows.map(row => row.id), rows);
-    assert.equal(copy.commands.setField({ kind: "beat", id: "B", field: "notes" }, "kept").kind, "written");
-    const data = copy.pendingEdits?.data(), saved = data?.entries.find(entry => entry.id === "B")?.after;
-    assert.equal(data?.entries.find(entry => entry.id === "C")?.after, null);
-    assert.ok(saved);
-    assert.deepEqual(data?.orders?.[saved.placement.order], ["A", "B", "D"]);
-  } finally { copy.close(); }
-});
-
-test("undo of a cut tracks a newly visible empty joined member", () => {
-  const initial = structuredClone(base);
-  initial.beats.C = { joined: { into: "B", glue: " " } };
-  const script = initial.segments.S;
-  assert.ok(script);
-  script.units.splice(-3);
-  initial.visuals.C = "";
-  const copy = noticeCopy(noticeSeed(initial), 2, true);
-  try {
-    assert.equal(copy.commands.removeRows(["C"]).kind, "written");
-    assert.equal(copy.commands.undo().kind, "written");
-    const caught = copy.pendingEdits?.data().entries.find(entry => entry.id === "C");
-    assert.equal(caught?.restored, caught?.last);
-    assert.equal(caught?.after?.row, "B");
-  } finally { copy.close(); }
-});
-
 test("a split child records its initial cells and redo of an existing beat does not record a creation", () => {
   const copy = noticeCopy(noticeSeed(base), 2, true);
   try {
@@ -434,11 +366,11 @@ test("a split child records its initial cells and redo of an existing beat does 
     const child = journal.data().entries.find(entry => entry.id === split.created);
     assert.equal(child?.before && text(child.before), "ef");
     assert.deepEqual(child?.before?.visual, []);
-    assert.equal(copy.commands.setField({ kind: "beat", id: "B", field: "notes" }, "redo").kind, "written");
+    assert.equal(copy.commands.setField({ kind: "beat", id: "B", field: "lengthSeconds" }, 60).kind, "written");
     assert.equal(copy.commands.undo().kind, "written");
     assert.equal(copy.commands.redo().kind, "written");
     const existing = journal.data().entries.find(entry => entry.id === "B");
-    assert.equal(existing?.after?.fields.notes, "redo");
+    assert.equal(existing?.after?.fields.lengthSeconds, 60);
     assert.equal(existing?.created, undefined);
   } finally { copy.close(); }
 });
@@ -468,13 +400,13 @@ test("an acknowledged split, insertion or restoration loses its marker while lat
       assert.ok(journal);
       assert.notEqual(journal.data().entries.find(entry => entry.id === id)?.[kind], undefined);
       const receipt = journal.confirmationPoint();
-      assert.equal(copy.commands.setField({ kind: "beat", id, field: "notes" }, "later").kind, "written");
+      assert.equal(copy.commands.setField({ kind: "beat", id, field: "lengthSeconds" }, 60).kind, "written");
       journal.clearThrough(receipt);
       const [remaining] = journal.data().entries;
       assert.equal(remaining?.id, id);
       assert.equal(remaining?.first, receipt + 1);
       assert.equal(remaining?.[kind], undefined);
-      assert.equal(remaining?.after?.fields.notes, "later");
+      assert.equal(remaining?.after?.fields.lengthSeconds, 60);
     } finally { copy.close(); }
   }
 });
@@ -487,11 +419,11 @@ test("the first in-flight receipt stays until its threshold and later records ke
     assert.equal(journal.confirmationPoint(), 0);
     assert.deepEqual(journal.data(), { through: 0, entries: [] });
     assert.equal(copy.commands.setField({ kind: "beat", id: "B", field: "status" }, "ready").kind, "written");
-    assert.equal(copy.commands.setField({ kind: "beat", id: "A", field: "notes" }, "first point").kind, "written");
+    assert.equal(copy.commands.setField({ kind: "beat", id: "A", field: "lengthSeconds" }, 30).kind, "written");
     const receipt = journal.confirmationPoint();
     assert.equal(receipt, 2);
     assert.equal(copy.commands.typeText(noticeRange(copy, "B", "visual", 1), "L", {}).kind, "written");
-    assert.equal(copy.commands.setField({ kind: "beat", id: "C", field: "notes" }, "later").kind, "written");
+    assert.equal(copy.commands.setField({ kind: "beat", id: "C", field: "lengthSeconds" }, 60).kind, "written");
     assert.equal(journal.confirmationPoint(), receipt);
     journal.clearThrough(receipt - 1);
     const interim = journal.data();
@@ -550,11 +482,11 @@ test("local split, move, join, edit, cut and undo produce no clash on their own"
     assert.equal(copy.commands.moveBlocks([{ kind: "beat", id: "B" }], { kind: "beat", id: "D" }).kind, "written");
     assert.equal(copy.commands.joinRow("C", split.created, " ").kind, "written");
     assert.equal(copy.commands.typeText(noticeRange(copy, "A", "visual", 1), "Ω", {}).kind, "written");
-    assert.equal(copy.commands.setField({ kind: "beat", id: "A", field: "notes" }, "local").kind, "written");
+    assert.equal(copy.commands.setField({ kind: "beat", id: "A", field: "lengthSeconds" }, 60).kind, "written");
     assert.equal(copy.commands.removeRows(["D"]).kind, "written");
     assert.equal(copy.commands.undo().kind, "written");
     assert.deepEqual(copy.offlineNotice("returning"), []);
-    assert.equal(peer.commands.setField({ kind: "beat", id: "F", field: "notes" }, "peer").kind, "written");
+    assert.equal(peer.commands.setField({ kind: "beat", id: "F", field: "lengthSeconds" }, 45).kind, "written");
     noticeDeliver(peer, copy);
     assert.deepEqual(copy.offlineNotice("returning"), []);
   } finally { copy.close(); peer.close(); }
@@ -586,7 +518,7 @@ test("a restored creation stays pending past a receipt through its undo", () => 
   } finally { writer.close(); peer.close(); }
 });
 
-test("a scene cut reports each displaced transfer once and a beat with no same-scene predecessor stays silent", () => {
+test("words typed in a beat another writer cuts stay in that beat, with or without its scene, and nothing is reported", () => {
   const state = noticeSeed(base);
   for (const scene of [false, true]) {
     const cutter = noticeCopy(state, 2, true), writer = noticeCopy(state, 3);
@@ -596,8 +528,8 @@ test("a scene cut reports each displaced transfer once and a beat with no same-s
       assert.equal(cutter.pendingEdits?.data().entries.find(entry => entry.id === "F")?.landingId, scene ? "E" : undefined);
       assert.equal(writer.commands.typeText(noticeRange(writer, "F", "narration", 1), "Ω", {}).kind, "written");
       noticeDeliver(writer, cutter);
-      assert.deepEqual(cutter.offlineNotice("returning").map(clash => [clash.id, clash.near, clash.kinds]),
-        scene ? [["F", "E", ["displaced"]]] : []);
+      assert.equal(cutter.document().rows.find(row => row.id === "F")?.audioText, "Ω");
+      assert.deepEqual(cutter.offlineNotice("returning"), []);
     } finally { cutter.close(); writer.close(); }
   }
 });
@@ -608,7 +540,7 @@ test("a cut compares the current local landing text and requires the source to s
   try {
     assert.equal(cutter.commands.removeRows(["B"]).kind, "written");
     assert.equal(cutter.commands.typeText(noticeRange(cutter, "A", "narration", 3), "L", {}).kind, "written");
-    assert.equal(peer.commands.setField({ kind: "beat", id: "C", field: "notes" }, "peer").kind, "written");
+    assert.equal(peer.commands.setField({ kind: "beat", id: "C", field: "lengthSeconds" }, 45).kind, "written");
     noticeDeliver(peer, cutter);
     assert.deepEqual(cutter.offlineNotice("returning"), []);
     assert.equal(secondCutter.commands.removeRows(["B"]).kind, "written");
@@ -645,26 +577,23 @@ test("edit stamps alone do not turn a reverted edit into a removal clash", () =>
   } finally { writer.close(); peer.close(); }
 });
 
-test("join cards require a pending join mismatch in the merged reading", () => {
-  const initial = structuredClone(base);
-  initial.beats.C = { joined: { into: "B", glue: " " } };
+test("a join is not reported while its words are still in the script", () => {
   const cases = [
-    { state: noticeSeed(initial), local: "visual", remote: "cut", kinds: [] },
-    { state: noticeSeed(base), local: "join", remote: "unrelated", kinds: [] },
-    { state: noticeSeed(base), local: "join", remote: "cut", kinds: [["join"]] },
-    { state: noticeSeed(base), local: "cancel", remote: "join", kinds: [] }
+    { state: noticeSeed(base), local: "join", remote: "unrelated", rows: ["abc", "def ghi", "jkl", "pqr", "vwx"] },
+    { state: noticeSeed(base), local: "join", remote: "cut", rows: ["abc", "ghi", "jkl", "pqr", "vwx"] },
+    { state: noticeSeed(base), local: "cancel", remote: "join", rows: ["abc", "def", "ghi", "jkl", "pqr", "vwx"] }
   ];
-  for (const { state, local, remote, kinds } of cases) {
+  for (const { state, local, remote, rows } of cases) {
     const writer = noticeCopy(state, 2, true), peer = noticeCopy(state, 3);
     try {
-      if (local === "visual") assert.equal(writer.commands.typeText(noticeRange(writer, "C", "visual", 1), "Ω", {}).kind, "written");
-      else assert.equal(writer.commands.joinRow("C", "B", " ").kind, "written");
-      if (local === "cancel") assert.equal(writer.commands.unjoinRow("C").kind, "written");
+      assert.equal(writer.commands.joinRow("C", "B", " ").kind, "written");
+      if (local === "cancel") assert.equal(writer.commands.undo().kind, "written");
       if (remote === "cut") assert.equal(peer.commands.removeRows(["B"]).kind, "written");
       if (remote === "join") assert.equal(peer.commands.joinRow("C", "B", " ").kind, "written");
-      if (remote === "unrelated") assert.equal(peer.commands.setField({ kind: "beat", id: "F", field: "notes" }, "peer").kind, "written");
+      if (remote === "unrelated") assert.equal(peer.commands.setField({ kind: "beat", id: "F", field: "lengthSeconds" }, 45).kind, "written");
       noticeDeliver(peer, writer);
-      assert.deepEqual(writer.offlineNotice("returning").map(clash => clash.kinds), kinds, JSON.stringify({ local, remote }));
+      assert.deepEqual(writer.document().rows.map(row => row.audioText?.trim()), rows, JSON.stringify({ local, remote }));
+      assert.deepEqual(writer.offlineNotice("returning"), [], JSON.stringify({ local, remote }));
     } finally { writer.close(); peer.close(); }
   }
 });
@@ -706,7 +635,7 @@ test("an empty beat stays silent after its removal and undo alongside a peer upd
   try {
     assert.equal(copy.commands.removeRows(["A"]).kind, "written");
     assert.equal(copy.commands.undo().kind, "written");
-    assert.equal(peer.commands.setField({ kind: "beat", id: "A", field: "notes" }, "peer").kind, "written");
+    assert.equal(peer.commands.setField({ kind: "beat", id: "A", field: "lengthSeconds" }, 45).kind, "written");
     noticeDeliver(peer, copy);
     assert.equal(copy.document().rows[0]?.audioText, "");
     assert.deepEqual(copy.offlineNotice("returning"), []);
@@ -729,53 +658,20 @@ test("a local transaction alone does not mark pending edits as having a peer upd
   const copy = noticeCopy(noticeSeed(base), 2, true);
   try {
     assert.equal(copy.commands.setField({ kind: "beat", id: "B", field: "status" }, "ready").kind, "written");
-    declareNativeRoots(copy.ydoc).beats.get("B")?.set("status", '"shot"');
+    copy.ydoc.getMap("fields").set("b:B/status", "shot");
     assert.equal(copy.document().rows.find(row => row.id === "B")?.status, "shot");
     assert.deepEqual(copy.offlineNotice("returning"), []);
   } finally { copy.close(); }
 });
 
-test("a returned marker without its record has no beat in the notice reading", () => {
-  const state = noticeSeed(base), splitter = noticeCopy(state, 2), cutter = noticeCopy(state, 3), writer = noticeCopy(state, 4, true);
-  try {
-    const split = splitter.commands.splitRow(noticeRange(splitter, "B", "narration", 0));
-    assert.equal(split.kind, "written");
-    const id = split.created;
-    noticeDeliver(splitter, cutter);
-    noticeDeliver(splitter, writer);
-    assert.equal(writer.commands.setField({ kind: "beat", id, field: "status" }, "ready").kind, "written");
-    assert.equal(cutter.commands.removeRows([id]).kind, "written");
-    noticeDeliver(cutter, splitter);
-    assert.equal(splitter.commands.undo().kind, "written");
-    noticeDeliver(splitter, cutter);
-    assert.equal(cutter.commands.undo().kind, "written");
-    assert.equal(cutter.document().rows.find(row => row.id === id), undefined);
-    assert.equal(cutter.document().rows.find(row => row.id === "B")?.audioText, "def");
-    noticeDeliver(cutter, writer);
-    const [clash] = writer.offlineNotice("returning");
-    assert.equal(clash?.id, id);
-    assert.equal(clash?.possibleRemoval, true);
-    assert.deepEqual(clash?.kinds, ["record"]);
-    assert.equal(clash?.merged, null);
-    assert.equal(clash?.mine?.fields.status, "ready");
-  } finally {
-    splitter.close();
-    cutter.close();
-    writer.close();
-  }
-});
-
-test("the reader's narration-only fallback is not a physical notice beat", () => {
+test("words typed in the only beat while a peer removes it stay in that beat, so nothing is lost", () => {
   const state = noticeSeed(sole), writer = noticeCopy(state, 2, true), cutter = noticeCopy(state, 3);
   try {
     assert.equal(writer.commands.typeText(noticeRange(writer, "A", "narration", 1), "Ω", {}).kind, "written");
     assert.equal(cutter.commands.removeRows(["A"]).kind, "written");
     noticeDeliver(cutter, writer);
-    const visible = writer.document().rows[0];
-    assert.equal(visible?.audioText, "Ω");
-    assert.ok(visible);
-    assert.equal(readNativeOnce(declareNativeRoots(writer.ydoc), reader => reader.noticeBeat(visible.id)), null);
-    assert.deepEqual(writer.offlineNotice("returning").map(clash => clash.id), ["A"]);
+    assert.deepEqual(writer.document().rows.map(row => [row.id, row.audioText]), [["A", "Ω"]]);
+    assert.deepEqual(writer.offlineNotice("returning"), []);
   } finally { writer.close(); cutter.close(); }
 });
 

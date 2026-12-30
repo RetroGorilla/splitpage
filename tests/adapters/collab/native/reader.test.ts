@@ -5,11 +5,9 @@ import { dom } from "../../../../src/test/_dom.mjs";
 import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
 import type { ValidatedDocument } from "../../../../src/core/document/validated.ts";
 import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
-import { createNativeHeading } from "../../../../src/adapters/collab/native/heading-commands.ts";
-import { clearNativeField, setNativeField } from "../../../../src/adapters/collab/native/record-commands.ts";
-import { joinNativeRow, removeNativeRows } from "../../../../src/adapters/collab/native/structure-commands.ts";
 import { anchorNativeText } from "../../../../src/adapters/collab/native/text-commands.ts";
 import { ScriptNet, convertedScript, edit, freshlyShown, joinedScript, shown } from "./helpers.ts";
+import { storeCut, storeHeading, storeJoin } from "./stored-records.ts";
 
 after(() => { dom.window.close(); });
 
@@ -31,7 +29,7 @@ function problemKinds(script: NativeScript): string[] {
 test("narration caret accepts member boundaries and refuses glue interiors and fractional offsets", t => {
   const script = convertedScript(small({ R1: "Hello", R2: "World" }));
   t.after(() => { script.doc.destroy(); });
-  assert.equal(joinNativeRow(script, "R2", "R1", "--").kind, "written");
+  storeJoin(script, "R2", "R1", "--");
   assert.deepEqual(script.reader.narrationCaret("R1", 5), { beat: "R1", offset: 5 });
   assert.equal(script.reader.narrationCaret("R1", 6), null);
   assert.deepEqual(script.reader.narrationCaret("R1", 7), { beat: "R2", offset: 0 });
@@ -53,7 +51,7 @@ test("a narration-only stray row supplies no caret target", t => {
 test("a truly empty joined row can still receive its first letter", t => {
   const script = convertedScript(small({ R1: "", R2: "" }));
   t.after(() => { script.doc.destroy(); });
-  assert.equal(joinNativeRow(script, "R2", "R1", " ").kind, "written");
+  storeJoin(script, "R2", "R1", " ");
   assert.equal(script.reader.row("R1")?.audioText, "");
   assert.deepEqual(script.reader.narrationCaret("R1", 0), { beat: "R1", offset: 0 });
 });
@@ -114,21 +112,20 @@ test("finding 6: a malformed beat extra, field value or reply key is a diagnosti
   assert.deepEqual(problemKinds(script), ["bad-value beats/R1/status", 'bad-value beats/R1/f:"note"', "bad-key replies/[bad", 'bad-value people/p1/f:"name"', "bad-key people/p1/f:name"]);
 });
 
-test("only canonical ordinary beat keys are shown, and raw aliases never shadow a command", () => {
+test("only canonical ordinary beat keys are shown, and raw aliases never shadow them", () => {
   const script = convertedScript(small({ R1: "ab" })), record = script.roots.beats.get("R1");
   assert.ok(record);
-  const target = { kind: "beat", id: "R1" } as const;
   const invalid = new Map([
     ['f:"status"', '"shot"'], ['f:"note" ', '"alias"'], ["extra", '{"note":"old storage"}'],
     ["f:17", '"non-string name"'], ['f:"imageRef"', '"fake image"'], ['f:"visualImage"', '"legacy image"']
   ]);
   for (const [key, value] of invalid) record.set(key, value);
   assert.deepEqual(problemKinds(script).sort(), [...invalid.keys()].map(key => "bad-key beats/R1/" + key).sort());
-  assert.deepEqual(setNativeField(script, { ...target, field: "status" }, "ready"), { kind: "written" });
+  record.set("status", JSON.stringify("ready"));
   assert.equal(script.reader.document().rows[0]?.status, "ready");
-  assert.deepEqual(setNativeField(script, { ...target, field: "note" }, "written"), { kind: "written" });
+  record.set('f:"note"', JSON.stringify("written"));
   assert.equal(script.reader.document().rows[0]?.note, "written");
-  assert.deepEqual(clearNativeField(script, { ...target, field: "note" }), { kind: "written" });
+  record.delete('f:"note"');
   const row = script.reader.document().rows[0];
   assert.ok(row);
   assert.equal(Object.hasOwn(row, "note"), false);
@@ -156,7 +153,7 @@ test("malformed galleries and deeply nested fields are omitted and diagnosed, in
     assert.deepEqual(problemKinds(script).sort(), [
       'bad-value beats/R1/f:"payload"', "bad-value beats/R1/gallery", "bad-value beats/orphan/gallery"
     ]);
-    assert.deepEqual(setNativeField(script, { kind: "beat", id: "R1", field: "note" }, raw.length), { kind: "written" });
+    record.set('f:"note"', JSON.stringify(raw.length));
     assert.equal(script.reader.document().rows[0]?.note, raw.length);
   }
   script.doc.destroy();
@@ -298,7 +295,7 @@ test("document() is frozen at every depth across meta, rows, joined galleries, s
   });
   const script = convertedScript(source);
   try {
-    assert.deepEqual(joinNativeRow(script, "R3", "R2", " "), { kind: "written" });
+    storeJoin(script, "R3", "R2", " ");
     const snapshot = script.reader.document();
     const visited = new Set<object>();
     const walk = (value: unknown, path: string): void => {
@@ -328,7 +325,7 @@ test("stacked headings above one row save only the heading directly above it and
     ] }
   ));
   try {
-    assert.deepEqual(removeNativeRows(script, ["R1", "R2"]), { kind: "written" });
+    storeCut(script, ["R1", "R2"]);
     assert.deepEqual(script.reader.outline().map(entry => `${entry.kind}:${entry.id}`), [
       "heading:h1", "heading:h2", "heading:h3", "row:R3", "heading:h4", "row:R4"
     ]);
@@ -347,11 +344,8 @@ test("stacked headings above one row save only the heading directly above it and
   seed.doc.destroy();
   const net = new ScriptNet([left, right]);
   try {
-    const leftCaret = anchorNativeText(left, { beat: "R1", cell: "narration" }, 0);
-    const rightCaret = anchorNativeText(right, { beat: "R1", cell: "narration" }, 0);
-    assert.ok(leftCaret.kind === "anchored" && rightCaret.kind === "anchored");
-    assert.deepEqual(createNativeHeading(left, leftCaret.range, "h-left", "Left"), { kind: "written" });
-    assert.deepEqual(createNativeHeading(right, rightCaret.range, "h-right", "Right"), { kind: "written" });
+    storeHeading(left, "R1", "h-left", "Left");
+    storeHeading(right, "R1", "h-right", "Right");
     net.settle();
     net.agree();
     const order = left.roots.order.toArray();

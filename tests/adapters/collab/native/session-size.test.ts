@@ -1,25 +1,25 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as Y from "yjs";
-import { createNativeHeading, renameNativeHeading } from "../../../../src/adapters/collab/native/heading-commands.ts";
+import { renameNativeHeading } from "../../../../src/adapters/collab/native/heading-commands.ts";
+import { setNativeMeta } from "../../../../src/adapters/collab/native/meta-commands.ts";
 import { applyNativePeerUpdate } from "../../../../src/adapters/collab/native/peer-update.ts";
-import { NativeScriptReader, readNativeOnce } from "../../../../src/adapters/collab/native/reader.ts";
-import { declareNativeRoots } from "../../../../src/adapters/collab/native/roots.ts";
-import { setNativeField } from "../../../../src/adapters/collab/native/record-commands.ts";
+import { NativeScriptReader } from "../../../../src/adapters/collab/native/reader.ts";
+import { readHistoryCut } from "../../../../src/adapters/collab/native/history-reader.ts";
 import { openNativeScript } from "../../../../src/adapters/collab/native/script.ts";
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
 import type { NativeSessionOptions, NativeSessionSource } from "../../../../src/adapters/collab/native/editing-session.ts";
 import { replaceNativeText } from "../../../../src/adapters/collab/native/text-commands.ts";
 import { createRichText } from "../../../../src/adapters/richtext/richtext.ts";
 import type { Run } from "../../../../src/core/text/runs.ts";
-import { cells } from "./helpers.ts";
-import { AT, beatField, commentInput } from "./record-harness.ts";
+import { convertedScript, sharedState } from "./helpers.ts";
+import { beatField, commentInput } from "./record-harness.ts";
 import { structureScript } from "./structure-harness.ts";
+import type { Section } from "./structure-harness.ts";
 
 type Session = ReturnType<typeof openNativeSession>;
 type Options = Partial<NativeSessionOptions>;
 
-const conversion = { cells, creation: "seed", at: AT, by: "Alice" };
 const ids = { id: (prefix: string) => prefix + "-test", docId: () => "test" };
 const images = { known: () => null, fromDataUrl: () => null };
 const { sanitize } = createRichText({ DOMParser, images, ids });
@@ -28,8 +28,13 @@ function open(source: NativeSessionSource, options: Options = {}): Session {
   return openNativeSession(source, { actor: "Alice", sanitize, ...options });
 }
 
-function fromRows(rows: Readonly<Record<string, string>>, options: Options = {}): Session {
-  return open({ kind: "document", document: structureScript(rows), conversion }, options);
+function fromRows(rows: Readonly<Record<string, string>>, sections: readonly Section[] = []): Session {
+  return open({ kind: "state", state: sharedState(structureScript(rows, {}, sections)) });
+}
+
+function older(rows: Readonly<Record<string, string>>, sections: readonly Section[] = []): Session {
+  const { doc } = convertedScript(structureScript(rows, {}, sections));
+  try { return fromState(Y.encodeStateAsUpdate(doc)); } finally { doc.destroy(); }
 }
 
 function fromState(state: Uint8Array, options: Options = {}): Session {
@@ -71,7 +76,7 @@ test("ordinary sessions allow edits beyond 15 MB including after reopening", t =
 });
 
 test("a replace run length getter can only reenter as busy", t => {
-  const session = fromRows({ A: "alpha" });
+  const session = older({ A: "alpha" });
   t.after(session.close);
   const range = anchor(session, 0, 1);
   const direct = openNativeScript(session.ydoc);
@@ -80,8 +85,8 @@ test("a replace run length getter can only reenter as busy", t => {
   const runs = new Proxy([{ text: "x", marks: {} }], {
     get(target, property, receiver): unknown {
       if (property === "length") {
-        inner = session.commands.setField(beatField("A", "status"), "ready");
-        throughDirect = setNativeField(direct, beatField("A", "note"), "nested");
+        inner = session.commands.setMeta({ field: "wordsPerMinute", value: 200 });
+        throughDirect = setNativeMeta(direct, { field: "targetSeconds", value: 60 });
       }
       return Reflect.get(target, property, receiver);
     }
@@ -90,20 +95,20 @@ test("a replace run length getter can only reenter as busy", t => {
   assert.deepEqual(inner, { kind: "refused", reason: "busy" });
   assert.deepEqual(throughDirect, { kind: "refused", reason: "busy" });
   assert.equal(session.document().rows[0]?.audioText, "xlpha");
-  assert.equal(session.document().rows[0]?.note, undefined);
+  assert.equal(session.document().targetSeconds, undefined);
+  assert.equal(session.document().wordsPerMinute, 150);
 });
 
-test("direct replace, create and rename hold the document guard while copying their arguments", t => {
-  const session = fromRows({ A: "alpha" });
+test("direct replace and rename hold the document guard while copying their arguments", t => {
+  const session = older({ A: "alpha" }, [{ id: "H1", name: "Scene", before: "A" }]);
   const caret = anchor(session, 0);
-  assert.equal(session.commands.createHeading(caret, "H1", "Scene").kind, "written");
   const name = anchor(session, 0, 1, "H1", "name");
   const direct = openNativeScript(session.ydoc), another = openNativeScript(session.ydoc);
   t.after(() => { another.close(); direct.close(); session.close(); });
   const nested: unknown[] = [], order: string[] = [];
   const reenter = () => {
     order.push("getter");
-    nested.push(setNativeField(another, beatField("A", "note"), "nested"));
+    nested.push(setNativeMeta(another, { field: "targetSeconds", value: 60 }));
   };
   session.ydoc.on("beforeTransaction", () => { order.push("transaction"); });
   const runs = new Proxy([{ text: "", marks: {} }], {
@@ -113,14 +118,11 @@ test("direct replace, create and rename hold the document guard while copying th
     }
   });
   assertUnwritten(session, () => replaceNativeText(direct, caret, runs), { kind: "unchanged" }, true);
-  assertUnwritten(session, () => createNativeHeading(direct, {
-    ...caret, get target() { reenter(); return caret.target; }
-  }, "H1", "Scene"), { kind: "refused", reason: "missing" }, true);
   assertUnwritten(session, () => renameNativeHeading(direct, {
     ...name, get target() { reenter(); return name.target; }
   }, "S"), { kind: "unchanged" }, true);
   assert.equal(order[0], "getter");
-  assert(nested.length >= 3);
+  assert(nested.length >= 2);
   for (const result of nested) assert.deepEqual(result, { kind: "refused", reason: "busy" });
 });
 
@@ -158,20 +160,21 @@ test("deleted comment marks stay hidden in Offline Review and history for a join
   assert(created.kind === "written");
   assert.equal(session.commands.joinRow("B", "A", " ").kind, "written");
   assert.equal(session.commands.removeComment({ comment: created.created }).kind, "written");
-  readNativeOnce(declareNativeRoots(session.ydoc), reader => {
-    for (const beat of [reader.noticeBeat("B"), reader.historyBeat("B")]) {
+  const doc = new Y.Doc();
+  t.after(() => doc.destroy());
+  Y.applyUpdate(doc, bytes(session));
+  readHistoryCut(doc, reader => {
+    for (const beat of [reader.noticeBeat("A"), reader.historyBeat("A")]) {
       assert(beat);
-      assert.equal(beat.narration.map(run => run.text).join("").trim(), "beta");
+      assert.equal(beat.narration.map(run => run.text).join(""), "alpha beta");
       assert.ok(beat.narration.every(run => !run.marks.cmt?.length));
     }
   });
 });
 
 test("removals, zero-text runs, undo, redo and export work", t => {
-  const seed = fromRows({ A: "alpha", B: "beta", C: "gamma" });
-  assert.equal(seed.commands.createHeading(anchor(seed, 0), "H1", "Scene 1").kind, "written");
-  assert.equal(seed.commands.joinRow("B", "A", " ").kind, "written");
-  assert.equal(seed.commands.setField(beatField("A", "note"), "keep").kind, "written");
+  const seed = fromRows({ A: "alpha", B: "beta", C: "gamma" }, [{ id: "H1", name: "Scene 1", before: "A" }]);
+  assert.equal(seed.commands.setField(beatField("A", "lengthSeconds"), 12).kind, "written");
   const comment = seed.commands.createComment(commentInput("a1"));
   assert(comment.kind === "written");
   const fresh = fromState(bytes(seed)), state = bytes(fresh);
@@ -179,22 +182,21 @@ test("removals, zero-text runs, undo, redo and export work", t => {
   t.after(() => { seed.close(); fresh.close(); session.close(); });
   const c = session.commands;
   const caret = anchor(session, 0);
-  assert.equal(session.document().rows.length, 2);
+  assert.equal(session.document().rows.length, 3);
   assert.deepEqual(session.encodeState(), state);
   assertUnwritten(session, () => c.replaceText(caret, []), { kind: "unchanged" }, true);
   assert.equal(c.deleteText(anchor(session, 0, 1)).kind, "written");
   assert.equal(c.typeText(anchor(session, 0, 1), "", {}).kind, "written");
   assert.equal(c.replaceText(anchor(session, 0, 1), [{ text: "", marks: {} }]).kind, "written");
   assert.equal(c.renameHeading(anchor(session, 0, 2, "H1", "name"), "").kind, "written");
-  assert.equal(c.unjoinRow("B").kind, "written");
-  assert.equal(c.clearField(beatField("A", "note")).kind, "written");
+  assert.equal(c.clearField(beatField("A", "lengthSeconds")).kind, "written");
   assert.equal(c.removeComment({ comment: comment.created }).kind, "written");
   assert.equal(c.removeHeading("H1").kind, "written");
   assert.equal(c.removeRows(["C"]).kind, "written");
   const after = session.document();
   assert.deepEqual(after.rows.map(row => row.id), ["A", "B"]);
   assert.equal(after.rows[0]?.audioText, "ha");
-  assert.equal(after.rows[0]?.note, undefined);
+  assert.equal(after.rows[0]?.lengthSeconds, undefined);
   assert.equal(after.comments.length, 0);
   assert.deepEqual(after.sections ?? [], []);
   assert.equal(c.undo().kind, "written");
@@ -204,10 +206,11 @@ test("removals, zero-text runs, undo, redo and export work", t => {
 });
 
 test("busy, queued callback errors and both closed states refuse writes", async t => {
-  const seed = fromRows({ A: "alpha" }), state = bytes(seed);
+  const seed = older({ A: "alpha" }), state = bytes(seed);
   const session = fromState(state);
   t.after(() => { seed.close(); session.close(); });
-  const run = () => session.commands.setField(beatField("A", "status"), "ready");
+  const setting = { field: "targetSeconds", value: 60 } as const;
+  const run = () => session.commands.setMeta(setting);
   session.ydoc.transact(() => assertUnwritten(session, run, { kind: "refused", reason: "busy" }));
   await Promise.resolve();
   const failure = new Error("schedule failed");
@@ -228,12 +231,12 @@ test("busy, queued callback errors and both closed states refuse writes", async 
   t.after(destroyed.close);
   destroyed.ydoc.destroy();
   const openReader = t.mock.method(NativeScriptReader.prototype, "isClosed", () => false);
-  assertUnwritten(destroyed, () => destroyed.commands.setField(beatField("A", "status"), "ready"), { kind: "refused", reason: "closed" });
+  assertUnwritten(destroyed, () => destroyed.commands.setMeta(setting), { kind: "refused", reason: "closed" });
   openReader.mock.restore();
   const closeReader = t.mock.method(NativeScriptReader.prototype, "isClosed", () => true);
   const readerClosed = fromState(state);
   t.after(readerClosed.close);
-  assertUnwritten(readerClosed, () => readerClosed.commands.setField(beatField("A", "status"), "ready"), { kind: "refused", reason: "closed" });
+  assertUnwritten(readerClosed, () => readerClosed.commands.setMeta(setting), { kind: "refused", reason: "closed" });
   closeReader.mock.restore();
 });
 

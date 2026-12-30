@@ -114,8 +114,7 @@ test("shared history reads and compares relay versions, saves copies and enforce
   assert.equal(historical.commands.setField({ kind: "gallery", id: "B" }, { imageRef: picture }).kind, "written");
   const stored = historical.encodeState(), scriptDocId = historical.document().docId;
   historical.close();
-  const older = seedOlderSession({ A: "Live beat", B: "Old pictured beat" });
-  assert.equal(older.commands.setField({ kind: "gallery", id: "B" }, { imageRef: picture }).kind, "written");
+  const older = seedOlderSession({ A: "Live beat", B: "Old pictured beat" }, { B: picture });
   const olderState = older.encodeState(), olderCut = older.document();
   assert.notEqual(older.ydoc.getMap("meta").get("format"), 4);
   older.close();

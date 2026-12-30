@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import * as Y from "yjs";
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
-import type { NativeWriterEdit } from "../../../../src/adapters/collab/native/writer-edit.ts";
+import type { NativeWriterEdit } from "../../../../src/adapters/collab/native/session-edits.ts";
 import { writerEditPlan } from "../../../../src/bootstrap/wiring/native-writer-edit.ts";
 import { storedSceneName } from "../../../../src/core/document/scenes.ts";
 import { setVisualForRange } from "../../../../src/core/flow/visual.ts";
@@ -10,33 +9,14 @@ import { beatPos, caretAt, enterInHeading, headingPos, pasteFlowRange, pasteText
 import type { FlowDoc, FlowOutcome, FlowPorts, FlowRange } from "../../../../src/core/flow/flow.ts";
 import { createFlowLoadRuntime } from "../../../core/flow/load.ts";
 import { compoundSeed } from "./compound-harness.ts";
-import { convertedScript } from "./helpers.ts";
+import { sharedState } from "./helpers.ts";
 import { noticeCopy, noticeDeliver, noticeRange } from "./notice-harness.ts";
 import { structureScript } from "./structure-harness.ts";
 
 const stamp = { by: "writer", at: "2026-12-02T00:00:00.000Z" };
 
-test("a joined replacement refuses a peer prefix received on transaction entry even without pictures", t => {
-  const seed = noticeCopy(compoundSeed({ A: "Hello", B: "there" }), 2);
-  assert.equal(seed.commands.joinRow("B", "A", " ").kind, "written");
-  const state = seed.encodeState();
-  const writer = noticeCopy(state, 3), peer = noticeCopy(state, 4);
-  t.after(() => { writer.close(); peer.close(); seed.close(); });
-  assert.equal(peer.commands.replaceText(noticeRange(peer, "A", "narration", 0), [{ text: "Z", marks: {} }]).kind, "written");
-  writer.ydoc.once("beforeTransaction", () => noticeDeliver(peer, writer));
-  const result = writer.commands.writerEdit({
-    splices: [{ id: "A", name: false, from: 2, to: 8, insert: [{ runs: [{ text: "Desk", marks: {} }] }] }],
-    marks: [], create: [], order: [], paragraphs: [], removeBeats: [], removeHeadings: [], removeComments: [], stamped: ["A"]
-  }, stamp);
-  assert.deepEqual(result, { kind: "refused", reason: "range" });
-  assert.equal(writer.document().rows[0]?.audioText, "ZHello there");
-  assert.deepEqual(writer.encodeState(), peer.encodeState());
-});
-
 test("a shared paste validates every comment and reply before inserting any beats", t => {
-  const seed = convertedScript(structureScript({ A: "Original" }));
-  const state = Y.encodeStateAsUpdate(seed.doc);
-  seed.close();
+  const state = sharedState(structureScript({ A: "Original" }));
   const session = openNativeSession({ kind: "state", state }, { actor: "writer", sanitize: html => String(html).replace("unsafe", "") });
   t.after(session.close);
   const plan: NativeWriterEdit = {
@@ -66,9 +46,7 @@ test("a shared paste validates every comment and reply before inserting any beat
 });
 
 test("pasting a cut thread back keeps what a co-writer did to it before receiving the cut", t => {
-  const seed = convertedScript(structureScript({ A: "Original" }));
-  const state = Y.encodeStateAsUpdate(seed.doc);
-  seed.close();
+  const state = sharedState(structureScript({ A: "Original" }));
   const ports = { actor: "Pat", sanitize: (html: unknown) => String(html) };
   const writer = openNativeSession({ kind: "state", state }, ports);
   t.after(writer.close);
@@ -95,9 +73,7 @@ test("pasting a cut thread back keeps what a co-writer did to it before receivin
   assert.deepEqual(thread?.replies, note.replies);
 });
 test("pasted Production records validate together and resolve concurrent imports of the same prop", t => {
-  const seed = convertedScript(structureScript({ A: "Original" }));
-  const state = Y.encodeStateAsUpdate(seed.doc);
-  seed.close();
+  const state = sharedState(structureScript({ A: "Original" }));
   const a = noticeCopy(state, 2), b = noticeCopy(state, 3);
   t.after(a.close);
   t.after(b.close);
@@ -152,9 +128,7 @@ test("pasted Production records validate together and resolve concurrent imports
 });
 
 test("concurrent pastes of one B-roll beat own distinct shots through Undo and Redo", t => {
-  const seed = convertedScript(structureScript({ A: "Original" }));
-  const state = Y.encodeStateAsUpdate(seed.doc);
-  seed.close();
+  const state = sharedState(structureScript({ A: "Original" }));
   const a = noticeCopy(state, 2), b = noticeCopy(state, 3);
   t.after(a.close);
   t.after(b.close);
@@ -167,7 +141,7 @@ test("concurrent pastes of one B-roll beat own distinct shots through Undo and R
     pastedProduction: { shots: [shot], people: [], tags: [] }
   });
   const before = a.encodeState();
-  for (const pastedShots of [[shot, shot], [{ ...shot, id: "missing" }], [{ ...shot, owner: "absent" }], [{ ...shot, props: [null] }]]) {
+  for (const pastedShots of [[shot, shot], [{ ...shot, owner: "absent" }], [{ ...shot, props: [null] }]]) {
     assert.equal(a.commands.writerEdit({ ...plan("B"), pastedProduction: { shots: pastedShots, people: [], tags: [] } }, stamp).kind, "refused");
     assert.deepEqual(a.encodeState(), before);
   }
@@ -195,7 +169,7 @@ test("concurrent pastes of one B-roll beat own distinct shots through Undo and R
 
 function content(doc: { readonly rows: FlowDoc["rows"]; readonly sections?: unknown }) {
   return {
-    rows: doc.rows.map(row => Object.fromEntries(Object.entries(row).filter(([key]) => key !== "updatedAt" && key !== "updatedBy"))),
+    rows: doc.rows.map(row => Object.fromEntries(Object.entries(row).filter(([key, value]) => key !== "updatedAt" && key !== "updatedBy" && value !== null))),
     sections: doc.sections
   };
 }
@@ -227,9 +201,7 @@ const comparisons: {
 
 for (const [writerId, peerId] of [[2, 3], [3, 2]] as const) {
   test("refusing interior heading Enter preserves the peer's concurrent suffix deletion " + writerId, t => {
-    const seed = convertedScript(structureScript({ A: "Narration" }, {}, [{ id: "intro", name: "Intro title", before: "A" }]));
-    const state = Y.encodeStateAsUpdate(seed.doc);
-    seed.close();
+    const state = sharedState(structureScript({ A: "Narration" }, {}, [{ id: "intro", name: "Intro title", before: "A" }]));
     const writer = noticeCopy(state, writerId), peer = noticeCopy(state, peerId);
     t.after(writer.close);
     t.after(peer.close);
@@ -251,11 +223,9 @@ for (const [writerId, peerId] of [[2, 3], [3, 2]] as const) {
 
 for (const { name, range, run } of comparisons) {
   test("native Writer matches standalone for " + name, t => {
-    const seed = convertedScript(structureScript({ A: "abcdef", B: "<em>ghij</em>kl", C: "mnopqr", D: "stuvwx", E: "yz" },
+    const state = sharedState(structureScript({ A: "abcdef", B: "<em>ghij</em>kl", C: "mnopqr", D: "stuvwx", E: "yz" },
       { A: "opening shot", C: "cutaway", D: "closing shot" },
       [{ id: "intro", name: "Intro title", before: "A" }, { id: "body", name: "Body", before: "C" }]));
-    const state = Y.encodeStateAsUpdate(seed.doc);
-    seed.close();
     const writer = noticeCopy(state, 2), peer = noticeCopy(state, 3);
     t.after(() => { writer.close(); peer.close(); });
     const original = writer.document();
@@ -315,7 +285,7 @@ test("native Writer multiline paste matches standalone at and across joined narr
   const seed = noticeCopy(state, 2);
   t.after(seed.close);
   assert.equal(seed.commands.joinRow("B", "A", " / ").kind, "written");
-  assert.equal(seed.commands.joinRow("C", "B", " ").kind, "written");
+  assert.equal(seed.commands.joinRow("C", "A", " ").kind, "written");
   const joined = seed.encodeState();
   const before: FlowDoc = { rows: seed.document().rows, comments: [] };
   assert.deepEqual(before.rows.map(row => row.audioText), ["ab / cd ef"]);
@@ -398,7 +368,7 @@ for (const inline of [false, true]) for (const [writerId, peerId] of [[3, 4], [4
     assert.ok(plan);
     assert.equal(writer.commands.writerEdit(plan, stamp).kind, "written");
     assert.deepEqual(content(writer.document()), content(outcome));
-    assert.equal(peer.commands.replaceText(noticeRange(peer, suffix, "narration", 0), [{ text: "!", marks: {} }]).kind, "written");
+    assert.equal(peer.commands.replaceText(noticeRange(peer, "A", "narration", 5), [{ text: "!", marks: {} }]).kind, "written");
     noticeDeliver(peer, writer);
     noticeDeliver(writer, peer);
     assert.deepEqual(writer.document(), peer.document());

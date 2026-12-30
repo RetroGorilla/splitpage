@@ -7,16 +7,15 @@ import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { NativeReplicaInvoke } from "../../../../shared/native-replica.d.ts";
-import { applyNativePeerUpdate } from "../../../../src/adapters/collab/native/peer-update.ts";
 import { desktopFixture } from "./desktop-local-store-fixture.ts";
 import { eventResult } from "./indexeddb-fixture.ts";
-import { STORE_OPTIONS, STORED, seedOlderSession, stored, typeAt } from "./local-store-fixture.ts";
+import { STORE_OPTIONS, STORED, seedSession, stored, typeAt } from "./local-store-fixture.ts";
 
 const runWriter = promisify(execFile);
 const interruptedWriter = fileURLToPath(new URL("./interrupt-desktop-write.ts", import.meta.url));
 
 function commands(t: TestContext) {
-  const session = seedOlderSession({ A: "start" });
+  const session = seedSession({ A: "start" });
   t.after(() => session.close());
   const initial = session.encodeState();
   const frames: Uint8Array[] = [];
@@ -364,8 +363,7 @@ test("store flush retries cleanly after journal.new rename fails mid-write", asy
   const opened = await fixture.first.store.open(name, { ...STORE_OPTIONS, noticeJournal: true });
   assert.equal(opened.kind, "opened");
   try {
-    const initial = commands(t).initial;
-    assert.equal(applyNativePeerUpdate(opened.session, initial), true);
+    assert.equal(opened.seed(commands(t).initial), true);
     assert.deepEqual(await opened.flush(), stored(1));
 
     let failedOnce = false;
