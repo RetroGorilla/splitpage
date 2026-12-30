@@ -206,6 +206,7 @@ function initialize(source: DocumentShape, cells: Cells, keys?: Iterable<[string
       if (keys) for (const [id, key] of keys) roots.tagKeys.set(id, key);
     });
     const live = attachFormat4Session(doc, roots);
+    live.showsPlaces = true;
     if (!state || !sameNativeValue(source, format4ToDocument(live))) throw new Error("Format 4 projection changed during conversion");
     return { state, live };
   } catch (error) { doc.destroy(); throw error; }
@@ -214,6 +215,7 @@ function initialize(source: DocumentShape, cells: Cells, keys?: Iterable<[string
 function verified({ state, live }: ReturnType<typeof initialize>) {
   try {
     const copy = createFormat4Session(state);
+    copy.showsPlaces = true;
     try {
       if (!sameNativeValue(format4ToDocument(live), format4ToDocument(copy))) throw new Error("Format 4 failed to reopen intact");
       return state;

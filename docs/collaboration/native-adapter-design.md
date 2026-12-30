@@ -116,7 +116,16 @@ replica. An external change requires a choice. Before Leave or Stop sharing,
 the owner requires a complete, checked write or an explicit decision to proceed
 without updating it. Close and quit keep the replica and path association.
 
-A shared script holds no local place of a linked file. The owner remembers the
+A new shared script holds no local place of a linked file. Versions up to 0.9.2
+stored those places in the shared data, and an older co-writer can still add
+one. Every reader of a shared script leaves them out (`showsPlaces` in
+`format4/session.ts`): the open script, its exports, versions and copies. They
+stay in the stored data. Each link is one value under one key, so taking a place
+out means writing the whole link again. If a co-writer removes that link at the
+same time, the write brings it back, and if they change it, one of the two
+writes is lost.
+
+The owner of the file copy therefore remembers the
 place of each link by beat ID, file name and size. Each write fills those places
 into its own copy of the script, and Leave and Stop sharing fill them into the
 script that opens. The shared document never receives a place. A link gets none
