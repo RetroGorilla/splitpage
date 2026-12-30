@@ -1969,8 +1969,11 @@ line's label together with its words sets `brollLineRemoved` on the shot record 
 step. The reader then hides every other label with the same `brollSource` in that cell, whichever arrived first, and
 reads the shot's name and description from the marked record. It hides none while the line's marker is still on words in
 that cell: a co-writer's Undo, or a split of the Visual, can leave a copy of the line that the deletion did not reach.
-For a line with no space after its marker, the name's first letter carries it. A named label is not hidden by the deletion of an unnamed
-one. Words a co-writer typed on the line meanwhile stay as plain text. Undo sets the mark back to `false`, also on a
+For a line with no space after its marker, the name's whole first character carries it. A line that an older version
+linked without that space has no marker on its words, so when both people delete it, undo, and one presses Redo, its words
+can stay without a label. A rule that never hides such a label would show the empty second label again whenever a line is
+deleted letter by letter, because the marker then goes before the label does. A named label is not hidden by the deletion
+of an unnamed one. Words a co-writer typed on the line meanwhile stay as plain text. Undo sets the mark back to `false`, also on a
 record a co-writer marked, so the line returns with one label. Versions without this rule ignore the mark and show the
 second label. Deleting only the label and keeping its words sets no mark: the other label carries on.
 [Tests](../../tests/adapters/collab/native/removed-line-two-labels.test.ts).

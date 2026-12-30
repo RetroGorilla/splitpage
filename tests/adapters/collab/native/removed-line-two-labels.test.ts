@@ -22,11 +22,11 @@ type Session = RestoreTestSession;
 const STORAGES = ["shared", "shared, older storage"] as const;
 type Storage = typeof STORAGES[number];
 
-function base(t: TestContext, storage: Storage, line: string): Session {
+function base(t: TestContext, storage: Storage, line: string, solo = false): Session {
   const fields = { rows: [{ id: "A", audioText: "alpha", visualText: "" }, { id: "C", audioText: "charlie", visualText: "" }], people: [], brollShots: [] };
   const document = migrateRows({ schema: 2, title: "Shots", docId: "d" + "a".repeat(32), ...fields });
   const session = storage === "shared" ? openFormat4LiveSession({ kind: "document", document,
-    conversion: { cells: scriptCellOf, creation: "seed", at, by: "Ann" } }, options) : open(seed(fields), 5001);
+    conversion: { cells: scriptCellOf, creation: "seed", at, by: "Ann" } }, options, solo ? () => {} : undefined) : open(seed(fields), 5001);
   t.after(session.close);
   written(session.commands.typeText(range(session, 0), "Wide\n" + line, {}, stamp));
   return session;
@@ -263,6 +263,37 @@ for (const storage of STORAGES) for (const clients of [[5101, 5202], [5202, 5101
     assert.ok(shots(other).some(([name]) => name === "crane"));
   });
 }
+
+const FIRST_LETTERS = { "an emoji": "\u{1F31E}sun", "a joined emoji": "\u{1F469}\u200D\u{1F680}crew", "an emoji with a skin tone": "\u{1F44B}\u{1F3FD}wave", "a flag": "\u{1F1E9}\u{1F1F0}coast",
+  "a letter with a combining mark": "e\u0301clair", "an emoji alone": "\u{1F31E}" };
+
+for (const storage of ["solo", ...STORAGES] as const) for (const [title, name] of Object.entries(FIRST_LETTERS)) {
+  test(`${storage}: linking a line that starts with ${title}, with no space, keeps every character`, t => {
+    const solo = storage === "solo", session = base(t, solo ? "shared" : storage, "B-roll:" + name + "\nold words", solo);
+    link(session);
+    const shown = () => [text(session).replace(/<span[^>]*>[^<]*<\/span> /, "[label] "), session.document().brollShots.map(shot => shot.name)];
+    assert.deepEqual(shown(), [`Wide<br>[label] ${name}<br>old words`, [name]]);
+    REMOVALS["deleting the line"]?.remove(session);
+    assert.equal(text(session), "Wide<br>");
+    written(session.commands.undo());
+    assert.deepEqual(shown(), [`Wide<br>[label] ${name}<br>old words`, [name]]);
+    if (solo) return;
+    const again = open(session.encodeState(), 7001);
+    t.after(again.close);
+    assert.deepEqual(again.document(), session.document());
+  });
+}
+
+for (const storage of STORAGES) for (const line of ["B-roll: drone", "B-roll:drone"]) test(`${storage}: deleting ${line} letter by letter from the end takes both labels`, t => {
+  const [remover, other] = copies(t, storage, [5101, 5202], line) as [Session, Session];
+  link(remover);
+  link(other);
+  sync([remover, other]);
+  for (let { start, last } = lineOf(remover); last > start; last--) written(remover.commands.deleteText(range(remover, last - 1, last), stamp));
+  sync([remover, other]);
+  assert.deepEqual(labels(other), []);
+  assert.equal(text(other), "Wide<br>");
+});
 
 function storedItems(session: Session): NativeDeltaItem[] {
   const text = session.ydoc.getMap("visuals").get("A");

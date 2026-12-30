@@ -44,7 +44,7 @@ export function writeNativeBrollMarker(doc: Y.Doc, text: Y.Text, delimiter: numb
   const formats = markerFormats.get(doc), client = doc.clientID;
   const first = formats ? nativeClock(doc) : 0;
   // why: the following space keeps the formatting span live while the delimiter is replaced; without one, the name's
-  // first letter carries it, since the gap that takes the space's place belongs to the label
+  // whole first character carries it, since the gap that takes the space's place belongs to the label
   text.format(delimiter, length, { [NATIVE_BROLL_MARKER]: marker });
   if (!formats) return;
   const end = nativeClock(doc);
