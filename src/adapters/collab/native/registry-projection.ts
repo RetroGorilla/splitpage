@@ -177,20 +177,20 @@ export function foldNativeBrollRecords(shots: DocumentShot[], people: DocumentSh
   return { hidden, filled, alternatives: alternatives.size ? alternatives : NO_SHOT_ALTERNATIVES };
 }
 
-function shotsUnderLabels(document: DocumentShape, claims: ReturnType<typeof nativeBrollClaims>,
-  alternatives: ReadonlyMap<string, readonly BrollUnmergedEdit[]>): ReadonlyMap<string, readonly BrollUnmergedEdit[]> {
+function shotsUnderLabels(document: DocumentShape, shown: DocumentShot[], claims: ReturnType<typeof nativeBrollClaims>,
+  alternatives: ReadonlyMap<string, readonly BrollUnmergedEdit[]>) {
   const labels = new Map<string, Set<string>>(), sources = new Set<string>();
   for (const { source } of claims.values()) {
     if (sources.has(source)) labels.set(source, new Set());
     sources.add(source);
   }
-  if (!labels.size) return alternatives;
+  if (!labels.size) return { shots: shown, alternatives };
   for (const { visualText } of [...document.rows, ...archivedBeats(document)]) {
     for (const [, id = ""] of (visualText ?? "").matchAll(/data-broll-id="([^"]*)"/g)) labels.get(claims.get(id)?.source ?? "")?.add(id);
   }
   const edits = new Map(alternatives);
   // why: a file finds a line's shot only by the id on its label, and either of the line's records can hold that id
-  document.brollShots = document.brollShots.flatMap(shot => {
+  const shots = shown.flatMap(shot => {
     const ids = labels.get(claims.get(shot.id)?.source ?? "");
     if (!ids?.size) return [shot];
     const own = alternatives.get(shot.id);
@@ -198,7 +198,7 @@ function shotsUnderLabels(document: DocumentShape, claims: ReturnType<typeof nat
     if (own) for (const id of ids) edits.set(id, own);
     return Array.from(ids, id => id === shot.id ? shot : { ...shot, id });
   });
-  return edits;
+  return { shots, alternatives: edits };
 }
 
 export function nativeRegistryProduction(rows: readonly RegistryCellRow[]) {
@@ -368,7 +368,9 @@ export function projectNativeRegistries(document: DocumentShape, roots: Pick<Nat
       shot.props = normalizeBrollProps(props, relevantTags(props));
     }
   }
-  if (hidden.size || shotsRemoved) document.brollShots = document.brollShots.filter(shot => !!shot.name && !hidden.has(shot.id));
+  const shown = hidden.size || shotsRemoved ? document.brollShots.filter(shot => !!shot.name && !hidden.has(shot.id)) : document.brollShots;
+  const labelled = shotsUnderLabels(document, shown, claims, alternatives);
+  document.brollShots = labelled.shots;
   document.productionTags = derived.length ? [...published, ...derived] : published;
-  return { groups, shotAlternatives: shotsUnderLabels(document, claims, alternatives) };
+  return { groups, shotAlternatives: labelled.alternatives };
 }
