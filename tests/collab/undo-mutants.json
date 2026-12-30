@@ -107,6 +107,51 @@
       "tests": [
         "tests/adapters/collab/format4/put-back-records.test.ts"
       ]
+    },
+    {
+      "label": "undoing a new person drops a co-writer's new name for them",
+      "file": "src/adapters/collab/native/shot-undo.ts",
+      "find": "return written || ownsSomething(roots, id, byAnother);",
+      "replace": "return ownsSomething(roots, id, byAnother);",
+      "tests": [
+        "tests/adapters/collab/native/edited-record-undo.test.ts"
+      ]
+    },
+    {
+      "label": "undoing a comment drops a co-writer's reply",
+      "file": "src/adapters/collab/native/shot-undo.ts",
+      "find": "return written || namedByAnother(roots.replies, [\"commentId\"], id, byAnother);",
+      "replace": "return written;",
+      "tests": [
+        "tests/adapters/collab/native/edited-record-undo.test.ts"
+      ]
+    },
+    {
+      "label": "undoing a title or thumbnail breaks a co-writer's pair",
+      "file": "src/adapters/collab/native/shot-undo.ts",
+      "find": "return written || namedByAnother(roots.packaging, [\"thumb\", \"title\"], id?.slice(id.indexOf(\":\") + 1) ?? null, byAnother);",
+      "replace": "return written;",
+      "tests": [
+        "tests/adapters/collab/native/edited-record-undo.test.ts"
+      ]
+    },
+    {
+      "label": "a comment that stays loses its mark on the words",
+      "file": "src/adapters/collab/native/shot-undo.ts",
+      "find": "if (item.content instanceof Y.ContentFormat) return item.content.key.startsWith(\"c:\") ? comments._map.get(item.content.key.slice(2)) ?? null : null;",
+      "replace": "",
+      "tests": [
+        "tests/adapters/collab/native/edited-record-undo.test.ts"
+      ]
+    },
+    {
+      "label": "undoing a picture drops a co-writer's name for it",
+      "file": "src/adapters/collab/native/shot-undo.ts",
+      "find": "if (item.parent === fields) return fields?._map.get(pictureOf(item.parentSub) + \"/owner\") ?? null;",
+      "replace": "",
+      "tests": [
+        "tests/adapters/collab/native/edited-record-undo.test.ts"
+      ]
     }
   ]
 }
