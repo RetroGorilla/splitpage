@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import type { TestContext } from "node:test";
+import * as Y from "yjs";
 import { dom } from "../../../../src/test/_dom.mjs";
 import { prng } from "../../../../src/test/_paste-gen.mjs";
 import { documentToFormat4 } from "../../../../src/adapters/collab/format4/convert.ts";
 import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
+import { nativeFieldKey } from "../../../../src/adapters/collab/native/values.ts";
 import { cells } from "./helpers.ts";
 import { commentInput, replyInput } from "./record-harness.ts";
 import { anchor, open, receive, written } from "./restore-harness.ts";
@@ -142,6 +144,23 @@ for (const [older, begin, add, read] of [
     }
   });
 }
+
+test("a press whose values cannot be read leaves its step alone, and the session goes on", t => {
+  const { ann, ben } = people(t), note: Place = ["shots", "bs1", "notes"], words = () => ben.document().rows[0]?.audioText;
+  written(ben.commands.typeText(anchor(ben, 5), "s", {}));
+  ben.stopCapturing();
+  set(ben, note, "mine");
+  const stored = ben.ydoc.getMap<Y.Map<unknown>>("shots").get("bs1")?._map.get(nativeFieldKey("notes"));
+  assert.ok(stored);
+  stored.redone = Y.createID(987_654, 3);
+  assert.deepEqual(ben.commands.undo(), { kind: "unchanged", spent: true });
+  assert.deepEqual([read(ben, note), words()], ["mine", "alphas"]);
+  written(ben.commands.typeText(anchor(ben, 6), "!", {}));
+  meet(ann, ben);
+  assert.equal(words(), "alphas!");
+  written(ben.commands.undo());
+  assert.equal(words(), "alphas");
+});
 
 test("working alone, undoing everything returns to the start and redoing everything to the end", t => {
   for (let run = 1; run <= RUNS; run++) {

@@ -125,6 +125,23 @@ for (const [name, kind] of Object.entries(VALUES).filter(([, { same }]) => same)
   });
 }
 
+test("the same note set with a new owner by one person and alone by the other: undoing it alone takes the note and leaves the owner", () => {
+  for (const ids of ORDERS) {
+    const { ann, ben, meet, close } = pair(ids), shot = () => ann.document().brollShots[0];
+    written(ann.commands.changeRegistry({ kind: "set", collection: "shots", ids: ["s1"], fields: { notes: "Dawn" }, ownerName: "Cy" }));
+    ann.stopCapturing();
+    const owner = shot()?.owner;
+    written(ben.commands.changeRegistry({ kind: "set", collection: "shots", ids: ["s1"], fields: { notes: "Dawn" } }));
+    ben.stopCapturing();
+    meet();
+    written(ben.commands.undo());
+    meet();
+    assert.deepEqual([shot()?.notes, shot()?.owner], ["old", owner]);
+    assert.equal(ann.document().people.find(({ id }) => id === owner)?.name, "Cy");
+    close();
+  }
+});
+
 test("the same length the other person cleared and set again after seeing one's own stays", () => {
   for (const ids of ORDERS) {
     const { ann, ben, meet, close } = pair(ids), length = beatField("lengthSeconds", 7, 8);

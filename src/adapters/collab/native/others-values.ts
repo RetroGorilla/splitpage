@@ -68,7 +68,7 @@ export function keepOthersValues(doc: Y.Doc, manager: Y.UndoManager): (transacti
   }
 
   // why: with `ignoreRemoteMapChanges` Yjs brings back every value a step replaced, whoever wrote the one that shows
-  return function leaveOthersValues(transaction, step): boolean {
+  function withoutOthersValues(transaction: Y.Transaction, step: Step): boolean {
     const own = Y.createDeleteSet();
     let left = false;
     Y.iterateDeletedStructs(transaction, step.deletions, item => {
@@ -84,5 +84,16 @@ export function keepOthersValues(doc: Y.Doc, manager: Y.UndoManager): (transacti
     });
     if (left) step.deletions = Y.mergeDeleteSets([own]);
     return left;
+  }
+
+  return function leaveOthersValues(transaction, step): boolean {
+    try {
+      return withoutOthersValues(transaction, step);
+    } catch {
+      // why: Yjs calls this outside its own `try`, so an error would leave its transaction open and end the session
+      step.insertions = Y.createDeleteSet();
+      step.deletions = Y.createDeleteSet();
+      return true;
+    }
   };
 }
