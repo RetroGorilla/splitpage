@@ -1,9 +1,9 @@
 import type { ExportServices } from "../../application/export/services.ts";
 import type { ExportDocument } from "../../core/document/export-document.ts";
-import type { ImportedRow } from "../../application/formats/import-formats.ts";
+import type { ImportedRow, LeftOutColumns } from "../../application/formats/import-formats.ts";
 import type { TableCell } from "./export-projections.ts";
 import { audioDirectionsHtml } from "./audio-import.ts";
-import { audioColumn, spokenColumn, visualColumn } from "./script-column.ts";
+import { audioColumn, leftOutColumns, spokenColumn, visualColumn } from "./script-column.ts";
 import { beatFacts, breakdownRows, breakdownTable, brollTable, commentBodyText } from "./export-projections.ts";
 import { exportBrollBeats, exportComments, exportFacts } from "./export-kit.ts";
 import { makeId } from "../identity/ids.ts";
@@ -215,7 +215,7 @@ function inferCsvColumn(table: readonly (readonly string[])[], head: readonly st
   return column === -1 && table.some(row => row.length > head.length) ? head.length : column;
 }
 
-export function csvToRows(text: unknown): ImportedRow[] {
+export function csvToRows(text: unknown, leftOut?: LeftOutColumns): ImportedRow[] {
   const source = String(text || "").replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
   const table = parseCsv(source), headLine = source.split("\n", 1)[0];
   // why: Excel drops the header's quotes when it saves; a cell with a bare prefix shows an older, unescaped export.
@@ -255,6 +255,12 @@ export function csvToRows(text: unknown): ImportedRow[] {
   if (start) ai = spokenColumn(head, ai, vi, cells);
 
   const ours = (head[0] === "scene" || head[0] === "beat") && head.indexOf("status") !== -1 && namedVisual !== -1 && namedAudio !== -1;
+  if (start && leftOut) {
+    // why: our own export ends in totals and comments, which are not beats and hold nothing of a column's own.
+    const beats = table.slice(start).filter(r => !ours || BEAT_NUMBER.test((r[0] || "").trim()));
+    const names = leftOutColumns(first, c => c === vi || c === ai, c => beats.map(r => r[c] ?? ""), ours && head.includes("start"));
+    if (names.length) leftOut(names);
+  }
 
   const out: ImportedRow[] = [];
   for (let i = start; i < table.length; i++) {

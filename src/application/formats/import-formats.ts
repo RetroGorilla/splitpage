@@ -16,13 +16,15 @@ export interface ImportedRow extends DocumentRow {
   imageRef: ImageRef | null;
 }
 
+export type LeftOutColumns = (names: readonly string[]) => void;
+
 export interface ImportFormats {
   readonly text: LocalFileAccess["text"];
-  readonly parse: (text: string, mode: string) => ImportTextRow[] | null;
+  readonly parse: (text: string, mode: string, leftOut?: LeftOutColumns) => ImportTextRow[] | null;
   readonly detect: (text: string) => string | null;
   readonly normalize: (rows: readonly ImportTextRow[] | null, sanitize: (html: string) => string) => ImportedRow[];
-  readonly csv: (text: string) => DocumentRow[];
-  readonly docx: (file: { arrayBuffer: () => Promise<ArrayBuffer> }) => Promise<{ title: string | null; rows: ImportedRow[] }>;
+  readonly csv: (text: string, leftOut?: LeftOutColumns) => DocumentRow[];
+  readonly docx: (file: { arrayBuffer: () => Promise<ArrayBuffer> }, afterRead?: () => boolean, leftOut?: LeftOutColumns) => Promise<{ title: string | null; rows: ImportedRow[] }>;
   readonly anchorBroll: (doc: ValidatedDocument, rows: readonly DocumentRow[]) => number;
   readonly declineBroll: (rows: readonly DocumentRow[]) => void;
 }
