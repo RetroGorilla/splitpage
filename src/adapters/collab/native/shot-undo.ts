@@ -68,7 +68,7 @@ function writtenByAnother(map: Y.Map<unknown>, byAnother: Authorship): boolean {
   return false;
 }
 
-// why: when two people turned one line into a shot, the other's record carries on, if it is one that edits are written to
+// why: when two people turned one line into a shot, the other's record carries on, if edits are written to it
 function hasOtherShot(shots: Shots, id: string | null): boolean {
   const claims = nativeBrollClaims(shots), members = nativeBrollMembers(claims).get(claims.get(id ?? "")?.source ?? "");
   return !!members?.some(other => other !== id);
