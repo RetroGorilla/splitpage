@@ -1,10 +1,11 @@
 import * as Y from "yjs";
 import { attachToGallery } from "../../../application/commands/clipboard.ts";
+import { cloneState } from "../../../core/document/clone.ts";
 import type { DocumentTag } from "../../../core/document/validated.ts";
 import { tagIds, tagNameOf } from "../../../core/text/runs.ts";
 import { newRegistryTag } from "../../../core/production/tags.ts";
 import { normalizeDocumentTitle } from "../../../core/document/file-title.ts";
-import { addGalleryPicture, addGalleryVideo, normalizeVideoLink, rowSlots } from "../../../core/document/gallery.ts";
+import { addGalleryPicture, addGalleryVideo, normalizeVideoLink, rowSlots, withoutVideoLocations } from "../../../core/document/gallery.ts";
 import { planNativePastedComments } from "../native/comment-commands.ts";
 import type { NativeCommentBodyPorts } from "../native/comment-commands.ts";
 import { copyNativeCompoundInput } from "../native/compound-input.ts";
@@ -187,7 +188,9 @@ function plan(s: Format4Session, script: StrandEditingScript, edit: NativeWriter
         ? { ...run, id: shots.get(run.id) ?? run.id } : run));
       if (!audio || !video || parent && audio.length) return null;
       allocations.push(() => allocate(s, beforeBlock(s, before), [id], !parent, parent));
-      const slots = rowSlots(fields);
+      const gallery = cloneState(nativeGalleryOf(fields));
+      if (!script.standalone) withoutVideoLocations([gallery]);
+      const slots = rowSlots(gallery);
       writes.push(() => {
         const strand = roots.narration.get("roll/" + id), visual = roots.visuals.get(id);
         if (strand) writeNativeRuns(doc, strand, 1, audio, null);
