@@ -290,6 +290,24 @@ for (const [storage, state] of Object.entries(STORAGE)) {
     }
   });
 
+  test(`${storage}: details stay when the co-writer closed the same line before it had a name`, t => {
+    for (const [annId, benId] of IDS) for (const annFirst of [true, false]) {
+      const { ann, ben } = people(t, state(), annId, benId);
+      type(ben, "B-roll: ");
+      meet(ann, ben, annFirst);
+      written(ann.commands.closeBroll("A"));
+      type(ben, "drone", "B-roll: ".length);
+      written(ben.commands.closeBroll("A"));
+      ben.stopCapturing();
+      meet(ann, ben, annFirst);
+      set(ann, { status: "shot", notes: "Dawn" });
+      meet(ann, ben, annFirst);
+      written(ben.commands.undo());
+      meet(ann, ben, annFirst);
+      assert.deepEqual([only(ben).name, only(ben).status, only(ben).notes], ["drone", "shot", "Dawn"]);
+    }
+  });
+
   test(`${storage}: undoing another record's creation is unchanged`, t => {
     const { ann, ben } = people(t, state());
     written(ben.commands.changeRegistry({ kind: "create", collection: "people", fields: { name: "Cy" } }));

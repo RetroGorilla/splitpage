@@ -75,7 +75,9 @@ export function createWriterPaste(ports: WriterPastePorts) {
       void pastePictures(range, text, html).catch(error => { ports.report(error); refuse(UNSUPPORTED); });
       return true;
     }
-    if (!structured && !spansBlocks && !text.includes("\n") && (text || !html || !beats)) return false;
+    // why: a heading holds only words, so a copied link must give it the title and not the address in the plain text
+    const linked = !beats && /<a\s/i.test(html) && !/<li[\s>]/i.test(html) && /https?:|mailto:/i.test(text);
+    if (!structured && !spansBlocks && !linked && !text.includes("\n") && (text || !html || !beats)) return false;
     if (html) { pasteHtml(range, text, html); return true; }
     let commitPaste: (() => void) | undefined;
     const applied = applyFlow(range, (doc, flow, shown) => {

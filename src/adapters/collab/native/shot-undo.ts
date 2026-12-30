@@ -1,5 +1,5 @@
 import * as Y from "yjs";
-import { nativeBrollClaims, nativeBrollUndoFilter } from "./broll-claims.ts";
+import { nativeBrollClaims, nativeBrollMembers, nativeBrollUndoFilter } from "./broll-claims.ts";
 import type { NativeRoots } from "./roots.ts";
 import { nativeTagEntryUndoFilter } from "./tag-entry-undo.ts";
 import { storedNativeTagAlternatives } from "./tag-fields.ts";
@@ -27,14 +27,18 @@ function recordItemOf(roots: Records, item: Y.Item): Y.Item | null {
 type Authorship = (id: Y.ID) => boolean;
 const idKey = ({ client, clock }: Y.ID) => client + ":" + clock;
 
-function nativeAuthorship({ store }: Y.Doc, own: ReadonlySet<number>): Authorship {
+function restoredValues({ store }: Y.Doc): ReadonlyMap<string, Y.ID> {
   const restored = new Map<string, Y.ID>();
   for (const items of store.clients.values()) for (const item of items) {
     if (!(item instanceof Y.Item) || !item.redone || item.parentSub === null) continue;
     const { id, redone } = item;
     for (let at = 0; at < item.length; at++) restored.set(idKey(Y.createID(redone.client, redone.clock + at)), Y.createID(id.client, id.clock + at));
   }
-  const valueOf = (id: Y.ID): unknown => {
+  return restored;
+}
+
+function nativeAuthorship({ store }: Y.Doc, own: ReadonlySet<number>, restored: ReadonlyMap<string, Y.ID>): Authorship {
+  const valueOf =(id: Y.ID): unknown => {
     const item = Y.getItem(store, id);
     return item instanceof Y.Item ? item.content.getContent()[id.clock - item.id.clock] : undefined;
   };
@@ -66,10 +70,10 @@ function writtenByAnother(map: Y.Map<unknown>, byAnother: Authorship): boolean {
   return false;
 }
 
-// why: when two people turned one line into a shot, the other's record carries on for the line
+// why: when two people turned one line into a shot, the other's record carries on, if edits are written to it
 function hasOtherShot({ shots }: Records, id: string | null): boolean {
-  const claims = nativeBrollClaims(shots), source = claims.get(id ?? "")?.source;
-  return !!source && [...claims].some(([other, claim]) => other !== id && claim.source === source && claim.state !== "removed");
+  const claims = nativeBrollClaims(shots), members = nativeBrollMembers(claims).get(claims.get(id ?? "")?.source ?? "");
+  return !!members?.some(other => other !== id);
 }
 
 // why: later owners of one's own are undone already, but for one stored with a new item, which no Undo step holds
@@ -86,7 +90,7 @@ function ownsSomething({ tags, shots }: Records, person: string | null, byAnothe
 export function trackNativeChanges(doc: Y.Doc, roots: Records, scope: ConstructorParameters<typeof Y.UndoManager>[0], origin: unknown): Y.UndoManager {
   const allowsBrollUndo = nativeBrollUndoFilter(doc), allowsTagUndo = nativeTagEntryUndoFilter(doc);
   const answers = new Map<Y.Item, boolean>();
-  let steps: Y.UndoManager["undoStack"] = [];
+  let steps: Y.UndoManager["undoStack"] = [], restored: ReadonlyMap<string, Y.ID> | null = null;
   const manager = new Y.UndoManager(scope, {
     trackedOrigins: new Set([origin]), captureTimeout: Infinity,
     deleteFilter: item => allowsBrollUndo(item) && allowsTagUndo(item) && !keepsRecord(item)
@@ -94,6 +98,7 @@ export function trackNativeChanges(doc: Y.Doc, roots: Records, scope: Constructo
   doc.on("beforeTransaction", transaction => {
     steps = transaction.origin === manager && manager.undoing ? [...manager.undoStack] : [];
     if (steps.length) answers.clear();
+    restored = null;
   });
 
   function keepsRecord(item: Y.Item): boolean {
@@ -108,7 +113,9 @@ export function trackNativeChanges(doc: Y.Doc, roots: Records, scope: Constructo
   }
 
   function keeping({ parent, parentSub: id, id: { client } }: Y.Item, record: Y.Map<unknown>): boolean {
-    const byAnother = nativeAuthorship(doc, new Set([client, doc.clientID]));
+    // why: Yjs brings a step's values back before it asks, so one reading serves the whole press
+    restored ??= restoredValues(doc);
+    const byAnother = nativeAuthorship(doc, new Set([client, doc.clientID]), restored);
     if (parent === roots.people) return ownsSomething(roots, id, byAnother);
     const keeps = writtenByAnother(record, byAnother) && !hasOtherShot(roots, id);
     if (keeps) keptShots.add(record);

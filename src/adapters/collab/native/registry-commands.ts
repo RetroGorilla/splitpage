@@ -525,9 +525,11 @@ function create(script: NativeEditingScript, collection: Collection, request: Fi
   const writes: Write[] = [], fields = { ...defaults(collection), ...request };
   const owned = ownerName === undefined ? fields : ownerFields(script, writes, request, ownerName, document);
   if ("kind" in owned) return owned as Refused;
-  // why: Undo keeps the new item's entry, so a new person's assignment is written apart for Undo to clear
-  const apart = collection === "tags" && writes.length > 0;
-  const id = planNew(script, collection === "tags" ? entries : writes, collection, { ...fields, ...apart ? request : owned });
+  // why: Undo keeps the new item's entry, so a new person's assignment is written apart for Undo to clear, over no
+  // stored owner, which Undo would write back over an owner a co-writer set since
+  const apart = collection === "tags" && writes.length > 0, entry = { ...fields, ...owned };
+  if (apart) delete entry.owner;
+  const id = planNew(script, collection === "tags" ? entries : writes, collection, entry);
   if (typeof id !== "string") return id;
   if (apart) planCreatedTagFields(writes, script.roots.tags, id, { owner: owned.owner });
   if (collection === "shots" && !shotFieldsSurvive(script, { ...document, brollShots: [...document.brollShots, newBrollShot(id, { ...fields, ...owned })] }, new Set([id]))) {

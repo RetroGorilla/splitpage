@@ -13,6 +13,7 @@ after(closeApp);
 const TIDES = "https://example.com/tides", BOATS = "https://example.com/boats", FILM = "https://www.youtube.com/watch?v=abc123";
 const link = (text, href = TIDES) => `<a href="${href}" target="_blank" rel="noopener">${text}</a>`;
 const copied = (text, href = TIDES) => `<a href="${href}">${text}</a>`;
+const ALIEN = "https://example.com/Alien_(film)";
 const page = body => `<html>\r\n<body>\r\n<!--StartFragment-->${body}<!--EndFragment-->\r\n</body>\r\n</html>`;
 const word = body => `<html xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta name=Generator content="Microsoft Word 15"></head><body>${body}</body></html>`;
 const reviewed = `<p class=MsoNormal>Do <b>go</b><a style='mso-comment-reference:AS_1' href="#_msocom_1">[AS1]</a></p>` +
@@ -22,6 +23,9 @@ const labelled = `<p class=MsoNormal>Do <b>go</b><span class=MsoCommentReference
   `<a class=msocomoff href="#_msoanchor_1">[AS1]</a></span>Ask Ann first</p></div></div>`;
 
 const kept = {
+  "a title with an address in brackets that ends in a bracket": [`Alien (${ALIEN})`, copied("Alien", ALIEN), link("Alien", ALIEN)],
+  "a sentence around an address in brackets that ends in a bracket": [`See Alien (${ALIEN}). Then go.`, `See ${copied("Alien", ALIEN)}. Then <b>go</b>.`, `See ${link("Alien", ALIEN)}. Then <strong>go</strong>.`],
+  "a Markdown link whose address ends in a bracket": [`[Alien](${ALIEN})`, copied("Alien", ALIEN), link("Alien", ALIEN)],
   "a link whose plain text is its address": [TIDES, copied("Tide tables"), link("Tide tables")],
   "an address bar's link and page title": [TIDES, `<meta charset='utf-8'>${copied("Tide tables | Harbour")}`, link("Tide tables | Harbour")],
   "a link with tracking in its address": [`${TIDES}?utm_source=mail&id=4`, copied("Tide tables", `${TIDES}?utm_source=mail&amp;id=4`), link("Tide tables", `${TIDES}?id=4`)],
@@ -62,6 +66,7 @@ const kept = {
 };
 
 const lost = {
+  "a word beside an address in brackets that ends in a bracket": [`Not Alien (${ALIEN})`, copied("Alien", ALIEN), `Not Alien (${link(ALIEN, ALIEN)})`],
   "a word beside a link": [`Do not read ${TIDES}`, `Do <b>read</b> ${copied("the tides")}`, `Do not read ${link(TIDES)}`],
   "another address": [BOATS, copied("Tides"), link(BOATS, BOATS)],
   "a repeated address": [`${TIDES}\n${TIDES}\nGo`, `<p>${copied("Tides")}</p><p>Go</p>`, link(TIDES), link(TIDES), "Go"],
@@ -83,6 +88,20 @@ const lost = {
   "a word that is the whole Word review note": ["Do go now", word(labelled.replace("Ask Ann first", "now")), "Do go now"]
 };
 
+const headings = {
+  "a link whose plain text is its address": [TIDES, copied("Tides"), "Tides"],
+  "an address bar's link and page title": [TIDES, `<meta charset='utf-8'>${copied("Tides | Harbour")}`, "Tides | Harbour"],
+  "a link in a sentence": [`Read ${TIDES} now`, `Read ${copied("Tides")} <b>now</b>`, "Read Tides now"],
+  "a link with a word that only the plain text holds": [`Not ${TIDES}`, copied("Tides"), `Not ${TIDES}`],
+  "a link with no title": [TIDES, copied(""), TIDES],
+  "a link around a picture": [TIDES, copied('<img src="https://example.com/image.png">'), TIDES],
+  "a link around a picture and its title": [TIDES, copied('<img src="https://example.com/image.png">Tides'), "Tides"],
+  "a link to a video": [FILM, copied("Boat film", FILM), "Boat film"],
+  "a number in front of a link from a list": [`1. ${TIDES}`, `<ul><li>${copied("Tides")}</li></ul>`, `1. ${TIDES}`],
+  "an address with no HTML": [TIDES, "", TIDES],
+  "words with formatting": ["Do go", "Do <b>go</b>", "Do go"]
+};
+
 // why: Write may paste these as Markdown or as formatting, but it must never lose a word of them
 const markdown = {
   "a quote": ["> Do **not** go", "<blockquote><p>Do <strong>not</strong> go</p></blockquote>"],
@@ -98,15 +117,15 @@ for (const mode of ["native", "shared"]) {
   const beats = () => currentDocument().rows.map(row => row.audioText);
   const synced = () => { if (mode === "shared") assert.deepEqual(window.__sharedTest.read().peer, window.__sharedTest.read().app); };
 
-  async function paste(t, plain, html) {
+  async function paste(t, plain, html, at = { kind: "beat", rowId: "r1", offset: 0 }, head = at) {
     captureNotices(t);
     await openEditor(t, mode, { schema: 5, title: "Paste", rows: [
       { id: "r1", audioText: "", visualText: "" }, { id: "r2", audioText: "Next", visualText: "", paragraphStart: true }
-    ] });
+    ], sections: at.kind === "heading" ? [{ id: "s1", name: "Dock", firstSceneId: "r1" }] : [] });
     writerControls().openWriter();
     t.after(() => writerControls().closeWriter());
     await settle();
-    select({ kind: "beat", rowId: "r1", offset: 0 });
+    select(at, head);
     const store = new Map([["text/plain", plain], ["text/html", html]].filter(([, value]) => value));
     const event = new window.Event("paste", { bubbles: true, cancelable: true });
     Object.defineProperty(event, "clipboardData", { value: {
@@ -144,6 +163,19 @@ for (const mode of ["native", "shared"]) {
     test(`${mode} Writer: ${name} that only the plain text holds is kept`, async t => {
       await paste(t, plain, html);
       assert.deepEqual(beats(), [...expected, "Next"]);
+      synced();
+    });
+  }
+
+  for (const [name, [plain, html, expected]] of Object.entries(headings)) {
+    test(`${mode} Writer: ${name} goes into a scene heading as plain words, in one undo step`, async t => {
+      const at = offset => ({ kind: "heading", sceneId: "s1", offset }), name = () => currentDocument().sections[0].name;
+      await paste(t, plain, html, at(1), at(3));
+      assert.equal(name(), `D${expected}k`);
+      assert.deepEqual(beats(), ["", "Next"]);
+      synced();
+      await history(false);
+      assert.equal(name(), "Dock");
       synced();
     });
   }

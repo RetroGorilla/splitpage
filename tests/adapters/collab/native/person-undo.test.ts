@@ -176,6 +176,45 @@ for (const [storage, state] of Object.entries(STORAGE)) {
     }
   });
 
+  for (const arrived of [true, false]) test(`${storage}: undoing an item's new owner leaves the owner a co-writer gave it ${arrived ? "before" : "at the same moment as"} the Undo`, t => {
+    for (const [annId, benId] of IDS) for (const annFirst of [true, false]) {
+      const { ann, ben } = people(t, state(), annId, benId);
+      change(ann, { kind: "create", collection: "tags", fields: { cat: "prop", name: "Net" }, ownerName: "Cy" });
+      meet(ann, ben, annFirst);
+      const net = ben.document().productionTags.find(tag => tag?.name === "Net")?.id, cy = ben.document().people.find(({ name }) => name === "Cy")?.id;
+      assert.ok(net && cy);
+      own(ben, "tags", net, "p1");
+      if (arrived) {
+        meet(ann, ben, annFirst);
+        own(ann, "tags", net, cy);
+        written(ann.commands.undo());
+      }
+      written(ann.commands.undo());
+      meet(ann, ben, annFirst);
+      assert.deepEqual([names(ann), owners(ann).Net], [["Jo"], "Jo"]);
+    }
+  });
+
+  test(`${storage}: an item whose new owner is undone reads as nobody's, also in a file, and takes an owner again`, t => {
+    const { ann, ben } = people(t, state());
+    change(ann, { kind: "create", collection: "tags", fields: { cat: "prop", name: "Net" }, ownerName: "Cy" });
+    written(ann.commands.undo());
+    meet(ann, ben);
+    const net = (document: ReturnType<Session["document"]>) => document.productionTags.find(tag => tag?.name === "Net");
+    const file = migrateRows(JSON.parse(JSON.stringify(ann.document()))) as ReturnType<Session["document"]>;
+    for (const document of [ann.document(), file]) {
+      assert.deepEqual([net(document)?.owner ?? "", net(document)?.notes ?? "", net(document)?.status], ["", "", "needed"]);
+    }
+    const id = net(ben.document())?.id;
+    assert.ok(id);
+    own(ben, "tags", id, "p1");
+    meet(ann, ben);
+    assert.equal(owners(ann).Net, "Jo");
+    own(ann, "tags", id, "");
+    meet(ann, ben);
+    assert.equal(owners(ben).Net, "");
+  });
+
   test(`${storage}: an owner a co-writer cleared and brought back with Undo is still the new owner's own work`, t => {
     for (const [annId, benId] of IDS) for (const annFirst of [true, false]) for (const [collection, id, name] of [["tags", "t_rope", "Rope"], ["shots", "bs1", "pier"]] as const) {
       const { ann, ben } = people(t, state(), annId, benId);
