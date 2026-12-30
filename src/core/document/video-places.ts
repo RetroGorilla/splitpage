@@ -39,7 +39,10 @@ export function videoPlacesOf(doc: unknown): VideoPlaces {
 }
 
 export function holdsVideoPlaces(held: VideoPlaces, wanted: VideoPlaces): boolean {
-  return [...wanted].every(([key, { location }]) => JSON.stringify(held.get(key)?.location) === JSON.stringify(location));
+  return [...wanted].every(([key, { location, links }]) => {
+    const there = held.get(key);
+    return !!there && there.links >= links && JSON.stringify(there.location) === JSON.stringify(location);
+  });
 }
 
 export function putVideoPlaces(doc: Readonly<Record<string, unknown>>, places: VideoPlaces): void {

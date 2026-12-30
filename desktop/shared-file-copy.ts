@@ -124,6 +124,8 @@ function createSharedFileCopies(store: Store, files: Registry, occupied: (absPat
     const record = lookup(name);
     if (!record) return none;
     try {
+      // why: a script opened again can ask while its last session's write still runs, and would be refused as busy
+      await busyScripts.get(name);
       const bytes = await contentOf(record.absPath);
       return { kind: "file-copy-read", bytes, fingerprint: bytes && fileFingerprint(bytes) };
     } catch { return unavailable; }

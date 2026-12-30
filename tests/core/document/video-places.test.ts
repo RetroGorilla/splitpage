@@ -67,4 +67,7 @@ test("a file holds the places of a script only when each one is there and the sa
   assert.equal(holdsVideoPlaces(here, videoPlacesOf(held(take))), true);
   assert.equal(holdsVideoPlaces(videoPlacesOf(null), here), false);
   assert.equal(holdsVideoPlaces(videoPlacesOf(held({ ...take, location: at("old.mp4") })), here), false);
+  const link = { ...take, location: at("take.mp4") }, twice = videoPlacesOf(held(link, link));
+  assert.equal(holdsVideoPlaces(here, twice), false);
+  assert.equal(holdsVideoPlaces(twice, here), true);
 });
