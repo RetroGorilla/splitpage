@@ -10,7 +10,7 @@ const MAX_ACTIVE_ENROLMENTS = 8;
 
 export function relayAccounts(
   db: DatabaseSync,
-  access: Pick<ReturnType<typeof scriptAccess>, "issueForAccount" | "membershipLevel" | "claimLegacy" | "manages" | "hasHostingSlot">,
+  access: Pick<ReturnType<typeof scriptAccess>, "issueForAccount" | "leave" | "membershipLevel" | "claimLegacy" | "manages" | "hasHostingSlot">,
   transfers: Pick<ReturnType<typeof ownershipTransfers>, "received" | "accept" | "decline"> = ownershipTransfers(db, access),
   openDocument: Parameters<typeof accountScripts>[1] = () => undefined
 ) {
@@ -86,6 +86,10 @@ export function relayAccounts(
     },
     scripts(token: string, accountId: string) {
       return authenticate(token)?.accountId === accountId ? scriptsOf(accountId) : undefined;
+    },
+    leaveScript(token: string, accountId: string, script: string) {
+      return transaction(db, () =>
+        authenticate(token)?.accountId === accountId ? access.leave(script, accountId) : undefined);
     },
     transferOffers(token: string, accountId: string) {
       const device = authenticate(token);

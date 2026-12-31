@@ -145,6 +145,14 @@ account owns or is a member of: its ID, title, access level and the time of
 its last saved edit. The relay reads the titles from the stored scripts. The
 management secret cannot read this list.
 
+Exchanging a link, a password or an approved request for an account credential
+makes the account a member at that access level. A later **Reset link** or
+password change keeps members in. The owner removes one by name in **Sharing &
+people**. A member leaves with a `DELETE` request to
+`/api/accounts/<account-id>/scripts/<script-id>`, which ends the access of all
+the account's devices. The owner gets a 409 response instead. Someone who still
+has a working link can join again after leaving or being removed.
+
 ## Grant account hosting
 
 A hosting grant lets a relay account create shared scripts, including from a

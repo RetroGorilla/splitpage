@@ -6,6 +6,7 @@ import type { ScriptJoinPolicy, ShareableRole, SharingChange, SharingPeople } fr
 import { joinRefusal, mayAccessScript, MEMBERSHIP_GRANT } from "./policy.ts";
 import { RelayError } from "./config.ts";
 import type { ScriptAccessLevel, ScriptCredentialKind } from "./policy.ts";
+import { scriptMembers } from "./script-members.ts";
 import { MAX_DEVICE_CREDENTIALS_PER_SCRIPT } from "./storage.ts";
 
 export type InvitationRole = "owner" | "guest" | "viewer";
@@ -193,21 +194,7 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
   const list = db.prepare("SELECT id, label, access_level, revoked FROM invitations WHERE script = ? ORDER BY id");
   const listScriptsQuery = db.prepare("SELECT name, status, untouched FROM scripts ORDER BY name");
 
-  const member = db.prepare("SELECT access_level FROM script_members WHERE script_id = ? AND account_id = ?");
-  const members = db.prepare(`SELECT a.id AS account_id, a.display_name, 'owner' AS access_level
-    FROM scripts s JOIN accounts a ON a.id = s.owner_account_id WHERE s.name = ?1
-    UNION ALL
-    SELECT a.id, a.display_name, m.access_level
-    FROM script_members m JOIN accounts a ON a.id = m.account_id JOIN scripts s ON s.name = m.script_id
-    WHERE s.name = ?1 AND a.id IS NOT s.owner_account_id
-    ORDER BY display_name, account_id`);
-  const putMember = db.prepare(`INSERT INTO script_members(script_id, account_id, access_level, added_at, updated_at)
-    SELECT ?, id, ?, ?, ? FROM accounts WHERE id = ? AND status = 'active'
-    ON CONFLICT(script_id, account_id) DO UPDATE SET access_level = excluded.access_level, updated_at = excluded.updated_at
-    WHERE script_members.access_level <> 'owner'`);
-  const removeMember = db.prepare("DELETE FROM script_members WHERE script_id = ? AND account_id = ? AND access_level <> 'owner'");
-  const revokeMember = db.prepare(`UPDATE invitations SET revoked = 1, revocation_reason = 'access-removed'
-    WHERE script = ? AND account_id = ? AND revoked = 0`);
+  const members = scriptMembers(db);
   const setPolicy = db.prepare("UPDATE scripts SET join_policy = ? WHERE name = ? AND join_policy <> ?");
   const pruneRequests = db.prepare("DELETE FROM join_requests WHERE script_id = ? AND expires_at <= ?");
   const expireRequests = db.prepare(`UPDATE join_requests SET status = 'expired', resolved_at = ?
@@ -358,7 +345,7 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
     const script = state.get(name);
     if (script?.status !== "active") return;
     if (script.owner_account_id === accountId) return "owner";
-    const level = member.get(name, accountId)?.access_level as ScriptAccessLevel | undefined;
+    const level = members.level(name, accountId);
     if (level && mayAccessScript({ level, kind: "invitation" }, "connect")) return level;
   }
 
@@ -388,7 +375,8 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
           entryRefusal(grant, script.join_policy as ScriptJoinPolicy, !!readPassword(name)) ||
           !mayAccessScript(principal(grant), "connect")) return;
       level = principal(grant).level;
-      grantId = grant.id;
+      grantId = level === "owner" ? grant.id : MEMBERSHIP_GRANT;
+      if (level !== "owner" && !members.put(name, accountId, level)) return;
     }
     const isMember = grantId === MEMBERSHIP_GRANT || grantId === OWNER_ACCOUNT_GRANT;
     if (isMember) {
@@ -456,9 +444,7 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
     sharingPeople(name: string): SharingPeople {
       return {
         policy: joinPolicy(name),
-        members: members.all(name).map(row => ({
-          accountId: String(row.account_id), displayName: String(row.display_name), level: row.access_level as ScriptAccessLevel
-        })),
+        members: members.list(name),
         requests: pendingRequests.all(name, Date.now()).map(row => ({ id: String(row.id), displayName: String(row.display_name) }))
       };
     },
@@ -481,16 +467,21 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
           clearUntouched.run(name);
           return true;
         }
-        const current = member.get(name, id)?.access_level;
+        const current = members.level(name, id);
         if (current === "owner" || script.owner_account_id === id) return false;
         if (current === level) return true;
-        const now = Date.now();
-        if (level !== null && !putMember.run(name, level, now, now, id).changes) return false;
-        if (level === null && !removeMember.run(name, id).changes) return true;
-        revokeMember.run(name, id);
+        if (level !== null && !members.put(name, id, level)) return false;
+        if (level === null && !members.remove(name, id)) return true;
+        members.revokeCredentials(name, id);
         clearUntouched.run(name);
         return true;
       });
+    },
+    leave(name: string, accountId: string): "left" | "owner" {
+      if (state.get(name)?.owner_account_id === accountId) return "owner";
+      members.remove(name, accountId);
+      members.revokeCredentials(name, accountId);
+      return "left";
     },
     issueForAccount,
     claimLegacy,
