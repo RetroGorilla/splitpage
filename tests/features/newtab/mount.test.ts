@@ -4,6 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { jsdomWindow } from "../editing/jsdom.mjs";
 import { startNewTab } from "../../../src/features/newtab/newtab.ts";
+import { createCollaborationState } from "../../../src/application/collaboration/state.ts";
 import { startScreenAction } from "../../../src/features/newtab/actions.ts";
 import type { NewTabPorts } from "../../../src/features/newtab/ports.ts";
 import { NO_DESTINATION } from "../../../src/application/transitions/ports.ts";
@@ -112,7 +113,7 @@ async function settled() {
 function harness() {
   const calls: unknown[][] = [];
   const arrivals: Parameters<NewTabPorts["transitions"]["startNew"]>[0][] = [];
-  const state = { home: { kind: "none" } as ReturnType<NewTabPorts["place"]["home"]>, desktop: false, seed: true, pending: false, draft: false, intent: { type: "blank" }, last: null as unknown };
+  const state = { home: { kind: "none" } as ReturnType<NewTabPorts["place"]["home"]>, desktop: false, seed: true, pending: false, draft: false, shared: false, intent: { type: "blank" }, last: null as unknown };
   const actions = fakeActions();
   const notices = fakeNotices();
   const view = fakeScreen();
@@ -122,6 +123,7 @@ function harness() {
     entry: fakeEntry(),
     openingActivity: { track: work => work(), protect: () => () => null },
     screen: view.screen,
+    collaboration: { snapshot: () => ({ ...createCollaborationState().snapshot(), active: state.shared }) },
     document: { current: () => null },
     place: { home: () => state.home },
     desktop: () => state.desktop,
@@ -207,6 +209,7 @@ test("opened over a script, the page keeps that script when a new one starts and
     page();
     const h = harness();
     h.state.seed = false;
+    h.state.shared = action === "new";
     const mounted = startNewTab({ ...h.ports, transitions: { startNew: arrival => ({ ...h.ports.transitions.startNew(arrival), kept: Promise.resolve(true) }) } });
     try {
       await settled();
@@ -216,7 +219,8 @@ test("opened over a script, the page keeps that script when a new one starts and
       const { keep, carry, destination } = h.arrivals[0] ?? {};
       assert.deepEqual({ keep, carry, destination }, { keep: "Before starting a new script", carry: true, destination: NO_DESTINATION }, action);
       await settled();
-      assert.match(JSON.stringify(h.notices.shown), /the one before is in Version history/);
+      assert.deepEqual(h.notices.shown.map(notice => notice.message), ["New script — the one before is in Version history." +
+        (action === "new" ? " The shared script is still in the list of shared scripts." : "")]);
     } finally { mounted.dispose(); }
   }
 });

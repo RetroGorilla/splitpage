@@ -7,6 +7,7 @@ import { owned } from "../../features/routing/owned.ts";
 import { presence } from "./ports/desktop-presence.ts";
 import { makeDesktopHandle } from "../../adapters/desktop/desktop-handle.ts";
 import { actions } from "./ports/actions.ts";
+import { collaboration } from "./ports/collaboration.ts";
 import { documentReader } from "./ports/document.ts";
 import { launch, recents } from "./ports/desktop.ts";
 import { notices } from "./ports/effects.ts";
@@ -45,6 +46,7 @@ export function mountNewTabFeature(): NewTabMount {
       entry: documentEntry,
       openingActivity,
       screen,
+      collaboration,
       document: documentReader,
       place,
       desktop: presence.running,

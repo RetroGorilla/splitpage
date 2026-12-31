@@ -50,7 +50,7 @@ export const accountScripts: AccountScriptsPort = {
   join(key) {
     const [deployment, script] = key.split("/");
     const ids = readSharedScriptIdentity({ deployment, script });
-    if (ids && !loadForScript({ join: key })) join?.(ids);
+    if (ids && !loadForScript(key)) join?.(ids);
   },
   onAccountChange: onRelayAccountChange
 };

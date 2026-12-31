@@ -1,5 +1,6 @@
 import type { ImportIntoNewDocument } from "../../application/formats/import-formats.ts";
 import type { ActionRegistry } from "../../application/actions.ts";
+import type { CollaborationReads } from "../../application/collaboration/state.ts";
 import type { LaunchFacts } from "../../application/desktop-presence.ts";
 import type { NoticePort } from "../../application/effects/ports.ts";
 import type { LastFile } from "../../application/files/last-file.ts";
@@ -56,6 +57,7 @@ export interface NewTabPorts {
   readonly entry: DocumentEntryAdmission;
   readonly openingActivity: Pick<DocumentOpeningActivity, "track" | "protect">;
   readonly screen: () => ScreenState;
+  readonly collaboration: Pick<CollaborationReads, "snapshot">;
   readonly document: Pick<DocumentReader, "current">;
   readonly place: Pick<DocumentPlace, "home">;
   readonly desktop: () => boolean;

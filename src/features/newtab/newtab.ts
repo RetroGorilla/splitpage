@@ -109,6 +109,7 @@ function starterDocumentState(id: string | null) {
 }
 
 function adoptNewDocument(next: ValidatedDocument, reason: string, written = false) {
+  const shared = ports.collaboration.snapshot().active;
   if (ports.entry.replacing()) return false;
   const over = openedOver !== null;
   const leaves = over || ports.place.home().kind === "file" || ports.place.home().kind === "import";
@@ -121,7 +122,8 @@ function adoptNewDocument(next: ValidatedDocument, reason: string, written = fal
   if (over) {
     const mounted = activeMount;
     void kept.then(function (stored) {
-      if (activeMount === mounted) ports.notices.show(stored ? "New script — the one before is in Version history." : "New script.", "ok");
+      if (activeMount === mounted) ports.notices.show((stored ? "New script — the one before is in Version history." : "New script.") +
+        (shared ? " The shared script is still in the list of shared scripts." : ""), "ok");
     });
   }
   return true;

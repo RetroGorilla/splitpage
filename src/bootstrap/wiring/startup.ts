@@ -28,6 +28,7 @@ import { notifyDesktopDocumentState } from "./desktop-owners.ts";
 import { leftWordsUnstored } from "./not-saved-copies.ts";
 import { presence } from "./ports/desktop-presence.ts";
 import { applyTakenDraft, draftTaker } from "./drafts.ts";
+import { chosenScript } from "./ports/chosen-script.ts";
 
 export function startupPorts(): StartupPorts<unknown, ValidatedDocument, ValidatedDocument | null, MergedStates> {
   return {
@@ -62,7 +63,7 @@ export function startupPorts(): StartupPorts<unknown, ValidatedDocument, Validat
       refreshChrome: [updateAutoSaveMenu, updateHideShotSwitch, updateSaveStatus],
       reportRecovery: function (report) { reportMerge(report, { kind: "recovery" }); },
       toastLastEditor: toastLastEditor,
-      resumeLastProject: (...args: Parameters<ReturnType<typeof localFilesOwner>["tryResumeLastProject"]>) => localFilesOwner().tryResumeLastProject(...args),
+      resumeLastProject: () => { if (!chosenScript()) void localFilesOwner().tryResumeLastProject(); },
       syncIdentity: documentIdentity.syncDocIdentity,
       openIdentityChannel: function () { documentIdentityOwner().initDocIdentityChannel(); },
       notifyDesktop: notifyDesktopDocumentState,
