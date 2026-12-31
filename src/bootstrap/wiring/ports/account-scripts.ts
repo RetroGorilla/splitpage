@@ -1,6 +1,6 @@
 import { desktopPort } from "../../../adapters/desktop/desktop-port.ts";
 import { createAccountScriptList } from "../../../application/collaboration/account-script-list.ts";
-import type { SavedAccountScripts } from "../../../application/collaboration/account-script-list.ts";
+import type { AccountScriptListPorts, SavedAccountScripts } from "../../../application/collaboration/account-script-list.ts";
 import type { AccountScriptsPort } from "../../../features/newtab/ports.ts";
 import { readRelayAccountScripts } from "../../../../shared/relay-account.ts";
 import { readSharedScriptIdentity } from "../../../../shared/shared-script.ts";
@@ -20,7 +20,7 @@ function readSaved(): SavedAccountScripts | null {
   } catch { return null; }
 }
 
-const load = createAccountScriptList({
+const listPorts: AccountScriptListPorts = {
   relay: rememberedAccountScope,
   ask: async ({ address, deployment }, operation) =>
     await relayAccountsPort()?.(address, deployment, operation) ?? { kind: "signed-out" },
@@ -30,14 +30,14 @@ const load = createAccountScriptList({
     write: scripts => { try { localStorage.setItem(SAVED_KEY, JSON.stringify(scripts)); } catch { } },
     clear: () => { try { localStorage.removeItem(SAVED_KEY); } catch { } }
   }
-});
+};
 
 let join: ((ids: SharedScriptIdentity) => void) | undefined;
 
 export function wireAccountScriptJoin(open: typeof join): void { join = open; }
 
 export const accountScripts: AccountScriptsPort = {
-  load: show => load(listing => {
+  load: show => createAccountScriptList(listPorts)(listing => {
     show(listing && { offline: listing.offline, scripts: listing.scripts.map(({ here, ...script }) => ({
       ...script, openId: here ? (desktopPort() ? "shared:" : "") + script.key : null
     })) });
