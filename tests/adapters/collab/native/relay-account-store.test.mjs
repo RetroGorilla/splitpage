@@ -239,3 +239,39 @@ test("desktop refuses the plaintext keystore before consuming a code", async t =
   assert.deepEqual(await run(address, deployment, ["enrol", enrolment, "Desk"]), { kind: "failed", reason: "storage" });
   assert.deepEqual(calls, []);
 });
+
+test("a script list accepts only well-formed rows and tells an older relay from a refused device", async () => {
+  const row = { scriptId: "script", title: "Pilot", level: "viewer", editedAt: null };
+  const json = body => globalThis.Response.json(body);
+  const refused = { kind: "failed", reason: "refused" }, revoked = { kind: "failed", reason: "revoked" };
+  const cases = [
+    [() => json([row, { ...row, scriptId: "other", title: "x".repeat(400), level: "owner", editedAt: 5, extra: deviceToken }]), {
+      kind: "scripts", accountId: "account",
+      scripts: [row, { scriptId: "other", title: "x".repeat(300), level: "owner", editedAt: 5 }]
+    }],
+    [() => json([]), { kind: "scripts", accountId: "account", scripts: [] }],
+    ...[{ scriptId: "a/b" }, { title: 1 }, { level: "admin" }, { editedAt: "now" }].map(bad =>
+      [() => json([{ ...row, ...bad }]), refused]),
+    [() => json({}), refused],
+    [() => new globalThis.Response("Welcome"), refused],
+    [() => new globalThis.Response(null, { status: 404 }), refused],
+    [() => new globalThis.Response(null, { status: 403 }), revoked],
+    [() => new globalThis.Response(null, { status: 503 }), { kind: "failed", reason: "unreachable" }]
+  ];
+  for (const [respond, expected] of cases) {
+    const client = account.createRelayAccountClient({
+      read: () => ({ ...metadata, token: deviceToken }), save() {}, erase() {}
+    }, {
+      parse: value => new URL(value), timeout: () => globalThis.AbortSignal.timeout(1000),
+      async request(target, init) {
+        if (init.method === "HEAD") return new globalThis.Response(null, { headers: { "Splitpage-Deployment": deployment } });
+        assert.equal(target, address + "/api/accounts/account/scripts");
+        assert.equal(init.method, "GET");
+        assert.equal(init.referrerPolicy, "strict-origin");
+        assert.equal(init.headers.Authorization, `Bearer ${deviceToken}`);
+        return respond();
+      }
+    });
+    assert.deepEqual(await client(address, deployment, ["list-scripts"]), expected);
+  }
+});
