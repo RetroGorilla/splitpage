@@ -28,7 +28,8 @@ after(() => {
   closeApp();
 });
 
-for (const outcome of ["editor", "viewer", "owner", "signed out", "older relay", "unreachable"] as const) {
+for (const outcome of ["editor", "viewer", "owner", "signed out", "older relay", "unreachable", "removed before",
+  "viewer member with an editor link", "ownership installed meanwhile"] as const) {
   test(`opening a script by link while signed in: ${outcome}`, { timeout: 20_000 }, async t => {
     const { retainedSharingControls } = await import("../../../../src/bootstrap/wiring/retained-shared-script.ts");
     t.after(async () => { await hook().leave(); });
@@ -52,6 +53,7 @@ for (const outcome of ["editor", "viewer", "owner", "signed out", "older relay",
     const request = globalThis.fetch;
     const exchanges: number[] = [];
     let memberships = 0;
+    let installing: Promise<string> | undefined;
     t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       const headers = new Headers(init?.headers);
@@ -68,6 +70,15 @@ for (const outcome of ["editor", "viewer", "owner", "signed out", "older relay",
       }
       if (url === `${origin}/api/scripts/${scriptId}/account-membership`) {
         memberships++;
+        if (outcome === "ownership installed meanwhile") {
+          const reply = await request(input, { ...init, headers });
+          const body: unknown = await reply.json();
+          // why: the join must see the old access here and find the owner's when its own turn to install comes
+          return Object.assign(new Response(null, { status: 200 }), { json() {
+            installing ??= retainedSharingControls()?.ownership?.install(owner.token, "owner");
+            return Promise.resolve(body);
+          } });
+        }
         if (outcome === "older relay") return Response.json({ reason: "not-member" }, { status: 403 });
       }
       return request(input, { ...init, headers });
@@ -76,6 +87,16 @@ for (const outcome of ["editor", "viewer", "owner", "signed out", "older relay",
     if (outcome !== "signed out") {
       assert.equal((await account(origin, deployment, ["enrol", code, "Browser"])).kind, "signed-in");
     }
+
+    const member = async (level: "editor" | "viewer" | null) => assert.equal((await run.owner(`scripts/${scriptId}/sharing-people`,
+      { method: "PATCH", body: JSON.stringify(["member", accountId, level]) })).status, 200);
+    if (outcome === "removed before") {
+      await member("editor");
+      assert.equal((await account(origin, deployment, ["exchange", scriptId])).kind, "credential");
+      await member(null);
+      exchanges.length = 0;
+    }
+    if (outcome === "viewer member with an editor link") await member("viewer");
 
     async function record() {
       const db = await idbResult(window.indexedDB.open(DB_NAME));
@@ -108,20 +129,30 @@ for (const outcome of ["editor", "viewer", "owner", "signed out", "older relay",
       await waitFor(synced, "The account's access did not outlive the link");
       assert.equal((await record())?.token === kept?.token, true);
 
-      const removed = await run.owner(`scripts/${scriptId}/sharing-people`, { method: "PATCH",
-        body: JSON.stringify(["member", accountId, null]) });
-      assert.equal(removed.status, 200);
+      await member(null);
       await waitFor(() => collaborationSnapshot().refusal === "access-removed", "The removal did not appear");
       await rewireRunningApp({});
       await finishStartup();
       assert.deepEqual(await hook().enterRetained(entry), ok);
       await waitFor(() => collaborationSnapshot().refusal === "access-removed", "The removed member was let back in");
       assert.equal((await account(origin, deployment, ["membership", scriptId])).kind, "not-member");
+    } else if (outcome === "ownership installed meanwhile") {
+      await waitFor(() => installing, "The membership was not checked");
+      assert.equal(await installing, "opened");
+      await waitFor(synced, "The owner's access did not sync");
+      await delay(100);
+      assert.equal(retainedSharingControls()?.role, "owner");
+      const kept = await record();
+      assert.equal(kept?.role === "owner" && kept.token === owner.token, true);
     } else {
       if (outcome === "older relay") await waitFor(() => memberships > 0, "The membership was not checked");
-      if (outcome === "unreachable") await waitFor(() => exchanges.length > 0, "The exchange was not tried");
+      if (outcome !== "owner" && outcome !== "signed out") await waitFor(() => exchanges.length > 0, "The exchange was not tried");
       await delay(100);
-      assert.equal(exchanges.length, outcome === "older relay" || outcome === "unreachable" ? 1 : 0);
+      assert.equal(exchanges.length, outcome === "owner" || outcome === "signed out" ? 0 : 1);
+      assert.equal(retainedSharingControls()?.role, outcome === "owner" ? "owner" : "guest");
+      if (outcome === "removed before") {
+        assert.equal((await account(origin, deployment, ["membership", scriptId])).kind, "not-member");
+      }
       assert.equal((await record())?.token === link.token, true);
       assert.equal(synced(), true);
       assert.equal(collaborationSnapshot().refusal, null);

@@ -376,7 +376,7 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
           !mayAccessScript(principal(grant), "connect")) return;
       level = principal(grant).level;
       grantId = level === "owner" ? grant.id : MEMBERSHIP_GRANT;
-      if (level !== "owner" && !members.put(name, accountId, level)) return;
+      if (level !== "owner" && !members.join(name, accountId, level)) return;
     }
     const isMember = grantId === MEMBERSHIP_GRANT || grantId === OWNER_ACCOUNT_GRANT;
     if (isMember) {
@@ -477,12 +477,7 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
         return true;
       });
     },
-    leave(name: string, accountId: string): "left" | "owner" {
-      if (state.get(name)?.owner_account_id === accountId) return "owner";
-      members.remove(name, accountId);
-      members.revokeCredentials(name, accountId);
-      return "left";
-    },
+    leave: members.leave,
     issueForAccount,
     claimLegacy,
     findCreation,
@@ -572,7 +567,10 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
             const reason = joinStatus(name, tokenHash(token));
             failure = { reason: reason === "awaiting-approval" ? reason : "permission-denied" };
           }
-          else if (invitation.revoked) failure = { reason: String(invitation.revocation_reason ?? "invitation-revoked") };
+          else if (invitation.revoked) {
+            failure = { reason: String(invitation.revocation_reason ??
+              (invitation.account_grant === MEMBERSHIP_GRANT ? "access-removed" : "invitation-revoked")) };
+          }
           else if (!invitation.binding_active) failure = { reason: "access-removed" };
           else {
             const reason = entryRefusal(invitation, script.join_policy as ScriptJoinPolicy, !!password.get(name));

@@ -8,7 +8,7 @@ interface AccountAccessPorts {
   readonly script: string;
   readonly ask: (operation: RelayAccountOperation) => Promise<RelayAccountReply | undefined>;
   readonly holds: (record: NativeMembershipRecord) => boolean;
-  readonly install: (token: string, level: AccountLevel) => Promise<"opened" | "reopen" | "unavailable">;
+  readonly install: (token: string, level: AccountLevel, replaces: NativeMembershipRecord) => Promise<"opened" | "reopen" | "unavailable">;
   readonly checking: () => void;
   readonly settled: () => void;
 }
@@ -33,7 +33,7 @@ export function createAccountAccess({ script, ask, holds, install, checking, set
       }
       if (result?.kind === "credential" && result.token !== previous.token) {
         joined = true;
-        if (await install(result.token, result.level) !== "unavailable") return;
+        if (await install(result.token, result.level, previous) !== "unavailable") return;
       }
       if (current()) {
         settled();
@@ -44,16 +44,16 @@ export function createAccountAccess({ script, ask, holds, install, checking, set
     } finally { recovering = false; }
   }
 
-  // why: a copy holding a link's own access can join; recovery sends no proof, so a removed member stays out
   async function join(previous: NativeMembershipRecord | undefined): Promise<void> {
     if (joined || !previous || previous.role === "owner" || previous.accountEditor || !holds(previous)) return;
     joined = true;
     try {
       const granted = await ask(["exchange", script, previous.token]);
       if (granted?.kind !== "credential" || granted.token === previous.token) return;
+      if (previous.role === "guest" && granted.level === "viewer") return;
       // why: an older relay ties this access to the link and makes no member, so the link's own access stays
       const member = await ask(["membership", script]);
-      if (member?.kind === "member" && holds(previous)) await install(granted.token, granted.level);
+      if (member?.kind === "member" && holds(previous)) await install(granted.token, granted.level, previous);
     } catch (error) { console.error(error); }
   }
 

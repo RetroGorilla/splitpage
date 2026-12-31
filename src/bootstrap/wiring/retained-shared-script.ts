@@ -523,11 +523,11 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
         currentRowsRender()?.render();
         repaintWriterAfterPublish();
       }
-      async function installAccount(token: string, level: "owner" | "editor" | "viewer") {
+      async function installAccount(token: string, level: "owner" | "editor" | "viewer", replaces?: NativeMembershipRecord) {
         await managementFinished;
         const previous = credentialForReopen ?? membership, relay = liveRelay, stage = replica?.membership?.stageInvitation;
         const signal = recoveryLifetime.signal;
-        if (!previous || !relay || !stage || !sessionCurrent() || signal.aborted) return "unavailable" as const;
+        if (!previous || !relay || !stage || !sessionCurrent() || signal.aborted || (replaces && previous !== replaces)) return "unavailable" as const;
         const role = level === "editor" ? "guest" : level;
         if (previous.role === role && previous.token === token) return credentialForReopen ? "reopen" as const : "opened" as const;
         const next: NativeMembershipRecord = role === "owner" && previous.role === "owner"
@@ -550,8 +550,8 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
         return "opened" as const;
       }
 
-      async function installAccountCredential(token: string, level: "owner" | "editor" | "viewer") {
-        const next = Promise.resolve(accountInstallation).catch(() => {}).then(() => installAccount(token, level));
+      async function installAccountCredential(token: string, level: "owner" | "editor" | "viewer", replaces?: NativeMembershipRecord) {
+        const next = Promise.resolve(accountInstallation).catch(() => {}).then(() => installAccount(token, level, replaces));
         accountInstallation = next;
         try {
           const result = await next;

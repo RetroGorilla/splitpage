@@ -150,8 +150,10 @@ makes the account a member at that access level. A later **Reset link** or
 password change keeps members in. The owner removes one by name in **Sharing &
 people**. A member leaves with a `DELETE` request to
 `/api/accounts/<account-id>/scripts/<script-id>`, which ends the access of all
-the account's devices. The owner gets a 409 response instead. Someone who still
-has a working link can join again after leaving or being removed.
+the account's devices. The owner gets a 409 response instead. Someone who left
+can become a member again with a working link. After the owner removes a member,
+a working link still opens the script, but does not make that account a member
+again. Reset the link to end that access too, or add the member back by name.
 
 ## Grant account hosting
 
