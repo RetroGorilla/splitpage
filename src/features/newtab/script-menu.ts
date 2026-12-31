@@ -1,4 +1,4 @@
-import type { AccountScriptRow, AccountScriptsPort, NewTabPorts } from "./ports.ts";
+import type { AccountScriptCopy, AccountScriptRow, AccountScriptsPort, NewTabPorts } from "./ports.ts";
 import { addListener } from "../common/listeners.ts";
 import { menuKeydown } from "../common/menu-keys.ts";
 
@@ -70,41 +70,48 @@ export function createScriptMenu({ source, section, list, notices, confirm, refr
     items()[0]?.focus();
   }
 
-  async function readyToDelete({ key, openId }: AccountScriptRow, name: string): Promise<"sent" | "unsent" | null> {
-    if (openId === null) return "sent";
-    const state = await source.copyState(key);
-    if (state === "sent" || state === "unsent") return state;
-    notices.show(state === "open" ? name + " is open on this device. Close it or open another script in its place, then try again."
+  async function copyToDelete(key: string, name: string): Promise<AccountScriptCopy | null> {
+    const copy = await source.checkCopy(key);
+    if (typeof copy === "object") return copy;
+    notices.show(copy === "open" ? name + " is open on this device. Close it or open another script in its place, then try again."
       : "Could not check the copy of " + name + " on this device. Try again.", "warn");
     return null;
   }
 
+  // why: the row can be older than the script's sharing, and once that has ended this may be the last copy
+  async function lastCopyWarning({ key, level }: AccountScriptRow, name: string): Promise<string[]> {
+    const standing = level === null ? "gone" : await source.standing(key);
+    return standing === "listed" ? [] : [standing === "gone"
+      ? name + " is not in your account's list, so this may be the last copy you can open."
+      : "Could not check that " + name + " is still shared with you, so this may be the last copy you can open."];
+  }
+
+  const unsentWarning = (copy: AccountScriptCopy, name: string) =>
+    copy.sent ? [] : ["Some changes to " + name + " may be only on this device, and would be lost."];
+
   async function removeCopy(script: AccountScriptRow, name: string): Promise<void> {
-    const state = await readyToDelete(script, name);
-    if (!state) return;
-    const listed = script.level !== null;
-    const warnings = [
-      ...(state === "unsent" ? ["Some changes to " + name + " are only on this device. Removing it deletes them."] : []),
-      ...(listed ? [] : [name + " is not in your account's list, so you may not be able to open it again."])
-    ];
+    const copy = await copyToDelete(script.key, name);
+    if (!copy) return;
+    const lastCopy = await lastCopyWarning(script, name);
+    const warnings = [...unsentWarning(copy, name), ...lastCopy];
     if (warnings.length && !confirm(warnings.join(" ") + " Remove it from this device?")) return;
-    if (await source.removeCopy(script.key)) {
-      notices.show("Removed " + name + " from this device." + (listed ? " It is still in your shared scripts." : ""), "ok");
-    } else notices.show("Could not remove " + name + " from this device. Try again.", "warn");
+    if (await copy.remove()) {
+      notices.show("Removed " + name + " from this device." + (!lastCopy.length ? " It is still in your shared scripts." : ""), "ok");
+    } else notices.show("Could not remove " + name + " from this device. It may have just been opened or changed. Try again.", "warn");
   }
 
   async function leave(script: AccountScriptRow, name: string): Promise<void> {
-    const state = await readyToDelete(script, name);
-    if (!state) return;
-    const here = script.openId !== null;
-    if (!confirm("Leave " + name + "? It leaves your list on every device" + (here ? ", and its copy on this device is deleted" : "") +
-      ". You need its link to come back." + (state === "unsent" ? " Some of your changes are only on this device and will be lost." : ""))) return;
+    const here = script.openId !== null, copy = here ? await copyToDelete(script.key, name) : null;
+    if (here && !copy) return;
+    const warnings = copy ? [...unsentWarning(copy, name), ...await lastCopyWarning(script, name)] : [];
+    if (!confirm(["Leave " + name + "? It leaves your list on every device" + (here ? ", and its copy on this device is deleted" : "") +
+      ". You need its link to come back.", ...warnings].join(" "))) return;
     const outcome = await source.leave(script.key);
     if (outcome !== "left") {
-      notices.show(outcome === "offline" ? "Could not reach the server, so you have not left " + name + ". Try again when you are online."
+      notices.show(outcome === "offline" ? "Could not confirm with the server that you left " + name + ". Try again when you are online."
         : "Could not leave " + name + ". Try again.", "warn");
-    } else if (here && !await source.removeCopy(script.key)) {
-      notices.show("You left " + name + ", but its copy on this device could not be removed.", "warn");
+    } else if (copy && !await copy.remove()) {
+      notices.show("You left " + name + ", but its copy is still on this device. It may have just been opened or changed.", "warn");
     } else notices.show("You left " + name + ".", "ok");
   }
 

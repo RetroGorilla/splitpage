@@ -34,11 +34,16 @@ export interface AccountScriptsView {
   readonly offline: boolean;
 }
 
+export interface AccountScriptCopy {
+  readonly sent: boolean;
+  readonly remove: () => Promise<boolean>;
+}
+
 export interface AccountScriptsPort {
   readonly load: (show: (view: AccountScriptsView | null) => void) => Promise<void>;
   readonly join: (key: string) => void;
-  readonly copyState: (key: string) => Promise<"sent" | "unsent" | "open" | "failed">;
-  readonly removeCopy: (key: string) => Promise<boolean>;
+  readonly checkCopy: (key: string) => Promise<AccountScriptCopy | "open" | "failed">;
+  readonly standing: (key: string) => Promise<"listed" | "gone" | "unknown">;
   readonly leave: (key: string) => Promise<"left" | "offline" | "failed">;
   readonly onAccountChange: (listener: () => void) => () => void;
 }

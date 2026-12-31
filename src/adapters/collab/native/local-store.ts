@@ -60,9 +60,9 @@ export type NativeLocalStoreOpen = NativeLocalStoreFailure | {
 };
 
 export interface NativeLocalStore {
-  readonly unsent: (name: string) => Promise<{ readonly kind: "read"; readonly unsent: boolean } | NativeLocalStoreFailure>;
+  readonly journal: (name: string) => Promise<{ readonly kind: "journal"; readonly bytes: Uint8Array | null } | NativeLocalStoreFailure>;
   readonly open: (name: string, options: NativeSessionOptions) => Promise<NativeLocalStoreOpen>;
-  readonly delete: (name: string) => Promise<{ readonly kind: "stored" } | NativeLocalStoreFailure>;
+  readonly delete: (name: string, unchangedSince?: Uint8Array | null) => Promise<{ readonly kind: "stored" } | NativeLocalStoreFailure>;
 }
 
 export interface NativeReplicaMembership {

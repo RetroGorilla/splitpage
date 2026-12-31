@@ -60,6 +60,12 @@ test("leaving asks the account's own relay, and the saved list forgets the scrip
   leaving = { kind: "left" };
   assert.equal(await accountScripts.leave("home/one"), "left");
   assert.deepEqual(asked, Array(3).fill(["leave", "one"]));
+  for (const [reply, standing] of [[{ kind: "member", level: "editor" }, "listed"], [{ kind: "not-member" }, "gone"],
+    [{ kind: "failed", reason: "unreachable" }, "unknown"], [{ kind: "signed-out" }, "unknown"]] as const) {
+    leaving = reply;
+    assert.equal(await accountScripts.standing("home/one"), standing);
+  }
+  assert.equal(await accountScripts.standing("elsewhere/one"), "unknown");
   const shown: (string[] | undefined)[] = [];
   await accountScripts.load(view => { shown.push(view?.scripts.map(row => row.key)); });
   assert.deepEqual(shown[0], ["home/two"]);
@@ -70,17 +76,21 @@ test("a desktop copy says whether it is open, sent or unsent before it is delete
   const requests: unknown[] = [];
   let reply: NativeReplicaReply = { kind: "failed", reason: "locked" };
   useDesktopForTest({ nativeReplica: async (request: NativeReplicaRequest) => { requests.push(request); return reply; } });
-  assert.equal(await accountScripts.copyState("home/one"), "open");
-  assert.equal(await accountScripts.removeCopy("home/one"), false);
+  assert.equal(await accountScripts.checkCopy("home/one"), "open");
   reply = { kind: "failed", reason: "io" };
-  assert.equal(await accountScripts.copyState("home/one"), "failed");
-  for (const [unconfirmed, state] of [[true, "unsent"], [false, "sent"]] as const) {
-    reply = { kind: "journal", bytes: encodeNativePendingEdits({ through: 0, entries: [] }, 0, unconfirmed) };
-    assert.equal(await accountScripts.copyState("home/one"), state);
+  assert.equal(await accountScripts.checkCopy("home/one"), "failed");
+  const journal = (unconfirmed?: boolean) => encodeNativePendingEdits({ through: 0, entries: [] }, 0, unconfirmed);
+  for (const [bytes, sent] of [[journal(true), false], [journal(false), true], [journal(), false], [null, false], [new Uint8Array([1]), false]] as const) {
+    reply = { kind: "journal", bytes };
+    const copy = await accountScripts.checkCopy("home/one");
+    assert.ok(typeof copy === "object");
+    assert.equal(copy.sent, sent, "only a stored yes counts as sent");
+    for (const [answer, removed] of [[{ kind: "failed", reason: "locked" }, false], [{ kind: "stored" }, true]] as const) {
+      reply = answer;
+      assert.equal(await copy.remove(), removed);
+      assert.deepEqual(requests.at(-1), ["delete", "home/one", bytes]);
+    }
   }
-  reply = { kind: "stored" };
-  assert.equal(await accountScripts.removeCopy("home/one"), true);
-  assert.deepEqual(requests.at(-1), ["delete", "home/one"]);
 });
 
 test("a list that cannot be stored still shows at once the next time, until the account signs out", async t => {

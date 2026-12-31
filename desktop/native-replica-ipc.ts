@@ -61,6 +61,7 @@ function isRequest(value: unknown, readNativeMembership: typeof ReadNativeMember
   if (!Array.isArray(value)) return false;
   const [op, name, lease, through, checkpoint, bytes, journal]: unknown[] = value;
   if (typeof name !== "string" || !SCRIPT_ID.test(name)) return false;
+  if (op === "delete" && value.length === 3) return lease === null || isPayload(lease);
   if (op === "open" || op === "delete" || (op === "read-journal" && value.length === 2)) return value.length === 2;
   if (typeof lease !== "string" || !LEASE_ID.test(lease)) return false;
   if (op === "join") return value.length === 4 && (through === null || readNativeMembership(through) !== null);
@@ -202,7 +203,15 @@ function createNativeReplicaIpc(userData: string, readNativeMembership: typeof R
       if (leases.has(name) || catalogue?.attached(name)) return LOCKED;
       if (owner.isDestroyed()) return CLOSED;
       leases.set(name, null);
-      try { await files.remove(name); await catalogue?.forgot(name); return STORED; }
+      try {
+        if (request.length === 3) {
+          const now = await files.readJournal(name), before = request[2];
+          if (now === null || before === null ? now !== before : Buffer.compare(now, before) !== 0) return LOCKED;
+        }
+        await files.remove(name);
+        await catalogue?.forgot(name);
+        return STORED;
+      }
       catch (error) { return failure(error); }
       finally { leases.delete(name); }
     }

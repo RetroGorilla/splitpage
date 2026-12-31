@@ -547,6 +547,8 @@ test("a signed-in browser lists its account's scripts on the start screen, opens
     "wait !window.firstPage && document.querySelector('#shared-pill') && !document.querySelector('#join-script-modal')",
     "expect sessionStorage.getItem('splitpage-tab-shared-script')!==sessionStorage.first",
     "expect document.getElementById('newtab-page').hidden",
+    // why: the copy stores the relay's answer a second after it arrives
+    "eval new Promise(done=>setTimeout(()=>done(true),1500))",
     "eval window.secondPage=true;window.__newTab.open();true",
     "wait document.querySelectorAll('#newtab-shared-list [data-newtab-action=open-recent]').length===2",
     "eval Array.from(" + rows + ").find(row=>row.textContent.includes('Editor')).querySelector('button').click();true",

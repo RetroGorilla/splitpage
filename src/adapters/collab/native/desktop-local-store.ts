@@ -1,7 +1,6 @@
 import type { NativeMembershipRecord, NativeReplicaInvoke, NativeReplicaReply } from "../../../../shared/native-replica.d.ts";
 import { attachNativeLocalStore, nativeLocalStoreFailure } from "./local-store.ts";
 import type { NativeLocalStore } from "./local-store.ts";
-import { journalHoldsUnsentEdits } from "./replica-journal.ts";
 import { sharedScriptKey } from "../../../../shared/shared-script.ts";
 import type { SharedScriptCatalogueEntry } from "../../../../shared/shared-script.ts";
 
@@ -110,17 +109,16 @@ export function createDesktopNativeLocalStore(invoke: NativeReplicaInvoke,
         }
       } catch (error) { return nativeLocalStoreFailure(error); }
     },
-    async unsent(name) {
+    async journal(name) {
       try {
         const reply = await invoke(["read-journal", name]);
-        if (reply.kind === "failed") return reply;
-        if (reply.kind !== "journal") throw new Error("Unexpected native replica journal result");
-        return { kind: "read", unsent: journalHoldsUnsentEdits(reply.bytes) };
+        if (reply.kind === "failed" || reply.kind === "journal") return reply;
+        throw new Error("Unexpected native replica journal result");
       } catch (error) { return nativeLocalStoreFailure(error); }
     },
-    async delete(name) {
+    async delete(name, unchangedSince) {
       try {
-        const reply = await invoke(["delete", name]);
+        const reply = await invoke(unchangedSince === undefined ? ["delete", name] : ["delete", name, unchangedSince]);
         if (reply.kind === "stored" || reply.kind === "failed") return reply;
         throw new Error("Unexpected native replica delete result");
       } catch (error) { return nativeLocalStoreFailure(error); }

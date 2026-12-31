@@ -18,11 +18,16 @@ function mount(t: test.TestContext, first: AccountScriptsView | null) {
   let next = first, loads = 0, changes = 0, shown = true, accountChanged = () => {};
   const { notices, shown: said } = fakeNotices();
   const asked: string[] = [], calls: string[] = [];
-  const answers = { copy: "sent" as "sent" | "unsent" | "open" | "failed", removed: true, left: "left" as "left" | "offline" | "failed", confirmed: true };
+  const answers = { copy: "sent" as "sent" | "unsent" | "open" | "failed", standing: "listed" as "listed" | "gone" | "unknown", removed: true, left: "left" as "left" | "offline" | "failed", confirmed: true };
   const section = createAccountScripts({ main, shown: () => shown, changed: () => { changes++; },
     notices, confirm: message => { asked.push(message); return answers.confirmed; }, source: {
-    copyState: async key => { calls.push("check " + key); return answers.copy; },
-    removeCopy: async key => { calls.push("remove " + key); return answers.removed; },
+    async checkCopy(key) {
+      calls.push("check " + key);
+      const { copy } = answers;
+      return copy === "open" || copy === "failed" ? copy
+        : { sent: copy === "sent", remove: async () => { calls.push("remove " + key); return answers.removed; } };
+    },
+    standing: async key => { calls.push("standing " + key); return answers.standing; },
     leave: async key => { calls.push("leave " + key); return answers.left; },
     load: async show => { loads++; show(next); }, join: () => {},
     onAccountChange: listener => { accountChanged = listener; return () => { accountChanged = () => {}; }; }
@@ -122,15 +127,24 @@ test("removing a sent copy asks nothing, and a warning comes first when changes 
   const m = mount(t, { offline: false, scripts: [row("mine"), row("guest", { level: null })] });
   await m.section.refresh();
   let done = await m.choose("mine", "Remove from this device");
-  assert.deepEqual([done.calls, done.asked], [["check mine", "remove mine"], ""]);
+  assert.deepEqual([done.calls, done.asked], [["check mine", "standing mine", "remove mine"], ""]);
   assert.match(done.said, /still in your shared scripts/);
 
   m.answers.copy = "unsent";
   m.answers.confirmed = false;
   done = await m.choose("mine", "Remove from this device");
-  assert.deepEqual([done.calls, done.said], [["check mine"], ""]);
-  assert.match(done.asked, /changes to “mine” are only on this device/);
+  assert.deepEqual([done.calls, done.said], [["check mine", "standing mine"], ""]);
+  assert.match(done.asked, /changes to “mine” may be only on this device/);
   m.answers.copy = "sent";
+  for (const [standing, warning] of [["gone", /not in your account's list/], ["unknown", /Could not check that/]] as const) {
+    m.answers.standing = standing;
+    done = await m.choose("mine", "Remove from this device");
+    assert.deepEqual(done.calls, ["check mine", "standing mine"], "a row from an older list is not proof that the script is still shared");
+    assert.match(done.asked, warning);
+    m.answers.confirmed = true;
+    assert.doesNotMatch((await m.choose("mine", "Remove from this device")).said, /still in your/);
+    m.answers.confirmed = false;
+  }
   done = await m.choose("guest", "Remove from this device");
   assert.deepEqual(done.calls, ["check guest"]);
   assert.match(done.asked, /not in your account's list/);
@@ -156,21 +170,21 @@ test("leaving always asks, deletes the copy only once the membership has ended, 
   const m = mount(t, { offline: false, scripts: [row("edit", { level: "editor" }), row("away", { level: "viewer", openId: null })] });
   await m.section.refresh();
   m.answers.confirmed = false;
-  assert.deepEqual((await m.choose("edit", "Leave script…")).calls, ["check edit"]);
+  assert.deepEqual((await m.choose("edit", "Leave script…")).calls, ["check edit", "standing edit"]);
   m.answers.confirmed = true;
   m.answers.copy = "unsent";
   let done = await m.choose("edit", "Leave script…");
-  assert.deepEqual([done.calls, done.said], [["check edit", "leave edit", "remove edit"], "You left “edit”."]);
-  assert.match(done.asked, /only on this device and will be lost/);
-  for (const [left, said] of [["offline", /have not left/], ["failed", /Could not leave/]] as const) {
+  assert.deepEqual([done.calls, done.said], [["check edit", "standing edit", "leave edit", "remove edit"], "You left “edit”."]);
+  assert.match(done.asked, /may be only on this device, and would be lost/);
+  for (const [left, said] of [["offline", /Could not confirm/], ["failed", /Could not leave/]] as const) {
     m.answers.left = left;
     done = await m.choose("edit", "Leave script…");
-    assert.deepEqual(done.calls, ["check edit", "leave edit"], "the copy stays while the membership does");
+    assert.deepEqual(done.calls, ["check edit", "standing edit", "leave edit"], "the copy stays while the membership does");
     assert.match(done.said, said);
   }
   m.answers.left = "left";
   m.answers.removed = false;
-  assert.match((await m.choose("edit", "Leave script…")).said, /could not be removed/);
+  assert.match((await m.choose("edit", "Leave script…")).said, /still on this device/);
   done = await m.choose("away", "Leave script…");
   assert.deepEqual([done.calls, done.said], [["leave away"], "You left “away”."]);
   assert.doesNotMatch(done.asked, /copy on this device/);
@@ -222,7 +236,7 @@ test("a slower earlier load does not replace a later one, and disposal leaves no
   assert.ok(main);
   const shows: ((view: AccountScriptsView | null) => void)[] = [];
   const section = createAccountScripts({ main, shown: () => true, changed: () => {}, notices: fakeNotices().notices, confirm: () => false, source: {
-    copyState: async () => "failed", removeCopy: async () => false, leave: async () => "failed",
+    checkCopy: async () => "failed", standing: async () => "unknown", leave: async () => "failed",
     load: async show => { shows.push(show); }, join: () => {}, onAccountChange: () => () => {} } });
   await section.refresh();
   await section.refresh();

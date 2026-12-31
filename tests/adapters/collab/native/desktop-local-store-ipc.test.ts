@@ -23,7 +23,7 @@ test("desktop main validates every argument before accepting a replica request",
   const { lease } = opened;
   for (const request of [
     null, { op: "open", name: id }, [], ["initialize", id], ["open"], ["open", id, null],
-    ["delete", id, null], ["delete", false], ["open", ""], ["open", "a".repeat(65)],
+    ["delete", id, "bytes"], ["delete", id, null, null], ["delete", false], ["open", ""], ["open", "a".repeat(65)],
     ["open", "name\n"], ["open", "../outside"], ["open", "a/../b"], ["open", "a/b/c"], ["open", "/name"],
     ["open", "a\\b"], ["open", "c:name"], ["open", "a\0b"], ["close", id, lease, false],
     ["close", id, lease.toUpperCase() + "!"], ["read", id, false, null], ["read", id, lease],

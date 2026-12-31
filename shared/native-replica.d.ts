@@ -14,6 +14,7 @@ export interface NativeMembershipRecord {
 export type NativeReplicaRequest =
   | SharedFileRequest
   | ["open" | "delete" | "focus-shared" | "read-journal", name: string]
+  | ["delete", name: string, unchangedSince: Uint8Array | null]
   | ["note-shared", name: string, entry: SharedScriptCatalogueEntry]
   | ["membership" | "forget" | "read-journal", name: string, lease: string]
   | ["join", name: string, lease: string, record: string | NativeMembershipRecord | null]

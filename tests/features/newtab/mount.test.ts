@@ -110,8 +110,8 @@ function click(action: string) {
   button.dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true }));
 }
 
-const unusedCopies: Pick<NonNullable<NewTabPorts["accountScripts"]>, "copyState" | "removeCopy" | "leave"> =
-  { copyState: async () => "failed", removeCopy: async () => false, leave: async () => "failed" };
+const unusedCopies: Pick<NonNullable<NewTabPorts["accountScripts"]>, "checkCopy" | "standing" | "leave"> =
+  { checkCopy: async () => "failed", standing: async () => "unknown", leave: async () => "failed" };
 
 async function settled() {
   for (let i = 0; i < 8; i++) await Promise.resolve();
