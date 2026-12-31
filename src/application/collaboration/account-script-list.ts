@@ -54,11 +54,12 @@ export function createAccountScriptList({ relay, ask, onThisDevice, saved }: Acc
       show(null);
       return;
     }
-    const device = await onThisDevice().catch(() => []);
+    const device = await onThisDevice().catch(() => null);
+    if (!device) { show(null); return; }
     const kept = saved.read();
     const last = kept && kept.address === at.address && kept.deployment === at.deployment && kept.accountId === status.accountId
       ? kept.scripts : null;
-    if (last) show({ scripts: listed(at.deployment, last, device), offline: false });
+    show(last && { scripts: listed(at.deployment, last, device), offline: false });
     const reply = await ask(at, ["list-scripts"]);
     if (reply.kind === "scripts") {
       saved.write({ address: at.address, deployment: at.deployment, accountId: reply.accountId, scripts: reply.scripts });

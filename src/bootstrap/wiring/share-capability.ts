@@ -8,6 +8,7 @@ import { refreshOpenFileMenu } from "./file-menu-controls.ts";
 import { relayOriginAllowed } from "./relay-address.ts";
 
 const ACCOUNT_SCOPE_KEY = "splitpage-relay-account-scope";
+const ACCOUNT_CHANGED_KEY = "splitpage-relay-account-changed";
 
 export function rememberedAccountScope(): ShareHostScope | null {
   try {
@@ -55,7 +56,17 @@ export function shareCapability() {
 
 const accountListeners: (() => void)[] = [];
 
-export function onRelayAccountChange(listener: () => void): () => void { return addListener(accountListeners, listener); }
+export function onRelayAccountChange(listener: () => void): () => void {
+  const elsewhere = (event: StorageEvent) => { if (event.key === ACCOUNT_CHANGED_KEY) listener(); };
+  window.addEventListener("storage", elsewhere);
+  const stop = addListener(accountListeners, listener);
+  return () => { stop(); window.removeEventListener("storage", elsewhere); };
+}
+
+export function announceRelayAccountChange(): void {
+  try { localStorage.setItem(ACCOUNT_CHANGED_KEY, crypto.randomUUID()); } catch { }
+  noteRelayAccountChange();
+}
 
 export function noteRelayAccountChange(): void {
   for (const listener of [...accountListeners]) listener();

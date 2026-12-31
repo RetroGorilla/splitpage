@@ -4,6 +4,7 @@ import { formatDuration } from "../../core/production/timing.ts";
 import { DEFAULT_WPM } from "../../core/document/timing.ts";
 import { SCHEMA_VERSION } from "../../core/document/fields.ts";
 import { createAccountScripts } from "./account-scripts.ts";
+import { drawRows } from "./rows.ts";
 import { formatRecentWhen } from "./recent-when.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
 import { NO_DESTINATION } from "../../application/transitions/ports.ts";
@@ -260,16 +261,16 @@ function renderRecents(all: RecentEntry[]) {
   const heading = document.getElementById("newtab-recents-label");
   if (heading) heading.textContent = browser?.heading ?? (listed ? "Recent on this computer" : "Recent");
   if (!entries.length) {
-    list.innerHTML = '<div class="newtab-recents-empty">Nothing yet — what you open shows up here.</div>';
+    drawRows(list, '<div class="newtab-recents-empty">Nothing yet — what you open shows up here.</div>');
     return;
   }
-  list.innerHTML = (browser ? '<p class="newtab-recent-meta">' + escapeHtml(browser.storageNotice) + '</p>' : '') +
+  drawRows(list, (browser ? '<p class="newtab-recent-meta">' + escapeHtml(browser.storageNotice) + '</p>' : '') +
     entries.map(function (r) {
     const when = formatRecentWhen(r.at);
     const title = r.title || r.name;
     return '<div class="newtab-recent">' +
       '<button type="button" class="newtab-recent-open" data-newtab-action="open-recent" ' +
-        'data-file-id="' + escapeHtml(r.fileId) + '" title="' + escapeHtml(r.name) + '"' + (r.shared ? ' data-shared' : '') + '>' +
+        'data-row="' + escapeHtml(r.fileId) + '" data-file-id="' + escapeHtml(r.fileId) + '" title="' + escapeHtml(r.name) + '"' + (r.shared ? ' data-shared' : '') + '>' +
         '<svg class="nt-icon newtab-recent-icon" aria-hidden="true"><use href="#i-file"/></svg>' +
         '<span class="newtab-recent-text">' +
           '<span class="newtab-recent-title">' + escapeHtml(title) + '</span>' +
@@ -283,7 +284,7 @@ function renderRecents(all: RecentEntry[]) {
         'aria-label="Forget ' + escapeHtml(title) + '">' +
         '<svg class="nt-icon" aria-hidden="true"><use href="#i-close"/></svg></button>') +
     '</div>';
-  }).join("");
+  }).join(""));
 }
 
 async function refreshRecents() {
@@ -329,11 +330,22 @@ async function forgetRecent(fileId: string | null) {
   renderRecents(Array.isArray(entries) ? entries as RecentEntry[] : []);
 }
 
+async function clearFileRecents(): Promise<RecentEntry[]> {
+  let left = recentEntries;
+  for (let file = left.find(entry => !entry.shared); file; file = left.find(entry => !entry.shared)) {
+    const { fileId } = file;
+    const next = await ports.recents.remove(fileId);
+    if (!next || next.some(entry => entry.fileId === fileId)) break;
+    left = next;
+  }
+  return left;
+}
+
 async function clearRecents() {
   const mounted = activeMount;
   if (!recentsSupported() || !ports.recents.canClear()) return;
   let entries;
-  try { entries = await ports.recents.clear(); } catch (e) { return; }
+  try { entries = await (accountList?.showing() ? clearFileRecents() : ports.recents.clear()); } catch (e) { return; }
   if (activeMount !== mounted) return;
   renderRecents(Array.isArray(entries) ? entries as RecentEntry[] : []);
 }

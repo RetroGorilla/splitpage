@@ -19,7 +19,7 @@ import { presence } from "./ports/desktop-presence.ts";
 import { startSettings as mountSettings } from "../../features/settings/settings.ts";
 import type { RelayAccountSettingsPort, SettingsMount, SettingsPorts } from "../../features/settings/ports.ts";
 import { createBrowserRelayAccount } from "../../adapters/collab/native/browser-local-store.ts";
-import { noteRelayAccountChange, rememberAccountScope, rememberedAccountScope } from "./share-capability.ts";
+import { announceRelayAccountChange, noteRelayAccountChange, rememberAccountScope, rememberedAccountScope } from "./share-capability.ts";
 import { owned } from "../../features/routing/owned.ts";
 import { setHideShotBeats } from "./hide-shot.ts";
 import { personSwatchesHtml } from "./title-chrome.ts";
@@ -44,7 +44,10 @@ function accountControls(): RelayAccountSettingsPort | undefined {
   return {
     async invoke(address, deployment, operation) {
       try { return await client(address, deployment, operation); }
-      finally { if (operation[0] === "enrol" || operation[0] === "sign-out" || operation[0] === "status") noteRelayAccountChange(); }
+      finally {
+        if (operation[0] === "enrol" || operation[0] === "sign-out") announceRelayAccountChange();
+        else if (operation[0] === "status") noteRelayAccountChange();
+      }
     },
     deviceLabel: bridge ? "Desktop" : "Browser",
     takeInitialLink() {
@@ -57,7 +60,7 @@ function accountControls(): RelayAccountSettingsPort | undefined {
     remembered: rememberedAccountScope,
     remember(scope) {
       rememberAccountScope(scope);
-      noteRelayAccountChange();
+      announceRelayAccountChange();
     }
   };
 }

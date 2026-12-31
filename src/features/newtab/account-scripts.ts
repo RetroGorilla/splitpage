@@ -2,6 +2,7 @@ import type { AccountScriptRow, AccountScriptsPort, AccountScriptsView } from ".
 import { escapeHtml } from "../../core/document/text-policy.ts";
 import { addListener } from "../common/listeners.ts";
 import { formatRecentWhen } from "./recent-when.ts";
+import { drawRows } from "./rows.ts";
 
 const ROLES = { owner: "", editor: "Editor", viewer: "Viewer" };
 
@@ -10,7 +11,7 @@ function rowHtml(row: AccountScriptRow, offline: boolean): string {
   const away = offline && row.openId === null;
   const note = away ? "Needs a connection" : row.level === null ? "Only on this device" : ROLES[row.level];
   const when = row.at === null ? "" : formatRecentWhen(row.at);
-  return '<div class="newtab-recent"><button type="button" class="newtab-recent-open" ' +
+  return '<div class="newtab-recent"><button type="button" class="newtab-recent-open" data-row="' + escapeHtml(row.key) + '" ' +
     (away ? 'aria-disabled="true"' : row.openId === null
       ? 'data-newtab-action="join-account-script" data-script="' + escapeHtml(row.key) + '"'
       : 'data-newtab-action="open-recent" data-shared data-file-id="' + escapeHtml(row.openId) + '"') + '>' +
@@ -29,7 +30,7 @@ export function createAccountScripts({ source, main, shown, changed }: {
   main.insertAdjacentHTML("afterbegin", '<section class="newtab-recents" id="newtab-shared" aria-labelledby="newtab-shared-label" hidden>' +
     '<div class="newtab-recents-head"><h3 class="newtab-label" id="newtab-shared-label">Shared scripts</h3>' +
     '<input type="search" class="newtab-shared-search" id="newtab-shared-search" placeholder="Search" aria-label="Search shared scripts"></div>' +
-    '<p class="newtab-shared-note" id="newtab-shared-note" role="status" hidden>Offline. This is the list from your last visit.</p>' +
+    '<p class="newtab-shared-note" id="newtab-shared-note" role="status" hidden></p>' +
     '<div class="newtab-recents-list" id="newtab-shared-list"></div></section>');
   const section = main.firstElementChild as HTMLElement;
   const search = section.querySelector("input") as HTMLInputElement;
@@ -41,14 +42,16 @@ export function createAccountScripts({ source, main, shown, changed }: {
   function draw() {
     section.hidden = !view;
     main.classList.toggle("has-shared", !!view);
-    if (!view) { list.innerHTML = ""; return; }
+    if (!view) { drawRows(list, ""); return; }
     const { scripts, offline } = view;
-    note.hidden = !offline;
     search.hidden = !scripts.length;
     const wanted = search.value.trim().toLowerCase();
     const found = scripts.filter(row => (row.title || "Untitled Script").toLowerCase().includes(wanted));
-    list.innerHTML = found.map(row => rowHtml(row, offline)).join("") || '<div class="newtab-recents-empty">' +
-      (scripts.length ? "No shared scripts match." : "Nothing shared yet. Scripts you share or join show up here.") + '</div>';
+    const said = scripts.length && !found.length ? "No shared scripts match." : offline ? "Offline. This is the list from your last visit." : "";
+    if (note.textContent !== said) note.textContent = said;
+    note.hidden = !said;
+    drawRows(list, scripts.length ? found.map(row => rowHtml(row, offline)).join("") :
+      '<div class="newtab-recents-empty">Nothing shared yet. Scripts you share or join show up here.</div>');
   }
 
   async function refresh() {

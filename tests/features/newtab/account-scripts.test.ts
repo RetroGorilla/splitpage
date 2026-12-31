@@ -72,6 +72,28 @@ test("search narrows by title, survives a refresh, and clears before anything el
   assert.equal(m.section.clearSearch(box), false);
 });
 
+test("a refresh keeps the focused row, and rows that did not change are not rebuilt", async t => {
+  const m = mount(t, { offline: false, scripts: [row("one"), row("two", { openId: null })] });
+  await m.section.refresh();
+  const two = m.main.querySelectorAll<HTMLElement>("#newtab-shared-list button")[1];
+  two?.focus();
+  await m.section.refresh();
+  assert.equal(win.document.activeElement, two);
+  m.answer({ offline: false, scripts: [row("three"), row("two")] });
+  await m.section.refresh();
+  assert.equal(win.document.activeElement?.getAttribute("data-file-id"), "shared:two");
+});
+
+test("coming back online or back to the page refreshes a visible list", async t => {
+  const m = mount(t, { offline: false, scripts: [] });
+  win.dispatchEvent(new win.Event("online"));
+  win.document.dispatchEvent(new win.Event("visibilitychange"));
+  assert.equal(m.loads(), 2);
+  m.hide();
+  win.dispatchEvent(new win.Event("online"));
+  assert.equal(m.loads(), 2);
+});
+
 test("an account change refreshes a visible list, and signing out takes the section away", async t => {
   const m = mount(t, { offline: false, scripts: [] });
   await m.section.refresh();
