@@ -408,11 +408,25 @@
   transition: opacity var(--dur-fast) var(--ease-standard);
 }
 .newtab-recent:hover .newtab-recent-forget,
-.newtab-recent:focus-within .newtab-recent-forget { opacity: 1; }
+.newtab-recent:focus-within .newtab-recent-forget,
+.newtab-recent-forget[aria-expanded="true"] { opacity: 1; }
 @media (hover: none) {
   .newtab-recent-forget { opacity: 1; }
 }
 .newtab-recent-forget:hover { color: var(--text); background: var(--hover); }
+.newtab-menu {
+  position: fixed; z-index: 5; min-width: 200px; padding: var(--space-4);
+  background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: var(--radius-md);
+  box-shadow: var(--shadow);
+}
+.newtab-menu button {
+  display: block; width: 100%; min-height: 36px; padding: 0 var(--space-10);
+  border: 0; border-radius: var(--radius-sm); background: none; color: var(--text);
+  font-family: var(--font-body); font-size: 14px; line-height: 20px; text-align: left; white-space: nowrap;
+  cursor: pointer;
+}
+.newtab-menu button:hover, .newtab-menu button:focus-visible { background: var(--hover); outline: none; }
+.newtab-menu button.danger { color: var(--danger); }
 .newtab-shared-search {
   width: 180px; min-width: 0; height: 32px; padding: 0 var(--space-10);
   border: 1px solid var(--border-strong); border-radius: var(--radius-sm);

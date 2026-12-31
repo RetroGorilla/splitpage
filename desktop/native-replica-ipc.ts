@@ -61,7 +61,7 @@ function isRequest(value: unknown, readNativeMembership: typeof ReadNativeMember
   if (!Array.isArray(value)) return false;
   const [op, name, lease, through, checkpoint, bytes, journal]: unknown[] = value;
   if (typeof name !== "string" || !SCRIPT_ID.test(name)) return false;
-  if (op === "open" || op === "delete") return value.length === 2;
+  if (op === "open" || op === "delete" || (op === "read-journal" && value.length === 2)) return value.length === 2;
   if (typeof lease !== "string" || !LEASE_ID.test(lease)) return false;
   if (op === "join") return value.length === 4 && (through === null || readNativeMembership(through) !== null);
   if (op === "membership" || op === "forget" || op === "close" || op === "read-journal") return value.length === 3;
@@ -155,6 +155,7 @@ function createNativeReplicaIpc(userData: string, readNativeMembership: typeof R
   async function handle(owner: Renderer, request: unknown,
     manage?: (record: NativeMembershipRecord) => Promise<NativeMembershipRecord>, catalogue?: {
     readonly note: (name: string, entry: unknown) => Promise<boolean>;
+    readonly attached: (name: string) => boolean;
     readonly forgot: (name: string) => Promise<void>;
     readonly detached: (name: string) => Promise<boolean>;
     readonly focus: (name: string, leaseOwner?: number) => boolean;
@@ -193,8 +194,12 @@ function createNativeReplicaIpc(userData: string, readNativeMembership: typeof R
       if (catalogue?.focus(name, leases.get(name)?.owner.id)) return LOCKED;
       return open(name, owner);
     }
+    if (request[0] === "read-journal" && request.length === 2) {
+      if (leases.has(name) || catalogue?.attached(name)) return LOCKED;
+      return files.readJournal(name).then((bytes): NativeReplicaReply => ({ kind: "journal", bytes }), failure);
+    }
     if (op === "delete") {
-      if (leases.has(name)) return LOCKED;
+      if (leases.has(name) || catalogue?.attached(name)) return LOCKED;
       if (owner.isDestroyed()) return CLOSED;
       leases.set(name, null);
       try { await files.remove(name); await catalogue?.forgot(name); return STORED; }

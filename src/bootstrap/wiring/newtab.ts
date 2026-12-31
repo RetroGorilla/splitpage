@@ -80,6 +80,7 @@ export function mountNewTabFeature(): NewTabMount {
       prepareDocument: (raw) => migrateRows(raw),
       syncIdentity: () => { documentIdentity.syncDocIdentity(); },
       importText: (options) => { importControls()?.openImportModal(options); },
+      confirm: message => window.confirm(message),
       joinItem: joinItem(),
       openFile: () => localFilesOwner().openLocalFile(),
       openDroppedFile: (file) => localFilesOwner().openDroppedFile(file),

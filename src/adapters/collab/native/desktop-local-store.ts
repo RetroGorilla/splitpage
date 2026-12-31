@@ -1,6 +1,7 @@
 import type { NativeMembershipRecord, NativeReplicaInvoke, NativeReplicaReply } from "../../../../shared/native-replica.d.ts";
 import { attachNativeLocalStore, nativeLocalStoreFailure } from "./local-store.ts";
 import type { NativeLocalStore } from "./local-store.ts";
+import { journalHoldsUnsentEdits } from "./replica-journal.ts";
 import { sharedScriptKey } from "../../../../shared/shared-script.ts";
 import type { SharedScriptCatalogueEntry } from "../../../../shared/shared-script.ts";
 
@@ -107,6 +108,14 @@ export function createDesktopNativeLocalStore(invoke: NativeReplicaInvoke,
           await release().catch(() => {});
           return nativeLocalStoreFailure(error);
         }
+      } catch (error) { return nativeLocalStoreFailure(error); }
+    },
+    async unsent(name) {
+      try {
+        const reply = await invoke(["read-journal", name]);
+        if (reply.kind === "failed") return reply;
+        if (reply.kind !== "journal") throw new Error("Unexpected native replica journal result");
+        return { kind: "read", unsent: journalHoldsUnsentEdits(reply.bytes) };
       } catch (error) { return nativeLocalStoreFailure(error); }
     },
     async delete(name) {

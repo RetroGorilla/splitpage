@@ -240,6 +240,25 @@ test("desktop refuses the plaintext keystore before consuming a code", async t =
   assert.deepEqual(calls, []);
 });
 
+test("leaving a script tells a member who left from an owner, an older relay and a refused device", async () => {
+  const failed = reason => ({ kind: "failed", reason });
+  for (const [status, expected] of [[204, { kind: "left" }], [409, failed("refused")], [404, failed("refused")], [200, failed("refused")],
+    [401, failed("revoked")], [403, failed("revoked")], [503, failed("unreachable")]]) {
+    const client = account.createRelayAccountClient({ read: () => ({ ...metadata, token: deviceToken }), save() {}, erase() {} }, {
+      parse: value => new URL(value), timeout: () => globalThis.AbortSignal.timeout(1000),
+      async request(target, init) {
+        if (init.method === "HEAD") return new globalThis.Response(null, { headers: { "Splitpage-Deployment": deployment } });
+        assert.deepEqual([target, init.method, init.headers.Authorization], [address + "/api/accounts/account/scripts/script", "DELETE", `Bearer ${deviceToken}`]);
+        return new globalThis.Response(null, { status });
+      }
+    });
+    assert.deepEqual(await client(address, deployment, ["leave", "script"]), expected, String(status));
+    for (const invalid of [["leave"], ["leave", "a/b"], ["leave", "script", deviceToken]]) {
+      assert.deepEqual(await client(address, deployment, invalid), failed("invalid"));
+    }
+  }
+});
+
 test("a script list accepts only well-formed rows and tells an older relay from a refused device", async () => {
   const row = { scriptId: "script", title: "Pilot", level: "viewer", editedAt: null };
   const json = body => globalThis.Response.json(body);

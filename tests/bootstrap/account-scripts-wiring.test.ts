@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { accountScripts, wireAccountScriptJoin } from "../../src/bootstrap/wiring/ports/account-scripts.ts";
 import { announceRelayAccountChange, rememberAccountScope } from "../../src/bootstrap/wiring/share-capability.ts";
 import { restoreDesktop, useDesktopForTest } from "../../src/adapters/desktop/desktop-port.ts";
+import { encodeNativePendingEdits } from "../../src/adapters/collab/native/pending-edits.ts";
+import type { NativeReplicaReply, NativeReplicaRequest } from "../../shared/native-replica.d.ts";
 import type { AccountScriptsView } from "../../src/features/newtab/ports.ts";
 import type { RelayAccountOperation, RelayAccountReply } from "../../shared/relay-account-contract.d.ts";
 
@@ -32,6 +34,53 @@ test("on desktop, the scripts kept on this computer open through Recent's own id
   accountScripts.join("home/away");
   accountScripts.join("not a script");
   assert.deepEqual(joined, [{ deployment: "home", script: "away" }]);
+});
+
+test("leaving asks the account's own relay, and the saved list forgets the script at once", async t => {
+  t.after(() => { restoreDesktop(); localStorage.clear(); });
+  rememberAccountScope({ address: "https://relay.example", deployment: "home" });
+  const scripts = [{ scriptId: "one", title: "One", level: "editor" as const, editedAt: 9 }, { scriptId: "two", title: "Two", level: "owner" as const, editedAt: 5 }];
+  const asked: unknown[] = [];
+  let leaving: RelayAccountReply = { kind: "failed", reason: "unreachable" };
+  useDesktopForTest({
+    listSharedScripts: async () => [],
+    relayAccount: async (_address: string, _deployment: string, operation: RelayAccountOperation): Promise<RelayAccountReply> => {
+      if (operation[0] === "status") return { kind: "signed-in", accountId: "me", displayName: "Me", deviceId: "d" };
+      if (operation[0] === "list-scripts") return { kind: "scripts", accountId: "me", scripts };
+      asked.push(operation);
+      return leaving;
+    }
+  });
+  await accountScripts.load(() => {});
+  assert.equal(await accountScripts.leave("elsewhere/one"), "failed");
+  assert.deepEqual(asked, [], "another relay's script is never asked about here");
+  assert.equal(await accountScripts.leave("home/one"), "offline");
+  leaving = { kind: "failed", reason: "refused" };
+  assert.equal(await accountScripts.leave("home/one"), "failed");
+  leaving = { kind: "left" };
+  assert.equal(await accountScripts.leave("home/one"), "left");
+  assert.deepEqual(asked, Array(3).fill(["leave", "one"]));
+  const shown: (string[] | undefined)[] = [];
+  await accountScripts.load(view => { shown.push(view?.scripts.map(row => row.key)); });
+  assert.deepEqual(shown[0], ["home/two"]);
+});
+
+test("a desktop copy says whether it is open, sent or unsent before it is deleted", async t => {
+  t.after(() => { restoreDesktop(); });
+  const requests: unknown[] = [];
+  let reply: NativeReplicaReply = { kind: "failed", reason: "locked" };
+  useDesktopForTest({ nativeReplica: async (request: NativeReplicaRequest) => { requests.push(request); return reply; } });
+  assert.equal(await accountScripts.copyState("home/one"), "open");
+  assert.equal(await accountScripts.removeCopy("home/one"), false);
+  reply = { kind: "failed", reason: "io" };
+  assert.equal(await accountScripts.copyState("home/one"), "failed");
+  for (const [unconfirmed, state] of [[true, "unsent"], [false, "sent"]] as const) {
+    reply = { kind: "journal", bytes: encodeNativePendingEdits({ through: 0, entries: [] }, 0, unconfirmed) };
+    assert.equal(await accountScripts.copyState("home/one"), state);
+  }
+  reply = { kind: "stored" };
+  assert.equal(await accountScripts.removeCopy("home/one"), true);
+  assert.deepEqual(requests.at(-1), ["delete", "home/one"]);
 });
 
 test("a list that cannot be stored still shows at once the next time, until the account signs out", async t => {

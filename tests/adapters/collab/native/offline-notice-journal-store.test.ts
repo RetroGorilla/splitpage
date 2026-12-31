@@ -327,7 +327,9 @@ for (const kind of ["browser", "desktop"] as const) {
     };
     const reopened = async () => {
       const again = await open(), unconfirmed = again.store.unconfirmed();
+      assert.deepEqual(await backend.restart().unsent(name), kind === "browser" ? { kind: "failed", reason: "locked" } : { kind: "read", unsent: unconfirmed ?? false });
       await again.close();
+      assert.deepEqual(await backend.restart().unsent(name), { kind: "read", unsent: unconfirmed ?? false });
       return unconfirmed;
     };
 
@@ -390,6 +392,11 @@ for (const kind of ["browser", "desktop"] as const) {
     };
     await backend.writeRawJournal(name, encodeNativePendingEdits(data));
     assert.deepEqual(await read(), [undefined, true, "typed alpha"]);
+    await backend.writeRawJournal(name, encodeNativePendingEdits(data));
+    assert.deepEqual(await backend.restart().unsent(name), { kind: "read", unsent: true }, "an older copy's own edits count");
+    await backend.writeRawJournal(name, new TextEncoder().encode("not json"));
+    assert.deepEqual(await backend.restart().unsent(name), { kind: "read", unsent: true }, "an unreadable answer is never taken as sent");
+    assert.deepEqual(await backend.restart().unsent(name + "-missing"), { kind: "read", unsent: false });
     await backend.writeRawJournal(name, new TextEncoder().encode(JSON.stringify({ version: 1, data: { through: -1, entries: [] }, unconfirmed: true })));
     assert.deepEqual(await read(), [true, false, "typed alpha"]);
     assert.deepEqual(decodeNativePendingEdits(encodeNativePendingEdits(data, 3, true)), data, "the version and the edits read as they did");

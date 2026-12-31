@@ -2449,6 +2449,7 @@ function nativeReplicaForDevice(sender: Electron.WebContents, request: unknown,
   });
   return handleReplica(sender, request, manage, COLLAB_UI && tab ? {
     focus: (name, leaseOwner) => focusSharedTab(name, tab, leaseOwner),
+    attached: name => !!sharedTab(name),
     async note(name, raw) {
       const entry = readSharedScriptCatalogueEntry(raw);
       if (!entry || sharedScriptKey(entry) !== name || focusSharedTab(name, tab)) return false;
@@ -2473,12 +2474,7 @@ function nativeReplicaForDevice(sender: Electron.WebContents, request: unknown,
     },
     async forgot(name) {
       if (fileCopies && !await fileCopies.releaseOrphan(name)) throw new Error("Could not remove the file copy record.");
-      const written = await desktopState.write(current => {
-        if (!current.sharedScripts?.some(entry => sharedScriptKey(entry) === name)) return current;
-        current.sharedScripts = current.sharedScripts.filter(entry => sharedScriptKey(entry) !== name);
-        return current;
-      });
-      if (!written) throw new Error("Could not remove the shared script from Recent.");
+      if (!await recents.forgetShared(name)) throw new Error("Could not remove the shared script from Recent.");
     },
     detached: name => departureStored(tab, name, () => detachSharedTab(tab), persistShellState)
   } : undefined);

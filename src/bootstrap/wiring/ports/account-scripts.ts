@@ -1,3 +1,5 @@
+import { createBrowserNativeLocalStore } from "../../../adapters/collab/native/browser-local-store.ts";
+import { createDesktopNativeLocalStore } from "../../../adapters/collab/native/desktop-local-store.ts";
 import { desktopPort } from "../../../adapters/desktop/desktop-port.ts";
 import { createAccountScriptList } from "../../../application/collaboration/account-script-list.ts";
 import type { AccountScriptListPorts, SavedAccountScripts } from "../../../application/collaboration/account-script-list.ts";
@@ -37,6 +39,11 @@ const listPorts: AccountScriptListPorts = {
   }
 };
 
+function localCopies() {
+  const desktop = desktopPort();
+  return desktop ? createDesktopNativeLocalStore(desktop.nativeReplica) : createBrowserNativeLocalStore();
+}
+
 let join: ((ids: SharedScriptIdentity) => void) | undefined;
 
 export function wireAccountScriptJoin(open: typeof join): void { join = open; }
@@ -51,6 +58,22 @@ export const accountScripts: AccountScriptsPort = {
     const [deployment, script] = key.split("/");
     const ids = readSharedScriptIdentity({ deployment, script });
     if (ids && !loadForScript(key)) join?.(ids);
+  },
+  async copyState(key) {
+    const copy = await localCopies().unsent(key);
+    return copy.kind === "read" ? copy.unsent ? "unsent" : "sent" : copy.reason === "locked" ? "open" : "failed";
+  },
+  removeCopy: async key => (await localCopies().delete(key)).kind === "stored",
+  async leave(key) {
+    const [deployment, script] = key.split("/"), scope = rememberedAccountScope();
+    if (!script || !scope || scope.deployment !== deployment) return "failed";
+    const reply = await listPorts.ask(scope, ["leave", script]);
+    if (reply.kind !== "left") return reply.kind === "failed" && reply.reason === "unreachable" ? "offline" : "failed";
+    const saved = readSaved();
+    if (saved && saved.deployment === deployment) {
+      listPorts.saved.write({ ...saved, scripts: saved.scripts.filter(item => item.scriptId !== script) });
+    }
+    return "left";
   },
   onAccountChange: onRelayAccountChange
 };

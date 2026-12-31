@@ -102,6 +102,14 @@ function createRecents({ store, pathKey, fileIds, shared }: {
     });
   }
 
+  function forgetShared(name: string) {
+    return store.write(current => {
+      if (!shared || !current.sharedScripts?.some(entry => shared(entry) === name)) return current;
+      current.sharedScripts = current.sharedScripts.filter(entry => shared(entry) !== name);
+      return current;
+    });
+  }
+
   function forRenderer(): DesktopWireRecent[] {
     const files = recentDocuments.map((r) => ({
       fileId: fileIdForPath(r.absPath),
@@ -129,7 +137,7 @@ function createRecents({ store, pathKey, fileIds, shared }: {
     return store.write((current) => { current.lastSavedFolder = path.dirname(absPath); return current; });
   }
 
-  return { load, persist, note, removeByFileId, clear, forRenderer, list, lastSavedFolder, noteSaved, findSharedRecent, hideSharedRecents, sharedOnComputer };
+  return { load, persist, note, removeByFileId, clear, forRenderer, list, lastSavedFolder, noteSaved, findSharedRecent, hideSharedRecents, forgetShared, sharedOnComputer };
 }
 
 export type { createRecents };

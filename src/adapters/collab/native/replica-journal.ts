@@ -29,6 +29,14 @@ function markedUnconfirmed(raw: Uint8Array | null): Uint8Array | undefined {
   return encodeNativePendingEdits(data, lastRestore, true);
 }
 
+export function journalHoldsUnsentEdits(raw: Uint8Array | null): boolean {
+  if (!raw) return false;
+  try {
+    const saved = readNativeReplicaJournal(raw);
+    return saved.unconfirmed ?? saved.decodeEdits().entries.length > 0;
+  } catch { return true; }
+}
+
 export function createReplicaJournal(pendingEdits: () => PendingEdits, queueWrite: () => void) {
   let storedRestore = 0;
   let unconfirmed: boolean | undefined;

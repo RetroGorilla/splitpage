@@ -7,6 +7,7 @@ import { readSharedScriptCatalogueEntry, sharedScriptKey } from "../../../../sha
 import type { SharedScriptCatalogueStorage } from "../../../application/collaboration/shared-script-catalogue.ts";
 import { attachNativeLocalStore, deferred, nativeLocalStoreFailure } from "./local-store.ts";
 import type { NativeLocalStore, NativeLocalStoreFailure, NativeLocalStoreOpen, NativeReplicaConnection } from "./local-store.ts";
+import { journalHoldsUnsentEdits } from "./replica-journal.ts";
 
 const DATABASE = "splitpage-native-replica-log";
 const DATABASE_VERSION = 4;
@@ -316,7 +317,7 @@ export function createBrowserNativeLocalStore(ports: BrowserLocalStorePorts = {
   indexedDB: globalThis.indexedDB, locks: globalThis.navigator?.locks, storage: globalThis.navigator?.storage
 }): NativeLocalStore {
   const { indexedDB, locks, storage, manage } = ports;
-  async function useDatabase<T extends NativeLocalStoreOpen | { readonly kind: "stored" }>(
+  async function useDatabase<T extends NativeLocalStoreOpen | { readonly kind: "stored" | "read" }>(
     name: string, use: (database: IDBDatabase, release: () => Promise<void>) => Promise<T>
   ): Promise<T | NativeLocalStoreFailure> {
     if (!indexedDB || !locks) return { kind: "failed", reason: "unavailable" };
@@ -340,6 +341,8 @@ export function createBrowserNativeLocalStore(ports: BrowserLocalStorePorts = {
   return {
     open: (name, options) => useDatabase(name, (database, release) =>
       attachNativeLocalStore(connectionFor(database, name, release, storage, manage), options)),
+    unsent: name => useDatabase(name, async database =>
+      ({ kind: "read", unsent: journalHoldsUnsentEdits(await readJournal(database, name)) } as const)),
     delete: name => useDatabase(name, async database => {
       await erase(database, name);
       return { kind: "stored" } as const;

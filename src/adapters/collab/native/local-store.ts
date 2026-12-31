@@ -60,6 +60,7 @@ export type NativeLocalStoreOpen = NativeLocalStoreFailure | {
 };
 
 export interface NativeLocalStore {
+  readonly unsent: (name: string) => Promise<{ readonly kind: "read"; readonly unsent: boolean } | NativeLocalStoreFailure>;
   readonly open: (name: string, options: NativeSessionOptions) => Promise<NativeLocalStoreOpen>;
   readonly delete: (name: string) => Promise<{ readonly kind: "stored" } | NativeLocalStoreFailure>;
 }

@@ -1,8 +1,9 @@
-import type { AccountScriptRow, AccountScriptsPort, AccountScriptsView } from "./ports.ts";
+import type { AccountScriptRow, AccountScriptsPort, AccountScriptsView, NewTabPorts } from "./ports.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
 import { addListener } from "../common/listeners.ts";
 import { formatRecentWhen } from "./recent-when.ts";
 import { drawRows } from "./rows.ts";
+import { createScriptMenu, scriptMenuItems } from "./script-menu.ts";
 
 const ROLES = { owner: "", editor: "Editor", viewer: "Viewer" };
 
@@ -18,10 +19,13 @@ function rowHtml(row: AccountScriptRow, offline: boolean): string {
     '<svg class="nt-icon newtab-recent-icon" aria-hidden="true"><use href="#i-file"/></svg>' +
     '<span class="newtab-recent-text"><span class="newtab-recent-title">' + escapeHtml(title) + '</span>' +
     (note ? '<span class="newtab-shared-meta">' + note + '</span>' : "") + '</span>' +
-    (when ? '<span class="newtab-recent-when">' + escapeHtml(when) + '</span>' : "") + '</button></div>';
+    (when ? '<span class="newtab-recent-when">' + escapeHtml(when) + '</span>' : "") + '</button>' +
+    (scriptMenuItems(row, offline).length ? '<button type="button" class="newtab-recent-forget" data-script-menu="' + escapeHtml(row.key) + '" ' +
+      'data-row="menu:' + escapeHtml(row.key) + '" aria-haspopup="menu" aria-expanded="false" title="More" aria-label="More actions for ' +
+      escapeHtml(title) + '"><svg class="nt-icon" aria-hidden="true"><use href="#i-more"/></svg></button>' : "") + '</div>';
 }
 
-export function createAccountScripts({ source, main, shown, changed }: {
+export function createAccountScripts({ source, main, shown, changed, notices, confirm }: Pick<NewTabPorts, "notices" | "confirm"> & {
   readonly source: AccountScriptsPort;
   readonly main: HTMLElement;
   readonly shown: () => boolean;
@@ -38,11 +42,14 @@ export function createAccountScripts({ source, main, shown, changed }: {
   const list = section.querySelector("#newtab-shared-list") as HTMLElement;
   let view: AccountScriptsView | null = null;
   let turn = 0;
+  let disposed = false;
+  const menu = createScriptMenu({ source, section, list, notices, confirm, refresh,
+    row: key => view?.scripts.find(row => row.key === key), offline: () => view?.offline === true });
 
   function draw() {
     section.hidden = !view;
     main.classList.toggle("has-shared", !!view);
-    if (!view) { drawRows(list, ""); return; }
+    if (!view) { drawRows(list, ""); menu.sync(); return; }
     const { scripts, offline } = view;
     search.hidden = !scripts.length;
     const wanted = search.value.trim().toLowerCase();
@@ -51,9 +58,11 @@ export function createAccountScripts({ source, main, shown, changed }: {
     if (note.textContent !== said) note.textContent = said;
     drawRows(list, scripts.length ? found.map(row => rowHtml(row, offline)).join("") :
       '<div class="newtab-recents-empty">Nothing shared yet. Scripts you share or join show up here.</div>');
+    menu.sync();
   }
 
   async function refresh() {
+    if (disposed) return;
     const mine = ++turn;
     await source.load(next => {
       if (mine !== turn) return;
@@ -74,6 +83,7 @@ export function createAccountScripts({ source, main, shown, changed }: {
   return {
     refresh,
     showing: () => view !== null,
+    closeMenu: () => menu.close(true),
     clearSearch(target: EventTarget | null): boolean {
       if (target !== search || !search.value) return false;
       search.value = "";
@@ -81,7 +91,9 @@ export function createAccountScripts({ source, main, shown, changed }: {
       return true;
     },
     dispose() {
+      disposed = true;
       turn++;
+      menu.dispose();
       for (const stop of stops) stop();
       main.classList.remove("has-shared");
       section.remove();
