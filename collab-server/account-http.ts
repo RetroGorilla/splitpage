@@ -4,7 +4,7 @@ import type { relayAccounts } from "./accounts.ts";
 import { managementAuthorizer } from "./management-auth.ts";
 import { readJsonBody, RequestError } from "./request-body.ts";
 
-const ACCOUNT_PATH = /^\/api\/accounts\/([A-Za-z0-9_-]{1,64})(?:\/(?:(enrolments|devices)(?:\/([A-Za-z0-9_-]{1,64})(\/rotate)?)?|(hosting)|(scripts)))?$/;
+const ACCOUNT_PATH = /^\/api\/accounts\/([A-Za-z0-9_-]{1,64})(?:\/(?:(enrolments|devices)(?:\/([A-Za-z0-9_-]{1,64})(\/rotate)?)?|(hosting)|(scripts)(?:\/([A-Za-z0-9_-]{1,128}))?))?$/;
 const SCRIPT_PATH = /^\/api\/scripts\/([A-Za-z0-9_-]{1,128})\/account-(credential|membership|claim)$/;
 const TRANSFER_PATH = /^\/api\/accounts\/([A-Za-z0-9_-]{1,64})\/transfer-offers(?:\/([A-Za-z0-9_-]{1,64})\/(accept|decline))?$/;
 const CREATION_PATH = /^\/api\/creations\/[A-Za-z0-9_-]{1,128}$/;
@@ -17,11 +17,12 @@ export function accountDeviceBearer(request: IncomingMessage): string | undefine
 }
 
 function browserMethod(path: string, parts: readonly (string | undefined)[]): string | undefined {
-  const [accountId, resource, deviceId, rotation, hosting, scriptList] = parts;
+  const [accountId, resource, deviceId, rotation, hosting, scriptList, listedScript] = parts;
   const transfer = TRANSFER_PATH.exec(path);
   if (transfer) return transfer[3] ? "POST" : "GET";
   if (SCRIPT_PATH.test(path) || path === "/api/accounts/enrol") return "POST";
   if (!accountId) return;
+  if (listedScript) return "DELETE";
   if (hosting || scriptList) return "GET";
   if (resource === "enrolments" && !deviceId) return "POST";
   if (resource === "devices") return !deviceId ? "GET" : rotation ? "POST" : "DELETE";
@@ -86,13 +87,13 @@ export function accountRequests(secret: string | undefined, origins: ReadonlySet
     const [, script, scriptResource] = SCRIPT_PATH.exec(path) ?? [];
     const account = ACCOUNT_PATH.exec(path);
     const parts = account?.slice(1) ?? [];
-    const [accountId, resource, deviceId, rotation, hosting, scriptList] = parts;
+    const [accountId, resource, deviceId, rotation, hosting, scriptList, listedScript] = parts;
     const [, recipient, offerId, decision] = TRANSFER_PATH.exec(path) ?? [];
     const method = request.method;
     if (!script && path !== "/api/accounts" && !account && !recipient) return false;
     const reply = (status: number, data?: unknown) => { respond(request, response, status, data); };
     const origin = request.headers.origin;
-    const browserRead = method === "GET" && ((resource === "devices" && !deviceId) || !!hosting || !!scriptList || (!!recipient && !offerId));
+    const browserRead = method === "GET" && ((resource === "devices" && !deviceId) || !!hosting || (!!scriptList && !listedScript) || (!!recipient && !offerId));
     // why: same-origin browser GET requests omit Origin and send only the origin in Referer.
     const sameOriginRead = browserRead && request.headers["sec-fetch-site"] === "same-origin"
       ? URL.parse(request.headers.referer ?? "")?.origin : undefined;
@@ -176,6 +177,15 @@ export function accountRequests(secret: string | undefined, origins: ReadonlySet
         reply(201, accounts.create(label(data.displayName)));
       } else if (path === "/api/accounts" && operator && method === "GET") {
         reply(200, accounts.list());
+      } else if (accountId && listedScript) {
+        if (method !== "DELETE") throw new RequestError(405);
+        const outcome = token ? accounts.leaveScript(token, accountId, listedScript) : undefined;
+        if (!outcome) throw new RequestError(403);
+        if (outcome === "owner") reply(409, { reason: outcome });
+        else {
+          closeRemovedAccess();
+          reply(204);
+        }
       } else if (accountId && scriptList) {
         const scripts = token ? accounts.scripts(token, accountId) : undefined;
         if (!scripts) throw new RequestError(403);
