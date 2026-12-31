@@ -7,14 +7,16 @@ import { join } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import type { TestContext } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import type { SharingChange, SharingPeople } from "../../../../shared/collaboration-sharing.ts";
 import { WebSocket } from "ws";
 import { tokenHash } from "../../../../collab-server/access.ts";
+import type { AccountScript } from "../../../../collab-server/account-scripts.ts";
 import { backupRelay, restoreRelay, verifyCopy } from "../../../../collab-server/backup.ts";
 import { runOwnerCommand } from "../../../../collab-server/owner-command.ts";
 import { DB_NAME, openWriter, verifyDatabase } from "../../../../collab-server/storage.ts";
 import {
-  appendText, contentHash, NAME, ORIGIN, removeAccountSchema, removeMembershipSchema, serverHarness, socketAuth, storedText
+  appendText, contentHash, NAME, ORIGIN, removeAccountSchema, removeMembershipSchema, serverHarness, socketAuth, status, storedText
 } from "./server-harness.ts";
 
 interface Enrolled {
@@ -454,6 +456,95 @@ test("membership previews leave invitation and device rows unchanged", async t =
   const denied = await preview(script);
   assert.equal(denied.status, 403);
   assert.equal(await denied.text(), "");
+});
+
+test("an account lists the active scripts it owns or is a member of, with current titles and edit times", { timeout: 20_000 }, async t => {
+  const { kit, state, run, port, device, operator, read, createAccount, enrolled, managementSecret } = await fixture(t);
+  const account = await enrolled((await createAccount("Riley")).code);
+  const stranger = await enrolled((await createAccount("Other")).code);
+  const scripts = await Promise.all(Array.from({ length: 5 }, () =>
+    run.createScriptWithCredentials(randomUUID(), state, managementSecret)));
+  const [owned, viewed, unreadable, deleted, unrelated] = scripts;
+  assert.ok(owned?.owner && viewed && unreadable && deleted && unrelated);
+  const share = (script: string, level: "editor" | "viewer" | null) => operator(`scripts/${script}/sharing-people`, "PATCH",
+    ["member", account.accountId, level]);
+  for (const [script, level] of [[viewed.scriptId, "viewer"], [unreadable.scriptId, "editor"], [deleted.scriptId, "editor"]] as const) {
+    assert.equal((await share(script, level)).status, 200);
+  }
+  assert.equal((await operator(`scripts/${deleted.scriptId}`, "DELETE")).status, 204);
+  using db = read(false);
+  db.prepare("UPDATE scripts SET owner_account_id = ? WHERE name = ?").run(account.accountId, owned.scriptId);
+  db.prepare("INSERT INTO script_members VALUES (?, ?, 'viewer', 1, 1)").run(owned.scriptId, account.accountId);
+  db.prepare("UPDATE documents SET state = ? WHERE name = ?").run(Buffer.from([255, 255, 255]), unreadable.scriptId);
+
+  const path = `accounts/${account.accountId}/scripts`;
+  async function list(): Promise<Map<string, AccountScript>> {
+    const response = await device(path, account.token);
+    assert.equal(response.status, 200);
+    return new Map((await response.json() as AccountScript[]).map(script => [script.scriptId, script]));
+  }
+  const first = await list();
+  assert.deepEqual([...first.keys()].sort(), [owned.scriptId, viewed.scriptId, unreadable.scriptId].sort());
+  const initialTitle = first.get(viewed.scriptId)?.title;
+  assert.ok(initialTitle);
+  assert.deepEqual(first.get(owned.scriptId), { scriptId: owned.scriptId, title: initialTitle, level: "owner", editedAt: null });
+  assert.equal(first.get(viewed.scriptId)?.level, "viewer");
+  assert.deepEqual(first.get(unreadable.scriptId), { scriptId: unreadable.scriptId, title: "", level: "editor", editedAt: null });
+
+  const issued = await device(`scripts/${owned.scriptId}/account-credential`, account.token, "POST", {});
+  assert.equal(issued.status, 201);
+  const { token } = await issued.json() as { token: string };
+  async function rename(relayPort: number, title: string) {
+    const copy = kit.copy(relayPort, undefined, owned?.scriptId, token);
+    await kit.until(() => copy.relay.status().firstSyncDone || undefined);
+    const range = copy.session.commands.anchorText({ beat: "", cell: "title" }, 0, copy.session.document().title?.length);
+    assert.equal(range.kind, "anchored");
+    assert.equal(copy.session.commands.replaceTitle(range.range, title).kind, "written");
+    await kit.until(() => copy.pending() === 0 || undefined);
+    return copy;
+  }
+  const started = Date.now();
+  const copy = await rename(port, "New title");
+  assert.equal((await list()).get(owned.scriptId)?.title, "New title");
+  copy.close();
+  await run.stop("clean");
+
+  const relayOrigin = "https://relay.test";
+  const restarted = kit.launch({ SPLITPAGE_MANAGEMENT_SECRET: managementSecret, SPLITPAGE_ALLOWED_ORIGINS: `${ORIGIN},${relayOrigin}` });
+  const saved = await restarted.owner(path, { headers: { Origin: ORIGIN } }, account.token);
+  assert.equal(saved.status, 200);
+  const stored = (await saved.json() as AccountScript[]).find(script => script.scriptId === owned.scriptId);
+  assert.equal(stored?.title, "New title");
+  assert.ok(stored.editedAt !== null && stored.editedAt >= started && stored.editedAt <= Date.now());
+
+  const secondPort = await restarted.port();
+  (await rename(secondPort, "Later title")).close();
+  while ((await status(restarted, managementSecret)).connections.documents) await delay(15, undefined, { signal: t.signal });
+  const sameOrigin = await new Promise<IncomingMessage>((resolve, reject) => {
+    get(`http://127.0.0.1:${secondPort}/api/${path}`, {
+      headers: { Authorization: "Bearer " + account.token, "Sec-Fetch-Site": "same-origin", Referer: relayOrigin + "/" }
+    }, resolve).on("error", reject);
+  });
+  assert.equal(sameOrigin.statusCode, 200);
+  const latest = (JSON.parse((await sameOrigin.toArray()).join("")) as AccountScript[]).find(script => script.scriptId === owned.scriptId);
+  assert.equal(latest?.title, "Later title");
+  assert.ok(latest.editedAt !== null && latest.editedAt > stored.editedAt);
+
+  const again = (init: RequestInit, bearer: string | null) => restarted.owner(path, init, bearer);
+  const headers = { Origin: ORIGIN };
+  for (const bearer of [stranger.token, managementSecret, null]) assert.equal((await again({ headers }, bearer)).status, 403);
+  assert.equal((await again({ headers: { Origin: "https://unlisted.test" } }, account.token)).status, 403);
+  assert.equal((await again({ headers, method: "POST" }, account.token)).status, 405);
+  const preflight = await again({ method: "OPTIONS", headers: { ...headers, "Access-Control-Request-Method": "GET" } }, null);
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get("access-control-allow-methods"), "GET");
+  assert.equal((await restarted.owner(`scripts/${viewed.scriptId}/sharing-people`, {
+    method: "PATCH", body: JSON.stringify(["member", account.accountId, null])
+  }, managementSecret)).status, 200);
+  const remaining = await (await again({ headers }, account.token)).json() as AccountScript[];
+  assert.ok(!remaining.some(script => script.scriptId === viewed.scriptId));
+  assert.equal((await restarted.owner(`accounts/${account.accountId}/devices/${account.deviceId}`, { method: "DELETE" }, managementSecret)).status, 204);
+  assert.equal((await again({ headers }, account.token)).status, 403);
 });
 
 test("member exchange retries preserve saved Viewer access, including randomly issued credentials", async t => {

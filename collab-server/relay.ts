@@ -110,7 +110,7 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
     db = openWriter(directory, previousVersion);
     access = scriptAccess(db, limits.hasConnectedInvitation);
     transfers = ownershipTransfers(db, access);
-    accounts = relayAccounts(db, access, transfers);
+    accounts = relayAccounts(db, access, transfers, name => relay.hocuspocus.documents.get(name));
     pictures = pictureApi(db, directory, access, origins, maxUploadsInFlight, name => relay.hocuspocus.documents.get(name));
     versions = versionStorage(db);
     journal = updateJournal(db);
