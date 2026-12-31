@@ -58,7 +58,7 @@ test("Clear recent leaves shared scripts alone while they show in their own sect
     const mounted = startNewTab({ ...h.ports, recents: { ...h.ports.recents, list: async () => entries,
       remove: async id => { calls.push(id); entries = entries.filter(entry => entry.fileId !== id); return entries; },
       clear: async () => { calls.push("all"); return []; } },
-    accountScripts: { join: () => {}, onAccountChange: () => () => {}, load: async show => { show(listed ? { offline: false, scripts: [] } : null); } } });
+    accountScripts: { ...unusedCopies, join: () => {}, onAccountChange: () => () => {}, load: async show => { show(listed ? { offline: false, scripts: [] } : null); } } });
     try {
       await settled();
       click("clear-recents");
@@ -79,7 +79,7 @@ test("while the account's scripts show, Recent keeps only files, Continue can st
   const mounted = startNewTab({ ...h.ports, entry: fakeEntry(() => refused ? { refused: "buffer-composition" } : null),
     recents: { ...h.ports.recents, list: async () => [
       { shared: true, fileId: "shared:relay/one", name: "One", title: "One", at: 9 }, { fileId: "f1", name: "File.md", title: "File", at: 5 }] },
-    accountScripts: { join: key => { joined.push(key); }, onAccountChange: () => () => {},
+    accountScripts: { ...unusedCopies, join: key => { joined.push(key); }, onAccountChange: () => () => {},
       load: async show => { show({ offline: false, scripts: [{ key: "relay/two", title: "Two", level: "owner", at: 7, openId: null }] }); } } });
   try {
     await settled();
@@ -92,6 +92,10 @@ test("while the account's scripts show, Recent keeps only files, Continue can st
     const search = main.querySelector("input") as HTMLInputElement;
     search.value = "Two";
     const escape = () => search.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    main.querySelector<HTMLElement>("[data-script-menu]")?.click();
+    assert.equal(main.querySelector<HTMLElement>(".newtab-menu")?.hidden, false);
+    escape();
+    assert.deepEqual([main.querySelector<HTMLElement>(".newtab-menu")?.hidden, search.value], [true, "Two"]);
     escape();
     assert.deepEqual([search.value, win.document.getElementById("newtab-page")?.hidden], ["", false]);
     escape();
@@ -105,6 +109,9 @@ function click(action: string) {
   assert.ok(button);
   button.dispatchEvent(new win.MouseEvent("click", { bubbles: true, cancelable: true }));
 }
+
+const unusedCopies: Pick<NonNullable<NewTabPorts["accountScripts"]>, "checkCopy" | "standing" | "leave"> =
+  { checkCopy: async () => "failed", standing: async () => "unknown", leave: async () => "failed" };
 
 async function settled() {
   for (let i = 0; i < 8; i++) await Promise.resolve();
@@ -143,6 +150,7 @@ function harness() {
     } },
     text: { productionReaders: { wordCount: () => 1 } },
     notices: notices.notices,
+    confirm: () => false,
     actions: actions.actions,
     preferences: { defaultWpm: () => 180 },
     saving: { confirmSavedNow: () => { calls.push(["confirmSavedNow"]); } },

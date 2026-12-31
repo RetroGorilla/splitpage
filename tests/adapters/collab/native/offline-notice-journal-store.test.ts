@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { test, type TestContext } from "node:test";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { createBrowserNativeLocalStore } from "../../../../src/adapters/collab/native/browser-local-store.ts";
+import { journalConfirmed } from "../../../../src/adapters/collab/native/replica-journal.ts";
 import { nativeStoreSession } from "../../../../src/adapters/collab/native/local-store.ts";
 import type { NativeLocalStore } from "../../../../src/adapters/collab/native/local-store.ts";
 import {
@@ -325,9 +326,16 @@ for (const kind of ["browser", "desktop"] as const) {
       assert.ok(store);
       return { replica, store, async close() { replica.session.close(); assert.equal((await replica.closed).kind, "stored"); } };
     };
+    const confirmed = async () => {
+      const stored = await backend.restart().journal(name);
+      assert.equal(stored.kind, "journal");
+      return journalConfirmed(stored.bytes);
+    };
     const reopened = async () => {
       const again = await open(), unconfirmed = again.store.unconfirmed();
+      if (kind === "browser") assert.deepEqual(await backend.restart().journal(name), { kind: "failed", reason: "locked" });
       await again.close();
+      assert.equal(await confirmed(), unconfirmed === false, "a closed copy counts as sent only once the relay has said so");
       return unconfirmed;
     };
 
@@ -352,9 +360,9 @@ for (const kind of ["browser", "desktop"] as const) {
       assert.deepEqual([edited.store.unconfirmed(), edited.replica.session.pendingEdits?.hasPending()], [true, false]);
       await edited.close();
       assert.equal(await reopened(), true, change);
-      const confirmed = await open();
-      confirmed.store.noteConfirmed();
-      await confirmed.close();
+      const answered = await open();
+      answered.store.noteConfirmed();
+      await answered.close();
       assert.equal(await reopened(), false, change + ", confirmed");
     }
 
@@ -366,6 +374,22 @@ for (const kind of ["browser", "desktop"] as const) {
     assert.equal((await later.replica.flush()).kind, "stored");
     await later.close();
     assert.equal(await reopened(), true, "typing goes on after the relay's answer");
+
+    const sent = await open();
+    sent.store.noteConfirmed();
+    await sent.close();
+    const checked = await backend.restart().journal(name);
+    assert.equal(checked.kind, "journal");
+    assert.equal(journalConfirmed(checked.bytes), true);
+    const between = await open();
+    between.replica.session.ydoc.getText("outside the beats").insert(0, "late");
+    await between.close();
+    assert.deepEqual(await backend.restart().delete(name, checked.bytes), { kind: "failed", reason: "locked" });
+    assert.equal(await reopened(), true, "a change made after the check is still there");
+    const now = await backend.restart().journal(name);
+    assert.equal(now.kind, "journal");
+    assert.deepEqual(await backend.restart().delete(name, now.bytes), { kind: "stored" });
+    assert.deepEqual(await backend.restart().journal(name), { kind: "journal", bytes: null });
   });
 
   test(`${kind}: a copy stored without that answer opens as before, and an unreadable edit list keeps the answer`, async t => {

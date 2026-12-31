@@ -297,6 +297,13 @@ function createNativeReplicaFiles(userData: string, disk: NativeReplicaFileSyste
     };
   }
 
+  async function readJournal(name: string): Promise<Uint8Array | null> {
+    const file = join(directory(name), "journal");
+    // why: a refused write, as on a full disk, leaves its new file, and the older journal is out of date
+    const bytes = await read(file + ".new") ? null : await read(file);
+    return bytes && new Uint8Array(bytes);
+  }
+
   async function remove(name: string): Promise<void> {
     const dir = directory(name), discarded = dir + ".deleted";
     await disk.rm(discarded, { recursive: true, force: true });
@@ -306,7 +313,7 @@ function createNativeReplicaFiles(userData: string, disk: NativeReplicaFileSyste
     await disk.rm(discarded, { recursive: true, force: true });
   }
 
-  return { open, remove };
+  return { open, readJournal, remove };
 }
 
 export type { createNativeReplicaFiles, NativeReplicaFileSystem };

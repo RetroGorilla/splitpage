@@ -504,6 +504,8 @@ test("a signed-in browser lists its account's scripts on the start screen, opens
   }
   await writeFile(join(kit.directory, "list-enrol.html"), `<!doctype html><a id="enrol" href="${origin}/?enrol#${code}">Enrol</a>`);
   const rows = "document.querySelectorAll('#newtab-shared-list .newtab-recent')";
+  const menuOf = role => "eval Array.from(" + rows + ").find(row=>row.textContent.includes('" + role + "')).querySelector('[data-script-menu]').click();true";
+  const choose = action => "eval document.querySelector('.newtab-menu [data-script-action=" + action + "]').click();true";
   const suite = join(kit.directory, "account-list.txt");
   await writeFile(suite, [
     "open /list-enrol.html", "click #enrol", "wait document.querySelector('#settings-account-enrol:not([aria-disabled=true])')",
@@ -545,11 +547,23 @@ test("a signed-in browser lists its account's scripts on the start screen, opens
     "wait !window.firstPage && document.querySelector('#shared-pill') && !document.querySelector('#join-script-modal')",
     "expect sessionStorage.getItem('splitpage-tab-shared-script')!==sessionStorage.first",
     "expect document.getElementById('newtab-page').hidden",
+    // why: the copy stores the relay's answer a second after it arrives
+    "eval new Promise(done=>setTimeout(()=>done(true),1500))",
     "eval window.secondPage=true;window.__newTab.open();true",
     "wait document.querySelectorAll('#newtab-shared-list [data-newtab-action=open-recent]').length===2",
     "eval Array.from(" + rows + ").find(row=>row.textContent.includes('Editor')).querySelector('button').click();true",
     "wait !window.secondPage && document.querySelector('#shared-pill')",
     "expect sessionStorage.getItem('splitpage-tab-shared-script')===sessionStorage.first",
+    "eval window.confirm=text=>{window.asked=text;return true};window.__newTab.open();true",
+    "wait document.querySelectorAll('#newtab-shared-list [data-newtab-action=open-recent]').length===2",
+    menuOf("Viewer"), "expect document.activeElement.textContent == Remove from this device", "shot shared-list-menu",
+    choose("remove"), "wait document.querySelector('#toast-host').textContent.includes('still in your shared scripts')",
+    "wait document.querySelectorAll('#newtab-shared-list [data-newtab-action=join-account-script]').length===1",
+    "expect window.asked===undefined && " + rows + ".length===2",
+    menuOf("Editor"), choose("leave"), "wait document.querySelector('#toast-host').textContent.includes('open on this device')",
+    "expect window.asked===undefined",
+    menuOf("Viewer"), choose("leave"), "wait " + rows + ".length===1", "expect window.asked.startsWith('Leave')",
+    "expect " + rows + "[0].textContent.includes('Editor')",
     "quit"
   ].join("\n"));
   const result = await exec(process.execPath, [driver, "--script", suite, "--port", "0", "--cdp-port", String(await freePort()),

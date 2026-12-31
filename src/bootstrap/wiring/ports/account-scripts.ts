@@ -1,8 +1,12 @@
+import { createBrowserNativeLocalStore } from "../../../adapters/collab/native/browser-local-store.ts";
+import { createDesktopNativeLocalStore } from "../../../adapters/collab/native/desktop-local-store.ts";
+import { journalConfirmed } from "../../../adapters/collab/native/replica-journal.ts";
 import { desktopPort } from "../../../adapters/desktop/desktop-port.ts";
 import { createAccountScriptList } from "../../../application/collaboration/account-script-list.ts";
 import type { AccountScriptListPorts, SavedAccountScripts } from "../../../application/collaboration/account-script-list.ts";
 import type { AccountScriptsPort } from "../../../features/newtab/ports.ts";
 import { readRelayAccountScripts } from "../../../../shared/relay-account.ts";
+import type { RelayAccountReply } from "../../../../shared/relay-account-contract.d.ts";
 import { readSharedScriptIdentity } from "../../../../shared/shared-script.ts";
 import type { SharedScriptIdentity } from "../../../../shared/shared-script.ts";
 import { onRelayAccountChange, rememberedAccountScope } from "../share-capability.ts";
@@ -37,6 +41,16 @@ const listPorts: AccountScriptListPorts = {
   }
 };
 
+function localCopies() {
+  const desktop = desktopPort();
+  return desktop ? createDesktopNativeLocalStore(desktop.nativeReplica) : createBrowserNativeLocalStore();
+}
+
+async function askAbout(operation: "membership" | "leave", key: string): Promise<RelayAccountReply | null> {
+  const [deployment, script] = key.split("/"), scope = rememberedAccountScope();
+  return script && scope && scope.deployment === deployment ? listPorts.ask(scope, [operation, script]) : null;
+}
+
 let join: ((ids: SharedScriptIdentity) => void) | undefined;
 
 export function wireAccountScriptJoin(open: typeof join): void { join = open; }
@@ -51,6 +65,24 @@ export const accountScripts: AccountScriptsPort = {
     const [deployment, script] = key.split("/");
     const ids = readSharedScriptIdentity({ deployment, script });
     if (ids && !loadForScript(key)) join?.(ids);
+  },
+  async checkCopy(key) {
+    const copies = localCopies(), checked = await copies.journal(key);
+    if (checked.kind === "failed") return checked.reason === "locked" ? "open" : "failed";
+    return { sent: journalConfirmed(checked.bytes), remove: async () => (await copies.delete(key, checked.bytes)).kind === "stored" };
+  },
+  async standing(key) {
+    const reply = await askAbout("membership", key);
+    return reply?.kind === "member" ? "listed" : reply?.kind === "not-member" ? "gone" : "unknown";
+  },
+  async leave(key) {
+    const [deployment, script] = key.split("/"), reply = await askAbout("leave", key);
+    if (reply?.kind !== "left") return reply?.kind === "failed" && reply.reason === "unreachable" ? "offline" : "failed";
+    const saved = readSaved();
+    if (saved && saved.deployment === deployment) {
+      listPorts.saved.write({ ...saved, scripts: saved.scripts.filter(item => item.scriptId !== script) });
+    }
+    return "left";
   },
   onAccountChange: onRelayAccountChange
 };

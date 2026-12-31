@@ -141,7 +141,7 @@ export function accessRemovedMessage(reason: CollaborationPermanentRefusal): str
     return "Your access on this device expired. Re-enter the link password to reconnect.";
   }
   if (reason === "script-deleted" || reason === "script-unknown") {
-    return "This shared script was deleted or is no longer available on the relay. Your copy on this device is still readable — export a copy before leaving.";
+    return "The owner stopped sharing this script, or it is no longer on the relay. Your copy on this device is still readable — export a copy before leaving.";
   }
   if (reason === "unsupported-version") {
     return "This shared script needs a newer version of Splitpage to sync. Your copy on this device is still readable — export a copy before leaving.";

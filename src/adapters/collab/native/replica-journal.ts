@@ -29,6 +29,16 @@ function markedUnconfirmed(raw: Uint8Array | null): Uint8Array | undefined {
   return encodeNativePendingEdits(data, lastRestore, true);
 }
 
+// why: a new share stores no answer until its pictures are up, and an older copy never stored one
+export function journalConfirmed(raw: Uint8Array | null): boolean {
+  try { return !!raw && readNativeReplicaJournal(raw).unconfirmed === false; }
+  catch { return false; }
+}
+
+export function sameJournal(a: Uint8Array | null, b: Uint8Array | null): boolean {
+  return a === b || (!!a && !!b && a.length === b.length && a.every((byte, index) => byte === b[index]));
+}
+
 export function createReplicaJournal(pendingEdits: () => PendingEdits, queueWrite: () => void) {
   let storedRestore = 0;
   let unconfirmed: boolean | undefined;

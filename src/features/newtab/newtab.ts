@@ -89,7 +89,7 @@ function dismissNewTabPage() {
 function onNewTabKeydown(e: KeyboardEvent) {
   if (e.key !== "Escape") return;
   if (inFront(everyOverlayBut("newtab"), ports.screen())) return;
-  if (accountList?.clearSearch(e.target)) { e.stopPropagation(); e.preventDefault(); return; }
+  if (accountList?.closeMenu() || accountList?.clearSearch(e.target)) { e.stopPropagation(); e.preventDefault(); return; }
   e.stopPropagation();
   e.preventDefault();
   dismissNewTabPage();
@@ -408,7 +408,7 @@ export function startNewTab(given: NewTabPorts): NewTabMount {
     renderStarterCards();
     const main = el.querySelector<HTMLElement>(".newtab-main");
     if (given.accountScripts && main) {
-      accountList = createAccountScripts({ source: given.accountScripts, main, shown: () => newTabPageShown,
+      accountList = createAccountScripts({ source: given.accountScripts, main, notices: given.notices, confirm: given.confirm, shown: () => newTabPageShown,
         changed: () => { if (given.browserSharedScripts || recentsSupported()) renderRecents(recentEntries); } });
     }
     if (given.joinItem) {

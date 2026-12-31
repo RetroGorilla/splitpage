@@ -34,9 +34,17 @@ export interface AccountScriptsView {
   readonly offline: boolean;
 }
 
+export interface AccountScriptCopy {
+  readonly sent: boolean;
+  readonly remove: () => Promise<boolean>;
+}
+
 export interface AccountScriptsPort {
   readonly load: (show: (view: AccountScriptsView | null) => void) => Promise<void>;
   readonly join: (key: string) => void;
+  readonly checkCopy: (key: string) => Promise<AccountScriptCopy | "open" | "failed">;
+  readonly standing: (key: string) => Promise<"listed" | "gone" | "unknown">;
+  readonly leave: (key: string) => Promise<"left" | "offline" | "failed">;
   readonly onAccountChange: (listener: () => void) => () => void;
 }
 
@@ -77,6 +85,7 @@ export interface NewTabPorts {
   readonly opening: DocumentOpening;
   readonly text: { readonly productionReaders: Pick<TextServices<HTMLElement>["productionReaders"], "wordCount"> };
   readonly notices: Pick<NoticePort, "show">;
+  readonly confirm: (message: string) => boolean;
   readonly actions: Pick<ActionRegistry, "invoke">;
   readonly preferences: Pick<Preferences, "defaultWpm">;
   readonly saving: SaveConfirmation;

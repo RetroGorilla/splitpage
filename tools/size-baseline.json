@@ -15,7 +15,7 @@
     {"file":"desktop/drafts.ts","lines":841},
     {"file":"desktop/drafts.ts","function":"createDraftStore","lines":691},
 
-    {"file":"desktop/main.ts","lines":2642},
+    {"file":"desktop/main.ts","lines":2638},
 
     {"file":"desktop/prompter-share.ts","function":"createPrompterShare","lines":350},
 

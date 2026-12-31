@@ -109,9 +109,16 @@ export function createDesktopNativeLocalStore(invoke: NativeReplicaInvoke,
         }
       } catch (error) { return nativeLocalStoreFailure(error); }
     },
-    async delete(name) {
+    async journal(name) {
       try {
-        const reply = await invoke(["delete", name]);
+        const reply = await invoke(["read-journal", name]);
+        if (reply.kind === "failed" || reply.kind === "journal") return reply;
+        throw new Error("Unexpected native replica journal result");
+      } catch (error) { return nativeLocalStoreFailure(error); }
+    },
+    async delete(name, unchangedSince) {
+      try {
+        const reply = await invoke(unchangedSince === undefined ? ["delete", name] : ["delete", name, unchangedSince]);
         if (reply.kind === "stored" || reply.kind === "failed") return reply;
         throw new Error("Unexpected native replica delete result");
       } catch (error) { return nativeLocalStoreFailure(error); }

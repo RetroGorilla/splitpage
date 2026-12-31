@@ -89,7 +89,7 @@ test("a browser can export before refreshing an outdated shared script", t => {
   h.collab.setRefusal("script-deleted");
   assert.equal(refresh.hidden, true);
   assert.equal(h.el("collab-access-title").textContent, "Access removed · local work kept");
-  assert.match(h.el("collab-access-text").textContent ?? "", /deleted or is no longer available/);
+  assert.match(h.el("collab-access-text").textContent ?? "", /owner stopped sharing this script, or it is no longer on the relay/);
 });
 
 test("a late relay update keeps the guidance to reopen the shared script", t => {
