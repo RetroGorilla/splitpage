@@ -119,12 +119,19 @@ test("signing out may remove only the account's own scripts that are on this dev
     }
   });
   assert.deepEqual(await accountDownloads(relayAddress), { kind: "unknown" }, "nothing is removed without the relay's own list");
+  for (const ended of [{ kind: "signed-out" }, { kind: "failed", reason: "revoked" }] as const) {
+    listing = ended;
+    assert.deepEqual(await accountDownloads(relayAddress), { kind: "signed-out" });
+  }
+  let heard = 0;
+  t.after(accountScripts.onAccountChange(() => { heard++; }));
   listing = { kind: "scripts", accountId: "me", scripts: ["sent", "unsent", "away"].map(scriptId => ({ scriptId, title: "The " + scriptId, level: "owner", editedAt: 1 })) };
   const found = await accountDownloads(relayAddress);
   assert.ok(found.kind === "ready");
   assert.deepEqual(found.unsent, ["The unsent"]);
   assert.deepEqual(await found.remove(), []);
   assert.deepEqual(deleted, ["home/sent", "home/unsent"]);
+  assert.equal(heard, 1, "a start screen behind Settings stops offering the deleted copies");
   refuse = "home/sent";
   assert.deepEqual(await found.remove(), ["The sent"]);
   journals["home/unsent"] = { kind: "failed", reason: "locked" };

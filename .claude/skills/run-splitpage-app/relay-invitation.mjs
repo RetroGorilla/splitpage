@@ -188,6 +188,7 @@ test("browser enrolment strips the link fragment before confirmation and stores 
     "eval window.asked=[];window.confirm=text=>{window.asked.push(text);return true};true",
     "click [data-account-action=remove-device]",
     "wait document.querySelector('.settings-relay-account [role=status]').textContent.includes('Removed')",
+    "expect document.activeElement.id==='settings-account-add-device'",
     "expect window.asked.length===1&&document.querySelectorAll('#settings-account-name+ul li').length===1",
     "wait document.querySelector('[data-account-action=sign-out]:not([aria-disabled=true])')",
     "click [data-account-action=sign-out]",
@@ -585,7 +586,7 @@ test("a signed-in browser lists its account's scripts on the start screen, opens
     "click #settings-modal [data-settings-action=close]", openDisk, "wait window.__splitpageFormats.state().title==='On disk'",
     "eval window.asked='';true", ...signOutRemoving, "wait !document.querySelector('#settings-account-name')",
     "expect window.asked===''",
-    "expect document.querySelector('.settings-relay-account [role=status]').textContent == Your account’s scripts were removed from this device.",
+    "expect document.querySelector('.settings-relay-account [role=status]').textContent == Your account’s scripts are no longer on this device.",
     "expect window.copies().then(count=>count===0)",
     "quit"
   ].join("\n"));

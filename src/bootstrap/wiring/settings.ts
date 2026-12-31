@@ -52,6 +52,7 @@ function accountControls(): RelayAccountSettingsPort | undefined {
     },
     copy: clipboard.copyText,
     confirm: message => window.confirm(message),
+    tell: (message, tone) => { portNotices.show(message, tone); },
     downloads: accountDownloads,
     deviceLabel: bridge ? "Desktop" : "Browser",
     takeInitialLink() {

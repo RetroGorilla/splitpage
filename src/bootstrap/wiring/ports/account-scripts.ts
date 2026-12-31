@@ -10,7 +10,7 @@ import { readRelayAccountScripts } from "../../../../shared/relay-account.ts";
 import type { RelayAccountReply } from "../../../../shared/relay-account-contract.d.ts";
 import { readSharedScriptIdentity, sharedScriptKey } from "../../../../shared/shared-script.ts";
 import type { SharedScriptIdentity } from "../../../../shared/shared-script.ts";
-import { onRelayAccountChange, rememberedAccountScope } from "../share-capability.ts";
+import { announceRelayAccountChange, onRelayAccountChange, rememberedAccountScope } from "../share-capability.ts";
 import { relayAccountsPort } from "./relay-accounts.ts";
 import { browserScriptsOnThisDevice, loadForScript } from "./shared-scripts.ts";
 
@@ -54,6 +54,7 @@ async function askAbout(operation: "membership" | "leave", key: string): Promise
 
 export async function accountDownloads(scope: Parameters<AccountScriptListPorts["ask"]>[0]): Promise<AccountDownloads> {
   const [listed, device] = await Promise.all([listPorts.ask(scope, ["list-scripts"]), listPorts.onThisDevice()]);
+  if (listed.kind === "signed-out" || (listed.kind === "failed" && listed.reason === "revoked")) return { kind: "signed-out" };
   if (listed.kind !== "scripts") return { kind: "unknown" };
   const here = new Set(device.map(sharedScriptKey));
   const copies: { title: string; copy: AccountScriptCopy }[] = [];
@@ -71,6 +72,7 @@ export async function accountDownloads(scope: Parameters<AccountScriptListPorts[
     async remove() {
       const kept: string[] = [];
       for (const { title, copy } of copies) if (!await copy.remove().catch(() => false)) kept.push(title);
+      announceRelayAccountChange();
       return kept;
     }
   };

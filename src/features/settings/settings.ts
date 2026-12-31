@@ -238,7 +238,8 @@ function renderSettings(changedKey?: string | null) {
   } else if (focusedId) {
     again = document.getElementById(focusedId);
     if (focusedId.startsWith("settings-account-") && (!again || (again instanceof HTMLInputElement && again.disabled))) {
-      again = document.getElementById("settings-account-enrol");
+      again = (focusedId.startsWith("settings-account-remove-") && document.getElementById("settings-account-add-device")) ||
+        document.getElementById("settings-account-enrol");
     }
   }
   if (again) { try { again.focus({ preventScroll: true }); } catch (e) { again.focus(); } }

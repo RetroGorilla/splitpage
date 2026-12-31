@@ -4,8 +4,8 @@ import { createAccountSettings } from "../../../src/features/settings/account-se
 import type { AccountDownloads, RelayAccountSettingsPort } from "../../../src/features/settings/ports.ts";
 import type { RelayAccountDevice, RelayAccountOperation, RelayAccountReply } from "../../../shared/relay-account-contract.d.ts";
 
-const unused: Pick<RelayAccountSettingsPort, "copy" | "confirm" | "downloads"> = {
-  copy: async () => assert.fail("copied"), confirm: () => assert.fail("asked"), downloads: async () => assert.fail("looked for downloads")
+const unused: Pick<RelayAccountSettingsPort, "copy" | "confirm" | "tell" | "downloads"> = {
+  copy: async () => assert.fail("copied"), confirm: () => assert.fail("asked"), tell: () => assert.fail("told"), downloads: async () => assert.fail("looked for downloads")
 };
 
 async function signedIn(port: Partial<RelayAccountSettingsPort>, replies: Partial<Record<RelayAccountOperation[0], () => RelayAccountReply>> = {}) {
@@ -84,6 +84,67 @@ for (const [reason, said, stays] of [["unreachable", /Could not reach the relay/
   });
 }
 
+test("a device is not called removed when this one turns out to be signed out", async () => {
+  let ended = false;
+  const { account, status, remove } = await signedIn({ confirm: () => { ended = true; return true; } }, {
+    status: () => ended ? { kind: "signed-out" } : { kind: "signed-in", accountId: "account", deviceId: "here", displayName: "Riley" },
+    "remove-device": () => ({ kind: "signed-out" })
+  });
+  await remove("old");
+  assert.match(status(), /signed out, so “Old &lt;laptop&gt;” was not removed/);
+  assert.doesNotMatch(account.body(), /Signed in as/);
+});
+
+test("signing out with the switch on says so when the account had already ended here", async () => {
+  const { account, asked, status } = await signedIn({ downloads: async () => ({ kind: "signed-out" }) });
+  account.removeScripts(true);
+  await account.run("sign-out");
+  assert.match(status(), /no longer signed in to the account, so its scripts were not removed/);
+  assert.doesNotMatch(account.body(), /Signed in as/);
+  assert.deepEqual(asked, []);
+});
+
+test("a sign-out that fails after the scripts went says both", async () => {
+  const { account, status } = await signedIn({ downloads: async () => ({ kind: "ready", unsent: [], remove: async () => [] }) },
+    { "sign-out": () => ({ kind: "failed", reason: "storage" }) });
+  account.removeScripts(true);
+  await account.run("sign-out");
+  assert.match(status(), /scripts are no longer on this device, but you are still signed in\. This device could not access/);
+});
+
+test("closing Settings during the check stops the sign-out before any question, and a notice says so", async () => {
+  const told: string[][] = [];
+  let answer: (found: AccountDownloads) => void = () => {};
+  const { account, asked } = await signedIn({
+    downloads: () => new Promise(resolve => { answer = resolve; }), tell: (...notice) => { told.push(notice); }
+  });
+  account.removeScripts(true);
+  const signingOut = account.run("sign-out");
+  account.closed();
+  answer({ kind: "ready", unsent: ["Pilot"], remove: () => assert.fail("removed") });
+  await signingOut;
+  assert.match(told[0]?.[0] ?? "", /Settings was closed.*still signed in/);
+  assert.deepEqual([told.length, told[0]?.[1], asked], [1, "warn", []]);
+});
+
+test("closing Settings while the scripts are being removed still ends with a notice", async () => {
+  const told: string[][] = [];
+  let finish: (kept: string[]) => void = () => {};
+  const { account } = await signedIn({ tell: (...notice) => { told.push(notice); },
+    downloads: async () => ({ kind: "ready", unsent: [], remove: () => new Promise(resolve => { finish = resolve; }) }) });
+  for (const [kept, tone] of [[["Pilot"], "warn"], [[], "ok"]] as const) {
+    account.opened();
+    await new Promise(resolve => { setImmediate(resolve); });
+    account.removeScripts(true);
+    const signingOut = account.run("sign-out");
+    await new Promise(resolve => { setImmediate(resolve); });
+    account.closed();
+    finish([...kept]);
+    await signingOut;
+    assert.equal(told.at(-1)?.[1], tone);
+  }
+});
+
 test("signing out leaves the scripts alone unless the switch is on, and the switch starts off", async () => {
   const { account, asked, status } = await signedIn({});
   assert.match(account.body(), /id="settings-account-remove-scripts">/);
@@ -118,7 +179,7 @@ test("signing out with the switch on removes the scripts first and asks about un
   kept = [];
   downloads = { kind: "ready", unsent: [], remove };
   await account.run("sign-out");
-  assert.deepEqual([asked, questions.length, status()], [[["sign-out"]], 2, "Your account’s scripts were removed from this device."]);
+  assert.deepEqual([asked, questions.length, status()], [[["sign-out"]], 2, "Your account’s scripts are no longer on this device."]);
 });
 
 for (const reason of ["revoked", "unreachable"] as const) {

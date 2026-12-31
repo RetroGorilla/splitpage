@@ -13,12 +13,13 @@ import type { RelayAccountOperation, RelayAccountReply } from "../../../shared/r
 
 export type AccountDownloads =
   | { readonly kind: "open"; readonly title: string }
-  | { readonly kind: "unknown" }
+  | { readonly kind: "unknown" | "signed-out" }
   | { readonly kind: "ready"; readonly unsent: readonly string[]; readonly remove: () => Promise<readonly string[]> };
 
 export interface RelayAccountSettingsPort {
   readonly copy: (text: string) => Promise<boolean>;
   readonly confirm: (message: string) => boolean;
+  readonly tell: (message: string, tone: "ok" | "warn") => void;
   readonly downloads: (scope: { readonly address: string; readonly deployment: string }) => Promise<AccountDownloads>;
   readonly takeInitialLink: () => { readonly address: string; readonly code: string } | null;
   readonly invoke: (address: string, deployment: string, operation: RelayAccountOperation) => Promise<RelayAccountReply>;

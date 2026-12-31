@@ -58,11 +58,12 @@ export function createAccountSettings(port: RelayAccountSettingsPort, render: ()
   async function removeDevice(target: Scope, deviceId: string | undefined) {
     const device = devices.find(item => item.deviceId === deviceId);
     if (!device || !port.confirm("Remove " + quoted(device.label) + " from your account? It is signed out, and its access through your account ends. " +
-      "Scripts already saved on it stay there, and one it opened with an invite link keeps working until you reset that link.")) return;
+      "Scripts already saved on it stay there. One it opened with an invite link, or shared before it was signed in, can keep working there.")) return;
     const reply = await send(target, ["remove-device", device.deviceId]);
     if (reply.kind === "failed" && reply.reason === "unreachable") { message = failure(reply); return; }
     await showStatus(target, reply.kind === "failed" && reply.reason === "revoked" ? reply : await send(target, ["status"]));
     if (reply.kind === "device-removed") message = ["Removed " + quoted(device.label) + ".", message].join(" ").trim();
+    else if (!identity) message ||= "This device is signed out, so " + quoted(device.label) + " was not removed.";
     else if (!message) {
       const still = devices.some(item => item.deviceId === device.deviceId && item.revokedAt === null);
       message = still ? "Could not remove " + quoted(device.label) + ". Try again." : quoted(device.label) + " was already removed.";
@@ -71,6 +72,16 @@ export function createAccountSettings(port: RelayAccountSettingsPort, render: ()
 
   async function clearDownloads(target: Scope): Promise<boolean> {
     const found = await port.downloads(target);
+    if (!open) {
+      message = "Signing out stopped because Settings was closed. Nothing was removed and you are still signed in.";
+      return false;
+    }
+    if (found.kind === "signed-out") {
+      identity = null;
+      devices = [];
+      message = "This device is no longer signed in to the account, so its scripts were not removed. Sign in again to remove them.";
+      return false;
+    }
     if (found.kind !== "ready") {
       message = found.kind === "open"
         ? quoted(found.title) + " is open on this device. Close it or open another script in its place, then sign out again."
@@ -81,7 +92,7 @@ export function createAccountSettings(port: RelayAccountSettingsPort, render: ()
     if (found.unsent.length && !port.confirm("Some changes to " + found.unsent.map(quoted).join(", ") +
       " may be only on this device, and would be lost. Remove your account’s scripts from this device and sign out?")) return false;
     const kept = await found.remove();
-    if (kept.length) message = "Could not remove " + kept.map(quoted).join(", ") + " from this device, so you are still signed in. Try again.";
+    if (kept.length) message = "Could not remove " + kept.map(quoted).join(", ") + " from this device, so you are still signed in. Any others were removed. Try again.";
     return !kept.length;
   }
 
@@ -127,8 +138,8 @@ export function createAccountSettings(port: RelayAccountSettingsPort, render: ()
           identity = null;
           devices = [];
           removeScripts = false;
-          if (removing) message = "Your account’s scripts were removed from this device.";
-        } else message = failure(reply);
+          if (removing) message = "Your account’s scripts are no longer on this device.";
+        } else message = (removing ? "Your account’s scripts are no longer on this device, but you are still signed in. " : "") + failure(reply);
       } else if (scope && action === "add-device") {
         const reply = await send(scope, ["add-device"]);
         if (reply.kind === "enrolment") { if (open) issued = (URL.parse(scope.address)?.origin ?? scope.address) + "/?enrol#" + reply.code; }
@@ -145,6 +156,7 @@ export function createAccountSettings(port: RelayAccountSettingsPort, render: ()
     } finally {
       busy = false;
       if (open) render();
+      else if (action === "sign-out" && message) port.tell(message, identity ? "warn" : "ok");
     }
   }
 
