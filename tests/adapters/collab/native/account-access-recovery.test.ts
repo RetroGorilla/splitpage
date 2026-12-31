@@ -248,12 +248,14 @@ for (const when of ["connected", "closed"] as const) {
     assert.equal(previous.kind, "credential");
     kit.redact(previous.token);
     const finishExchange = eventResult<undefined>();
-    let exchanges = 0;
+    let exchanges = 0, answered = 0;
     t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
       if (String(input) !== `${origin}/api/scripts/${scriptId}/account-credential`) return request(input, init);
       exchanges++;
       await finishExchange.promise;
-      return withOrigin(input, init);
+      const reply = await withOrigin(input, init);
+      answered++;
+      return reply;
     });
     const entry = { deployment, script: scriptId, relayUrl: `ws://127.0.0.1:${port}` };
     const narration = () => document.querySelector<HTMLElement>('#rows .cell-editable[data-field="audioText"]');
@@ -299,6 +301,7 @@ for (const when of ["connected", "closed"] as const) {
     assert.deepEqual(await hook().enterRetained(entry), ok);
     await assertReadOnly("The viewer copy did not reopen");
     // why: a reopened viewer copy asks once, because its record does not say whether a link or an account gave it
+    await waitFor(() => answered === 2, "The reopened viewer copy did not ask for its access");
     assert.equal(exchanges, 2);
 
     await role("editor");
