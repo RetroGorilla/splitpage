@@ -385,7 +385,7 @@ for (const [scenario, title] of [
   t.diagnostic(result.stdout.match(/RESULT: \d+\/\d+ checks passed/)[0]);
 });
 
-test("Link policy prefers a signed-in viewer's role and still admits a signed-in non-member by link", { timeout: 45_000 }, async t => {
+test("Link policy prefers a signed-in viewer's role and makes a signed-in non-member a member by link", { timeout: 45_000 }, async t => {
   const kit = serverHarness(t, 40_000);
   const origin = "http://127.0.0.1:" + await freePort();
   const deployment = randomUUID();
@@ -451,13 +451,15 @@ test("Link policy prefers a signed-in viewer's role and still admits a signed-in
     "wait document.querySelector('#shared-popover [data-connection]').textContent.includes('Connected')",
     "expect document.querySelector('#shared-popover [data-connection]').textContent.includes('Viewer (read-only)')===" + isMember,
     "eval window.scope=" + JSON.stringify(deployment + "/" + scriptId) + ";true",
-    "expect " + credential + ".then(grant=>grant.role===" + JSON.stringify(isMember ? "viewer" : "guest") + ")",
-    "expect " + credential + ".then(grant=>fetch('/api/scripts/" + scriptId + "/history/v1',{headers:{Authorization:'Bearer '+grant.token}})).then(reply=>reply.json()).then(data=>data.accountDisplayName===" + (isMember ? "'Verified reader'" : "undefined") + ")",
+    ...(isMember ? [] : ["eval (async()=>{for(let turn=0;turn<100;turn++){if((await " + credential + ").accountEditor)return true;await new Promise(done=>setTimeout(done,50))}return false})()"]),
+    "expect " + credential + ".then(grant=>grant.role===" + JSON.stringify(isMember ? "viewer" : "guest") + "&&!!grant.accountEditor===" + !isMember + ")",
+    "wait document.querySelector('#shared-popover [data-connection]').textContent.includes('Connected')",
+    "expect " + credential + ".then(grant=>fetch('/api/scripts/" + scriptId + "/history/v1',{headers:{Authorization:'Bearer '+grant.token}})).then(reply=>reply.json()).then(data=>data.accountDisplayName==='Verified reader')",
     ...(isMember ? [
       count(scriptId, 1), ...cancelPreview({ page, scriptId }, 1),
       "eval window.scope=" + JSON.stringify(deployment + "/" + scriptId) + ";true",
       "expect " + credential + ".then(grant=>grant.role==='viewer'&&fetch('/api/scripts/" + scriptId + "/history/v1',{headers:{Authorization:'Bearer '+grant.token}})).then(reply=>reply.status===200)"
-    ] : [])
+    ] : [count(scriptId, 1)])
   ]);
   await writeFile(suite, [
     "open /member-enrol.html", "click #enrol", "wait document.getElementById('settings-modal')?.hidden===false",

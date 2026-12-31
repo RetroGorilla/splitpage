@@ -1,6 +1,6 @@
 {
   "entries": [
-    {"file":"collab-server/access.ts","function":"scriptAccess","lines":646},
+    {"file":"collab-server/access.ts","function":"scriptAccess","lines":641},
 
     {"file":"collab-server/owner-http.ts","function":"ownerRequests","lines":306},
 
@@ -59,9 +59,9 @@
     {"file":"src/bootstrap/wiring/native-shared-input.ts","function":"mountNativeSharedInput","lines":2664},
     {"file":"src/bootstrap/wiring/native-shared-input.ts","function":"mountNativeSharedInput > intercept","lines":452},
 
-    {"file":"src/bootstrap/wiring/retained-shared-script.ts","lines":1094},
-    {"file":"src/bootstrap/wiring/retained-shared-script.ts","function":"enterRetainedSharedScript","lines":794},
-    {"file":"src/bootstrap/wiring/retained-shared-script.ts","function":"enterRetainedSharedScript > outcome > (callback of enterSharedSession)","lines":562},
+    {"file":"src/bootstrap/wiring/retained-shared-script.ts","lines":1075},
+    {"file":"src/bootstrap/wiring/retained-shared-script.ts","function":"enterRetainedSharedScript","lines":774},
+    {"file":"src/bootstrap/wiring/retained-shared-script.ts","function":"enterRetainedSharedScript > outcome > (callback of enterSharedSession)","lines":542},
 
     {"file":"src/core/document/gallery.ts","lines":1110},
 

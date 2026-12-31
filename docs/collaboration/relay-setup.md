@@ -150,8 +150,10 @@ makes the account a member at that access level. A later **Reset link** or
 password change keeps members in. The owner removes one by name in **Sharing &
 people**. A member leaves with a `DELETE` request to
 `/api/accounts/<account-id>/scripts/<script-id>`, which ends the access of all
-the account's devices. The owner gets a 409 response instead. Someone who still
-has a working link can join again after leaving or being removed.
+the account's devices. The owner gets a 409 response instead. Someone who left
+can become a member again with a working link. After the owner removes a member,
+a working link still opens the script, but does not make that account a member
+again. Reset the link to end that access too, or add the member back by name.
 
 ## Grant account hosting
 
@@ -287,14 +289,19 @@ rotate out or are removed separately.
 
 ## Upgrade the relay
 
+Storage version 19 records the members an owner removes, so a working link
+does not make them members again. Members removed before the upgrade are not
+recorded.
+
 Storage version 18 keeps the current guest link of each script in readable
 form, so Editors can use **Copy link**. Scripts shared before the upgrade keep
 their link, and Editors can copy it once the owner's app has opened the
 **Shared** menu. Until the relay is upgraded, Editors who choose **Copy link**
 are told to ask the owner.
 
-Storage version 17 added ownership offers and the restore switch. When a relay
-starts on storage from an earlier version, it first makes a verified backup
+Storage version 17 added ownership offers and the restore switch.
+
+When a relay starts on storage from an earlier version, it first makes a verified backup
 under `backups` in the data directory, then upgrades the storage. If the
 backup fails, the relay does not start.
 

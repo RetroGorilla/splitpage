@@ -291,6 +291,7 @@ test("joining by link makes the account a member that a reset or password change
   assert.deepEqual(await people(), [{ accountId: stranger.accountId, displayName: "Other", level: "editor" }]);
   assert.deepEqual(await listed(), []);
   assert.equal((await asMember(second.token)).status, 403);
+  assert.equal((await socketAuth(t, f.port, laptop.token, scriptId)).reason, "access-removed");
 
   using db = f.read(false);
   db.prepare("UPDATE scripts SET owner_account_id = ? WHERE name = ?").run(account.accountId, scriptId);
@@ -298,6 +299,43 @@ test("joining by link makes the account a member that a reset or password change
   assert.equal(refused.status, 409);
   assert.deepEqual(await refused.json(), { reason: "owner" });
   assert.deepEqual(await listed(), [{ id: scriptId, level: "owner" }]);
+});
+
+test("a working link brings back a member who left, but not one the owner removed", { timeout: 20_000 }, async t => {
+  const f = await fixture(t);
+  const { scriptId, owner, guest } = await f.run.createScriptWithCredentials(randomUUID(), f.state, f.managementSecret);
+  assert.ok(owner && guest);
+  const account = await f.createAccount();
+  const device = await f.enrolled(account.code);
+  const { code } = await (await f.device(`${account.path}/enrolments`, device.token, "POST")).json() as { code: string };
+  const laptop = await f.enrolled(code, "Laptop");
+  const member = async (level: "editor" | "viewer" | null) => assert.equal((await f.run.owner(`scripts/${scriptId}/sharing-people`,
+    { method: "PATCH", body: JSON.stringify(["member", account.accountId, level]) }, owner.token)).status, 200);
+  const leave = async () => assert.equal((await f.device(`${account.path}/scripts/${scriptId}`, device.token, "DELETE")).status, 204);
+
+  await f.exchange(device.token, guest.token, scriptId);
+  await member("viewer");
+  await leave();
+  assert.equal((await f.exchange(laptop.token, guest.token, scriptId)).level, "editor");
+
+  await member(null);
+  for (const { token } of [device, laptop]) assert.equal((await f.exchangeRequest(token, guest.token, scriptId)).status, 403);
+  await leave();
+  assert.equal((await f.exchangeRequest(device.token, guest.token, scriptId)).status, 403);
+  assert.equal((await socketAuth(t, f.port, guest.token, scriptId)).reason, "read-write");
+
+  await member("editor");
+  assert.equal((await f.exchange(device.token, guest.token, scriptId)).level, "editor");
+  await leave();
+  await member("editor");
+  await member(null);
+  assert.equal((await f.exchangeRequest(device.token, guest.token, scriptId)).status, 403, "removed before reopening");
+
+  using db = f.read(false);
+  db.prepare("INSERT INTO script_members (script_id, account_id, access_level, added_at, updated_at) VALUES (?, ?, 'editor', 1, 1)")
+    .run(scriptId, account.accountId);
+  await leave();
+  assert.equal((await f.exchange(device.token, guest.token, scriptId)).level, "editor", "a former owner who leaves can join again");
 });
 
 test("viewer invitations and approved requests make members at their own level, and members-only refuses both", { timeout: 20_000 }, async t => {
@@ -807,7 +845,7 @@ test("backup preserves membership but isolated restore expires pending and appro
   const isolated = join(f.kit.directory, "isolated");
   await restoreRelay(archive, isolated);
   using restored = new DatabaseSync(join(isolated, DB_NAME));
-  assert.equal(verifyDatabase(restored), 18);
+  assert.equal(verifyDatabase(restored), 19);
   assert.equal(restored.prepare("SELECT access_level FROM script_members WHERE script_id = ?").get(scriptId)?.access_level, "editor");
   assert.deepEqual(restored.prepare("SELECT status FROM join_requests WHERE script_id = ?").all(scriptId).map(row => row.status),
     ["expired", "expired"]);
@@ -820,7 +858,7 @@ test("backup preserves membership but isolated restore expires pending and appro
 });
 
 for (const version of [8, 9, 10, 11, 12, 13, 14]) {
-  test(`v${version} upgrades to v18 with link access and no required accounts`, t => {
+  test(`v${version} upgrades to v19 with link access and no required accounts`, t => {
     const kit = serverHarness(t);
     kit.seed();
     kit.provision(NAME);
@@ -837,7 +875,7 @@ for (const version of [8, 9, 10, 11, 12, 13, 14]) {
       assert.equal(verifyDatabase(old), version);
     }
     using current = openWriter(kit.directory, version);
-    assert.equal(verifyDatabase(current), 18);
+    assert.equal(verifyDatabase(current), 19);
     assert.equal(current.prepare("SELECT join_policy FROM scripts WHERE name = ?").get(NAME)?.join_policy, "link");
     for (const table of ["accounts", "script_members", "join_requests"]) {
       assert.equal(current.prepare(`SELECT count(*) AS count FROM ${table}`).get()?.count, 0);

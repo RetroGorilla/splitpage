@@ -168,6 +168,12 @@ export function verifyCopy(source: DatabaseSync, copy: DatabaseSync): void {
       throw new RelayError("Relay backup contains an orphaned transfer offer.");
     }
   }
+  if (version >= 19) {
+    verifyRows(source, copy, "removed members", "SELECT * FROM removed_members ORDER BY script_id, account_id");
+    if (copy.prepare("PRAGMA foreign_key_check(removed_members)").get()) {
+      throw new RelayError("Relay backup contains an orphaned member removal.");
+    }
+  }
   if (version >= 6) verifyRows(source, copy, "link passwords", "SELECT script, salt, key FROM link_passwords ORDER BY script");
   if (version >= 8) {
     verifyRows(source, copy, "pending version editors", "SELECT script, name, generation FROM version_editors ORDER BY script, name");
