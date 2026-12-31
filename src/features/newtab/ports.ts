@@ -20,6 +20,25 @@ import type { IdSource } from "../../core/document/ports.ts";
 import type { ScreenState } from "../../application/screen.ts";
 import type { createSharedScriptCatalogue } from "../../application/collaboration/shared-script-catalogue.ts";
 
+export interface AccountScriptRow {
+  readonly key: string;
+  readonly title: string;
+  readonly level: "owner" | "editor" | "viewer" | null;
+  readonly at: number | null;
+  readonly openId: string | null;
+}
+
+export interface AccountScriptsView {
+  readonly scripts: readonly AccountScriptRow[];
+  readonly offline: boolean;
+}
+
+export interface AccountScriptsPort {
+  readonly load: (show: (view: AccountScriptsView | null) => void) => Promise<void>;
+  readonly join: (key: string) => void;
+  readonly onAccountChange: (listener: () => void) => () => void;
+}
+
 export interface NewTabMount {
   readonly closeNewTabPage: () => void;
   readonly dispose: () => void;
@@ -45,6 +64,7 @@ export interface NewTabPorts {
     readonly storageNotice: string;
     readonly open: (id: string) => Promise<void>;
   };
+  readonly accountScripts?: AccountScriptsPort;
   readonly launch: Pick<LaunchFacts, "launchIntent" | "hasDraftToRestore">;
   readonly lastFile: LastFile;
   readonly seedCheck: SeedCheck;

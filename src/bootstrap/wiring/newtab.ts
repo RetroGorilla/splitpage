@@ -27,6 +27,7 @@ import { documentEntry } from "./ports/document-entry.ts";
 import { closeWorkspace } from "./ports/workspace.ts";
 
 import { JOIN_SCRIPT_COMMAND } from "../../features/collaboration/actions.ts";
+import { accountScripts } from "./ports/account-scripts.ts";
 import { browserScriptsOnThisDevice, openBrowserSharedScript } from "./ports/shared-scripts.ts";
 
 declare const SPLITPAGE_COLLAB_UI: boolean | undefined;
@@ -54,6 +55,7 @@ export function mountNewTabFeature(): NewTabMount {
           open: openBrowserSharedScript
         }
       }),
+      ...(typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI && { accountScripts }),
       launch,
       lastFile,
       seedCheck,

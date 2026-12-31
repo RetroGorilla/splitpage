@@ -46,6 +46,58 @@ test("New Tab lists browser copies only when supplied, with storage guidance and
   } finally { mounted.dispose(); }
 });
 
+test("Clear recent leaves shared scripts alone while they show in their own section", async () => {
+  for (const listed of [true, false]) {
+    page();
+    const h = harness(); h.state.desktop = true;
+    let entries = [{ shared: true as const, fileId: "shared:relay/one", name: "One", title: "One", at: 9 },
+      { fileId: "f1", name: "A.md", title: "A", at: 5 }, { fileId: "f2", name: "B.md", title: "B", at: 4 }];
+    const calls: string[] = [];
+    const mounted = startNewTab({ ...h.ports, recents: { ...h.ports.recents, list: async () => entries,
+      remove: async id => { calls.push(id); entries = entries.filter(entry => entry.fileId !== id); return entries; },
+      clear: async () => { calls.push("all"); return []; } },
+    accountScripts: { join: () => {}, onAccountChange: () => () => {}, load: async show => { show(listed ? { offline: false, scripts: [] } : null); } } });
+    try {
+      await settled();
+      click("clear-recents");
+      await settled(); await settled();
+      assert.deepEqual(calls, listed ? ["f1", "f2"] : ["all"]);
+      if (listed) assert.equal(win.document.getElementById("newtab-continue-title")?.textContent, "One");
+    } finally { mounted.dispose(); }
+  }
+});
+
+test("while the account's scripts show, Recent keeps only files, Continue can still offer a shared one, and Escape clears a search first", async () => {
+  page();
+  const main = win.document.querySelector<HTMLElement>(".newtab-main");
+  assert.ok(main);
+  const h = harness(); h.state.desktop = true;
+  const joined: string[] = [];
+  let refused = false;
+  const mounted = startNewTab({ ...h.ports, entry: fakeEntry(() => refused ? { refused: "buffer-composition" } : null),
+    recents: { ...h.ports.recents, list: async () => [
+      { shared: true, fileId: "shared:relay/one", name: "One", title: "One", at: 9 }, { fileId: "f1", name: "File.md", title: "File", at: 5 }] },
+    accountScripts: { join: key => { joined.push(key); }, onAccountChange: () => () => {},
+      load: async show => { show({ offline: false, scripts: [{ key: "relay/two", title: "Two", level: "owner", at: 7, openId: null }] }); } } });
+  try {
+    await settled();
+    assert.deepEqual(Array.from(win.document.querySelectorAll("#newtab-recents-list .newtab-recent-title"), item => item.textContent), ["File"]);
+    assert.equal(win.document.getElementById("newtab-recents-label")?.textContent, "Recent on this computer");
+    assert.equal(win.document.getElementById("newtab-continue-title")?.textContent, "One");
+    refused = true; click("join-account-script");
+    refused = false; click("join-account-script");
+    assert.deepEqual(joined, ["relay/two"]);
+    const search = main.querySelector("input") as HTMLInputElement;
+    search.value = "Two";
+    const escape = () => search.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    escape();
+    assert.deepEqual([search.value, win.document.getElementById("newtab-page")?.hidden], ["", false]);
+    escape();
+    assert.equal(win.document.getElementById("newtab-page")?.hidden, true);
+  } finally { mounted.dispose(); }
+  assert.equal(main.querySelector("#newtab-shared"), null);
+});
+
 function click(action: string) {
   const button = win.document.querySelector('[data-newtab-action="' + action + '"]');
   assert.ok(button);

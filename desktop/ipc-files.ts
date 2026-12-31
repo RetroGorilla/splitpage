@@ -254,6 +254,9 @@ function createFileIpc({
       return recents.forRenderer();
     });
 
+    const { sharedOnComputer } = recents;
+    if (sharedOnComputer) ipcHandle("splitpage:shared-scripts", async () => sharedOnComputer());
+
     ipcHandle("splitpage:recents-remove", async (event, fileId) => {
       if (recents.removeByFileId(fileId)) await recents.persist();
       else await recents.hideSharedRecents(fileId);

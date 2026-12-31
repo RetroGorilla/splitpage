@@ -413,6 +413,14 @@
   .newtab-recent-forget { opacity: 1; }
 }
 .newtab-recent-forget:hover { color: var(--text); background: var(--hover); }
+.newtab-shared-search {
+  width: 180px; min-width: 0; height: 32px; padding: 0 var(--space-10);
+  border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+  background: transparent; color: var(--text);
+  font-family: var(--font-body); font-size: 13px;
+}
+.newtab-shared-search:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.newtab-recent-open[aria-disabled="true"] { cursor: not-allowed; color: var(--text-faint); }
 .newtab-recents-clear {
   padding: 0;
   border: 0; background: none; color: var(--text-faint);

@@ -86,8 +86,11 @@ function createRecents({ store, pathKey, fileIds, shared }: {
   }
 
   function findSharedRecent(id: string) {
-    return shared ? store.read().sharedScripts?.find(entry => entry.recent !== false && sharedRecentId(shared, entry) === id) : undefined;
+    return shared ? store.read().sharedScripts?.find(entry => sharedRecentId(shared, entry) === id) : undefined;
   }
+
+  const sharedOnComputer = shared ? (): SharedScriptCatalogueEntry[] =>
+    (store.read().sharedScripts ?? []).map(({ deployment, script, relayUrl, title, at }) => ({ deployment, script, relayUrl, title, at })) : undefined;
 
   function hideSharedRecents(id?: string) {
     if (!shared) return;
@@ -126,7 +129,7 @@ function createRecents({ store, pathKey, fileIds, shared }: {
     return store.write((current) => { current.lastSavedFolder = path.dirname(absPath); return current; });
   }
 
-  return { load, persist, note, removeByFileId, clear, forRenderer, list, lastSavedFolder, noteSaved, findSharedRecent, hideSharedRecents };
+  return { load, persist, note, removeByFileId, clear, forRenderer, list, lastSavedFolder, noteSaved, findSharedRecent, hideSharedRecents, sharedOnComputer };
 }
 
 export type { createRecents };

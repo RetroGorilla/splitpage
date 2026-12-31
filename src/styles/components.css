@@ -2353,6 +2353,8 @@ body:has(> .writer:not([hidden])) .tagging-help { z-index: 147; }
 }
 .newtab-recent-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .newtab-recent-when { flex: none; font-size: 13px; line-height: 16px; color: var(--text-faint); }
+.newtab-shared-meta { font-size: 12.5px; line-height: 17px; color: var(--text-faint); }
+.newtab-shared-note { margin: 0; font-size: 13px; line-height: 18px; color: var(--text-dim); }
 .newtab-recents-empty { padding: 17px var(--space-4) 18px; font-size: 13px; color: var(--text-dim); }
 .newtab-drop-text {
   display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: var(--space-2) var(--space-14);

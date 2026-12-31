@@ -46,6 +46,9 @@ test("shared Recent is ordered with files and can be hidden without removing its
   await enabled.recents.hideSharedRecents(shared.fileId);
   assert.equal(enabled.recents.forRenderer().length, 1);
   assert.deepEqual(enabled.state().sharedScripts, [{ ...entry, recent: false }]);
+  assert.deepEqual(enabled.recents.sharedOnComputer(), [entry], "a forgotten script is still on this computer");
+  assert.equal(enabled.recents.findSharedRecent(shared.fileId).script, "script", "and can still be opened");
+  assert.equal(release.recents.sharedOnComputer, undefined);
 });
 
 test("recents load from the store and are described for the renderer by file id, name and title", () => {
