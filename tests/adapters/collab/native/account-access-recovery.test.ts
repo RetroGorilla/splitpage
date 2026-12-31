@@ -238,10 +238,11 @@ for (const when of ["connected", "closed"] as const) {
     await finishStartup();
     assert.deepEqual(await hook().enterRetained(entry), ok);
     await assertReadOnly("The viewer copy did not reopen");
-    assert.equal(exchanges, 1);
+    // why: a reopened viewer copy asks once, because its record does not say whether a link or an account gave it
+    assert.equal(exchanges, 2);
 
     await role("editor");
-    await waitFor(() => exchanges === 2 && document.querySelector("#toast-host .toast.is-sticky")?.textContent === reopenMessage,
+    await waitFor(() => exchanges === 3 && document.querySelector("#toast-host .toast.is-sticky")?.textContent === reopenMessage,
       "The reopen notice did not appear");
     const waiting = sharedSaveStatus(collaborationSnapshot());
     assert.doesNotMatch(waiting.title, /Editing continues/);

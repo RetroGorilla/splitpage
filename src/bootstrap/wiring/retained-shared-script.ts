@@ -14,6 +14,7 @@ import { readInviteLinkToken } from "../../adapters/collab/native/invite-link-ht
 import { sharingPeopleRequest } from "../../adapters/collab/native/sharing-people-http.ts";
 import { ownerOwnershipHttp } from "../../adapters/collab/native/ownership-http.ts";
 import { relayAccountsPort } from "./ports/relay-accounts.ts";
+import { createAccountAccess } from "./account-access.ts";
 import type { SharingChange, SharingPeople } from "../../../shared/collaboration-sharing.ts";
 import { checkLinkPasswordRecovery, exchangeLinkPassword } from "../../adapters/collab/native/password-exchange.ts";
 import { requestJoinApproval } from "../../adapters/collab/native/join-approval.ts";
@@ -508,7 +509,6 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
       const recoveryLifetime = new AbortController();
       let managementFinished: Promise<void> | undefined;
       let accountInstallation: Promise<"opened" | "reopen" | "unavailable"> | undefined;
-      let accountRecovery = false;
       let credentialForReopen: NativeMembershipRecord | undefined;
       let retryAccessCheck: (() => void) | undefined;
       let recoveryPasswordRequired: boolean | null = null;
@@ -541,12 +541,12 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
         staged.commit();
         retryAccessCheck = undefined;
         // why: typing is settled while this copy can still be edited; the credential is kept even if that fails
-        if (readOnly() || (role === "viewer" && backend.settle())) {
+        if (role === "viewer" ? previous.role !== "viewer" && backend.settle() : readOnly()) {
           credentialForReopen = next;
           collaborationState().requireReopen();
           return "reopen" as const;
         }
-        adoptCredential(next, relay);
+        adoptCredential(next, relay, previous.role === "viewer");
         return "opened" as const;
       }
 
@@ -568,32 +568,12 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
         owner.setRelay({ ...owner.snapshot().relay, connected: false, firstSyncDone: false, serverSaved: false });
       }
 
-      async function checkAccountAccess(origin: string, previous: NativeMembershipRecord) {
-        const current = () => sessionCurrent() && !recoveryLifetime.signal.aborted && membership === previous && !credentialForReopen;
-        if (accountRecovery || !current()) return;
-        const owner = collaborationState();
-        markRelayOffline();
-        accountRecovery = true;
-        const account = accountClient?.();
-        const exchange = () => account?.(origin, entry.deployment, ["exchange", entry.script]);
-        try {
-          let result = await exchange();
-          if (result?.kind === "failed" && result.reason === "unreachable" && current()) result = await exchange();
-          if (!current()) return;
-          if (result?.kind === "failed" && (result.reason === "unreachable" || result.reason === "storage")) {
-            owner.setPasswordRecoveryCheck("retryable");
-            return;
-          }
-          if (result?.kind === "credential" && result.token !== previous.token &&
-            await installAccountCredential(result.token, result.level) !== "unavailable") return;
-          if (current()) {
-            retryAccessCheck = undefined;
-            owner.setRefusal("access-removed");
-          }
-        } catch {
-          if (current()) owner.setPasswordRecoveryCheck("retryable");
-        } finally { accountRecovery = false; }
-      }
+      const accountAccess = createAccountAccess({
+        script: entry.script,
+        ask: async operation => pictureOrigin ? accountClient?.()?.(pictureOrigin, entry.deployment, operation) : undefined,
+        holds: previous => sessionCurrent() && !recoveryLifetime.signal.aborted && membership === previous && !credentialForReopen,
+        install: installAccountCredential, checking: markRelayOffline, settled: () => { retryAccessCheck = undefined; }
+      });
       const connect = () => {
         if (entry.relayUrl && pictureBinding && !older) {
           let presence: ReturnType<ReturnType<typeof sharedPresence>["bind"]> | undefined;
@@ -628,7 +608,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
               if (accountClient && event.kind === "authentication-failed" && event.reason === "access-removed" && origin && previous) {
                 pictureBinding.onRelayEvent(event, () => {
                   if (credentialForReopen) return markRelayOffline();
-                  retryAccessCheck = () => { void checkAccountAccess(origin, previous); };
+                  retryAccessCheck = () => { void accountAccess.recover(previous); };
                   retryAccessCheck();
                 });
                 return;
@@ -661,6 +641,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
                 return;
               }
               pictureBinding.onRelayEvent(event);
+              if (accountClient && event.kind === "status" && event.status.connected && event.status.firstSyncDone) void accountAccess.join(membership);
             }
           });
           liveRelay = relay;
