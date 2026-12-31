@@ -123,6 +123,27 @@ test("a copy that belongs to a tab is neither read nor deleted from the list, ev
   assert.deepEqual(await ask(["read-journal", id]), { kind: "journal", bytes: null });
 });
 
+test("a journal whose replacement the disk refused is not given as this copy's answer, until a later write lands", async t => {
+  const { first, intercept } = await desktopFixture(t);
+  const id = "full-disk";
+  const writeJournal = async (journal: Uint8Array) => {
+    const opened = await first.invoke(["open", id]);
+    assert.equal(opened.kind, "opened");
+    const reply = await first.invoke(["write-journal", id, opened.lease, journal]);
+    assert.deepEqual(await first.invoke(["close", id, opened.lease]), STORED);
+    return reply;
+  };
+  const older = new Uint8Array([1]), newer = new Uint8Array([2]);
+  assert.deepEqual(await writeJournal(older), STORED);
+  assert.deepEqual(await first.invoke(["read-journal", id]), { kind: "journal", bytes: older });
+  intercept("journal.new:write", async () => { throw Object.assign(new Error("full"), { code: "ENOSPC" }); });
+  assert.deepEqual(await writeJournal(newer), { kind: "failed", reason: "quota" });
+  assert.deepEqual(await first.invoke(["read-journal", id]), { kind: "journal", bytes: null });
+  assert.deepEqual(await first.invoke(["delete", id, older]), locked);
+  assert.deepEqual(await writeJournal(newer), STORED);
+  assert.deepEqual(await first.invoke(["read-journal", id]), { kind: "journal", bytes: newer });
+});
+
 test("replica writes finish during a pending relay operation, and a stale result cannot replace membership",
   { timeout: 5000 }, async t => {
     const { directory } = await desktopFixture(t);

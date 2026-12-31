@@ -298,7 +298,9 @@ function createNativeReplicaFiles(userData: string, disk: NativeReplicaFileSyste
   }
 
   async function readJournal(name: string): Promise<Uint8Array | null> {
-    const bytes = await read(join(directory(name), "journal"));
+    const file = join(directory(name), "journal");
+    // why: a refused write, as on a full disk, leaves its new file, and the older journal is out of date
+    const bytes = await read(file + ".new") ? null : await read(file);
     return bytes && new Uint8Array(bytes);
   }
 
