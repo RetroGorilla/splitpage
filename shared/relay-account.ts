@@ -67,6 +67,7 @@ function validOperation(value: unknown): value is RelayAccountOperation {
   if (op === "discover" || op === "status" || op === "sign-out" || op === "add-device" || op === "list-devices" ||
     op === "list-scripts" || op === "hosting" || op === "transfer-offers") return value.length === 1;
   if (op === "leave") return value.length === 2 && scriptIdValid(first);
+  if (op === "remove-device") return value.length === 2 && typeof first === "string" && ID.test(first);
   if ((op === "membership" || op === "exchange" || op === "claim") && scriptIdValid(first)) {
     return (op !== "claim" && value.length === 2) ||
       (op !== "membership" && value.length === 3 && isScriptToken(second));
@@ -158,12 +159,13 @@ export function createRelayAccountClient(storage: RelayAccountStorage, options: 
           ? `/api/scripts/${first}/account-${op === "exchange" ? "credential" : op}` :
         deciding ? `${accountPath}/transfer-offers/${first}/${op === "accept-transfer" ? "accept" : "decline"}` :
         op === "leave" ? `${accountPath}/scripts/${first}` :
+        op === "remove-device" ? `${accountPath}/devices/${first}` :
         `${accountPath}/${op === "list-devices" ? "devices" : op === "list-scripts" ? "scripts" : op === "add-device" ? "enrolments" : op}`;
       const body = op === "enrol" ? JSON.stringify({ code: first, label: second }) :
         op === "exchange" || op === "claim" ? JSON.stringify({ proof: second }) : null;
       const reading = op === "list-devices" || op === "list-scripts" || op === "hosting" || op === "transfer-offers";
       const outcome = await joinHttp(() => request(origin + path, { ...init,
-        ...(reading ? { method: "GET", referrerPolicy: "strict-origin" } : { method: op === "leave" ? "DELETE" : "POST" }),
+        ...(reading ? { method: "GET", referrerPolicy: "strict-origin" } : { method: op === "leave" || op === "remove-device" ? "DELETE" : "POST" }),
         body, headers: {
         ...headers,
         ...(op !== "enrol" && account && { Authorization: `Bearer ${account.token}` }),
@@ -184,7 +186,8 @@ export function createRelayAccountClient(storage: RelayAccountStorage, options: 
         if (response.status === 401 || response.status === 403) return { kind: "failed", reason: "revoked" };
       }
       if (op === "leave" && response.status === 204) return { kind: "left" };
-      if (op === "list-devices" || op === "list-scripts" || op === "add-device" || op === "leave") {
+      if (op === "remove-device" && response.status === 204) return { kind: "device-removed" };
+      if (op === "list-devices" || op === "list-scripts" || op === "add-device" || op === "leave" || op === "remove-device") {
         if (response.status === 401 || response.status === 403) return { kind: "failed", reason: "revoked" };
       }
       if (outcome.kind === "refused") return { kind: "failed", reason: op === "add-device" && response.status === 429 ? "enrolment-limit" : "refused" };

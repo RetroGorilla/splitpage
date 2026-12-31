@@ -178,9 +178,18 @@ test("browser enrolment strips the link fragment before confirmation and stores 
     ...settings,
     "wait document.querySelector('[data-account-action=add-device]:not([aria-disabled=true])')",
     "click [data-account-action=add-device]",
-    "wait /^ae_[A-Za-z0-9_-]{43}$/.test(document.querySelector('#settings-account-issued')?.value)",
+    "wait document.querySelector('#settings-account-issued')?.value.startsWith(" + JSON.stringify(origin + "/?enrol#ae_") + ")",
+    "eval fetch('/api/accounts/enrol',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:document.querySelector('#settings-account-issued').value.split('#')[1],label:'Old laptop'})}).then(reply=>{window.enrolled=reply.status;return true})",
+    "expect window.enrolled===201",
     "key Escape", "wait document.getElementById('settings-modal')?.hidden===true", ...settings,
     "expect !document.querySelector('#settings-account-issued')",
+    "wait document.querySelector('[aria-label=\"Remove Old laptop\"]:not([aria-disabled=true])')",
+    "eval document.querySelector('#settings-account-sign-out').scrollIntoView({block:'center'});true", "shot add-a-device",
+    "eval window.asked=[];window.confirm=text=>{window.asked.push(text);return true};true",
+    "click [data-account-action=remove-device]",
+    "wait document.querySelector('.settings-relay-account [role=status]').textContent.includes('Removed')",
+    "expect document.activeElement.id==='settings-account-add-device'",
+    "expect window.asked.length===1&&document.querySelectorAll('#settings-account-name+ul li').length===1",
     "wait document.querySelector('[data-account-action=sign-out]:not([aria-disabled=true])')",
     "click [data-account-action=sign-out]",
     "wait !document.querySelector('#settings-account-name')",
@@ -188,7 +197,7 @@ test("browser enrolment strips the link fragment before confirmation and stores 
     "quit"
   ].join("\n"));
   const result = await exec(process.execPath, [driver, "--script", suite, "--port", "0", "--cdp-port", String(await freePort()),
-    "--root", kit.directory, "--shot-dir", kit.directory, "--log-console"], { timeout: 35_000, signal: t.signal }).catch(error => error);
+    "--root", kit.directory, "--shot-dir", process.env.SPLITPAGE_LIST_SHOTS ?? kit.directory, "--log-console"], { timeout: 35_000, signal: t.signal }).catch(error => error);
   const logs = [result.stdout, result.stderr, relay.output(), relay.errors()].join("\n");
   assert.equal(logs.includes(code), false, "captured logs must exclude the enrolment code");
   assert.ok(!result.code && !result.killed, logs);
@@ -506,6 +515,11 @@ test("a signed-in browser lists its account's scripts on the start screen, opens
   const rows = "document.querySelectorAll('#newtab-shared-list .newtab-recent')";
   const menuOf = role => "eval Array.from(" + rows + ").find(row=>row.textContent.includes('" + role + "')).querySelector('[data-script-menu]').click();true";
   const choose = action => "eval document.querySelector('.newtab-menu [data-script-action=" + action + "]').click();true";
+  const openDisk = "eval (async()=>{const folder=await navigator.storage.getDirectory();return window.__splitpageFormats.openFile(await (await folder.getFileHandle('disk.splitpage')).getFile(),await folder.getFileHandle('disk.splitpage'))})()";
+  const signOutRemoving = ["jsclick #btn-file", "jsclick #file-menu [data-file-action=settings]",
+    "wait document.querySelector('[data-account-action=sign-out]:not([aria-disabled=true])')",
+    "eval if(!document.querySelector('#settings-account-remove-scripts').checked)document.querySelector('#settings-account-remove-scripts').click();true",
+    "click [data-account-action=sign-out]"];
   const suite = join(kit.directory, "account-list.txt");
   await writeFile(suite, [
     "open /list-enrol.html", "click #enrol", "wait document.querySelector('#settings-account-enrol:not([aria-disabled=true])')",
@@ -564,6 +578,16 @@ test("a signed-in browser lists its account's scripts on the start screen, opens
     "expect window.asked===undefined",
     menuOf("Viewer"), choose("leave"), "wait " + rows + ".length===1", "expect window.asked.startsWith('Leave')",
     "expect " + rows + "[0].textContent.includes('Editor')",
+    "eval window.copies=()=>new Promise(done=>{const opening=indexedDB.open('splitpage-native-replica-log');opening.onsuccess=()=>{const db=opening.result;const reading=db.transaction('replicas').objectStore('replicas').count();reading.onsuccess=()=>{db.close();done(reading.result)}}});true",
+    "expect window.copies().then(count=>count>0)",
+    ...signOutRemoving,
+    "wait document.querySelector('.settings-relay-account [role=status]').textContent.includes('is open on this device')",
+    "expect !!document.querySelector('#settings-account-name')", "shot sign-out-blocked",
+    "click #settings-modal [data-settings-action=close]", openDisk, "wait window.__splitpageFormats.state().title==='On disk'",
+    "eval window.asked='';true", ...signOutRemoving, "wait !document.querySelector('#settings-account-name')",
+    "expect window.asked===''",
+    "expect document.querySelector('.settings-relay-account [role=status]').textContent == Your account’s scripts are no longer on this device.",
+    "expect window.copies().then(count=>count===0)",
     "quit"
   ].join("\n"));
   const result = await exec(process.execPath, [driver, "--script", suite, "--port", "0", "--cdp-port", String(await freePort()),

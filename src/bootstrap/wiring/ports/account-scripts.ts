@@ -4,12 +4,13 @@ import { journalConfirmed } from "../../../adapters/collab/native/replica-journa
 import { desktopPort } from "../../../adapters/desktop/desktop-port.ts";
 import { createAccountScriptList } from "../../../application/collaboration/account-script-list.ts";
 import type { AccountScriptListPorts, SavedAccountScripts } from "../../../application/collaboration/account-script-list.ts";
-import type { AccountScriptsPort } from "../../../features/newtab/ports.ts";
+import type { AccountScriptCopy, AccountScriptsPort } from "../../../features/newtab/ports.ts";
+import type { AccountDownloads } from "../../../features/settings/ports.ts";
 import { readRelayAccountScripts } from "../../../../shared/relay-account.ts";
 import type { RelayAccountReply } from "../../../../shared/relay-account-contract.d.ts";
-import { readSharedScriptIdentity } from "../../../../shared/shared-script.ts";
+import { readSharedScriptIdentity, sharedScriptKey } from "../../../../shared/shared-script.ts";
 import type { SharedScriptIdentity } from "../../../../shared/shared-script.ts";
-import { onRelayAccountChange, rememberedAccountScope } from "../share-capability.ts";
+import { announceRelayAccountChange, onRelayAccountChange, rememberedAccountScope } from "../share-capability.ts";
 import { relayAccountsPort } from "./relay-accounts.ts";
 import { browserScriptsOnThisDevice, loadForScript } from "./shared-scripts.ts";
 
@@ -49,6 +50,32 @@ function localCopies() {
 async function askAbout(operation: "membership" | "leave", key: string): Promise<RelayAccountReply | null> {
   const [deployment, script] = key.split("/"), scope = rememberedAccountScope();
   return script && scope && scope.deployment === deployment ? listPorts.ask(scope, [operation, script]) : null;
+}
+
+export async function accountDownloads(scope: Parameters<AccountScriptListPorts["ask"]>[0]): Promise<AccountDownloads> {
+  const [listed, device] = await Promise.all([listPorts.ask(scope, ["list-scripts"]), listPorts.onThisDevice()]);
+  if (listed.kind === "signed-out" || (listed.kind === "failed" && listed.reason === "revoked")) return { kind: "signed-out" };
+  if (listed.kind !== "scripts") return { kind: "unknown" };
+  const here = new Set(device.map(sharedScriptKey));
+  const copies: { title: string; copy: AccountScriptCopy }[] = [];
+  for (const { scriptId, title } of listed.scripts) {
+    const key = sharedScriptKey({ deployment: scope.deployment, script: scriptId });
+    if (!here.has(key)) continue;
+    const copy = await accountScripts.checkCopy(key);
+    if (copy === "open") return { kind: "open", title };
+    if (copy === "failed") return { kind: "unknown" };
+    copies.push({ title, copy });
+  }
+  return {
+    kind: "ready",
+    unsent: copies.filter(({ copy }) => !copy.sent).map(({ title }) => title),
+    async remove() {
+      const kept: string[] = [];
+      for (const { title, copy } of copies) if (!await copy.remove().catch(() => false)) kept.push(title);
+      announceRelayAccountChange();
+      return kept;
+    }
+  };
 }
 
 let join: ((ids: SharedScriptIdentity) => void) | undefined;

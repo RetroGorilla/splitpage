@@ -170,6 +170,7 @@ test("reopened Settings shows the saved relay account fields, not unsaved typing
   plain.mounted.dispose();
   const mounted = mountSettings({ ...plain.ports, relayAccount: {
     takeInitialLink: () => null,
+    copy: async () => true, confirm: () => false, tell: () => {}, downloads: async () => ({ kind: "unknown" }),
     invoke: async () => ({ kind: "signed-out" }),
     remembered: () => ({ address: "https://saved.example", deployment: "d1" }),
     remember: () => {},

@@ -38,6 +38,9 @@
 .settings-relay-account, #settings-account-form { display: grid; gap: var(--space-12); }
 .settings-relay-account { overflow-wrap: anywhere; }
 .settings-relay-account p, .settings-relay-account ul { margin: 0; }
+.settings-relay-account ul { padding: 0; list-style: none; }
+.settings-relay-account li > span { margin-right: var(--space-8); }
+.settings-relay-account li + li { margin-top: var(--space-6); }
 .settings-relay-account input { min-width: 0; max-width: 100%; }
 .settings-relay-account input[readonly] { width: min(100%, 44ch); }
 .settings-hint strong { color: var(--text); font-weight: 600; }

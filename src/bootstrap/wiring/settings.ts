@@ -13,7 +13,8 @@ import { screen } from "./ports/screen.ts";
 import { installSettingsControls, openSettings } from "../../application/settings-actions.ts";
 import { actions as portActions } from "./ports/actions.ts";
 import { capabilities } from "./ports/capabilities.ts";
-import { notices as portNotices } from "./ports/effects.ts";
+import { accountDownloads } from "./ports/account-scripts.ts";
+import { clipboard, notices as portNotices } from "./ports/effects.ts";
 import { changes as portChanges } from "./ports/preferences.ts";
 import { presence } from "./ports/desktop-presence.ts";
 import { startSettings as mountSettings } from "../../features/settings/settings.ts";
@@ -49,6 +50,10 @@ function accountControls(): RelayAccountSettingsPort | undefined {
         else if (operation[0] === "status") noteRelayAccountChange();
       }
     },
+    copy: clipboard.copyText,
+    confirm: message => window.confirm(message),
+    tell: (message, tone) => { portNotices.show(message, tone); },
+    downloads: accountDownloads,
     deviceLabel: bridge ? "Desktop" : "Browser",
     takeInitialLink() {
       if (typeof splitpageEnrolment === "undefined") return null;

@@ -238,7 +238,8 @@ function renderSettings(changedKey?: string | null) {
   } else if (focusedId) {
     again = document.getElementById(focusedId);
     if (focusedId.startsWith("settings-account-") && (!again || (again instanceof HTMLInputElement && again.disabled))) {
-      again = document.getElementById("settings-account-enrol");
+      again = (focusedId.startsWith("settings-account-remove-") && document.getElementById("settings-account-add-device")) ||
+        document.getElementById("settings-account-enrol");
     }
   }
   if (again) { try { again.focus({ preventScroll: true }); } catch (e) { again.focus(); } }
@@ -366,10 +367,10 @@ function runAction(action: string | null) {
 
 function wireModal(m: HTMLElement) {
   if (typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI) {
-    function runAccount(action: string) {
+    function runAccount(action: string, device?: string) {
       const input = (id: string) => m.querySelector<HTMLInputElement>("#settings-account-" + id);
       const code = input("code");
-      const fields = { address: input("address")?.value.trim() ?? "", code: code?.value.trim() ?? "", label: input("label")?.value ?? "" };
+      const fields = { address: input("address")?.value.trim() ?? "", code: code?.value.trim() ?? "", label: input("label")?.value ?? "", device };
       if (action === "enrol" && code) code.value = "";
       void accountSettings?.run(action, fields);
     }
@@ -379,8 +380,12 @@ function wireModal(m: HTMLElement) {
       runAccount("enrol");
     });
     listen(m, "click", e => {
-      const action = (e.target as Element).closest<HTMLButtonElement>("button[data-account-action]")?.dataset.accountAction;
-      if (action) runAccount(action);
+      const { accountAction, device } = (e.target as Element).closest<HTMLButtonElement>("button[data-account-action]")?.dataset ?? {};
+      if (accountAction) runAccount(accountAction, device);
+    });
+    listen(m, "change", e => {
+      const box = e.target as HTMLInputElement;
+      if (box.id === "settings-account-remove-scripts") accountSettings?.removeScripts(box.checked);
     });
   }
   listen(m, "change", function (e) { if (e.target && (e.target as Element).closest(".settings-body")) applyChange(e.target as HTMLInputElement); });

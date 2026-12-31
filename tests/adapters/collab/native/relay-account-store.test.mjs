@@ -126,6 +126,30 @@ for (const [name, store] of [["desktop", desktopStore], ["browser", browserStore
   });
 }
 
+test("removing a device deletes only that device, and only an empty success counts", async () => {
+  const calls = [];
+  let status = 204;
+  const client = account.createRelayAccountClient({ read: () => ({ ...metadata, token: deviceToken }), save() {}, erase() {} }, {
+    parse: value => new URL(value), timeout: () => new globalThis.AbortController().signal,
+    async request(target, init) {
+      if (init.method === "HEAD") return new globalThis.Response(null, { headers: { "Splitpage-Deployment": deployment } });
+      calls.push([init.method, new URL(target).pathname, new globalThis.Headers(init.headers).get("Authorization"), init.body]);
+      return new globalThis.Response(null, { status });
+    }
+  });
+  assert.deepEqual(await client(address, deployment, ["remove-device", "old"]), { kind: "device-removed" });
+  assert.deepEqual(calls, [["DELETE", "/api/accounts/account/devices/old", `Bearer ${deviceToken}`, null]]);
+  for (const [answer, reason] of [[200, "refused"], [404, "refused"], [401, "revoked"], [403, "revoked"], [503, "unreachable"]]) {
+    status = answer;
+    assert.deepEqual(await client(address, deployment, ["remove-device", "old"]), { kind: "failed", reason });
+  }
+  calls.length = 0;
+  for (const operation of [["remove-device"], ["remove-device", "../x"], ["remove-device", 5], ["remove-device", "old", "x"]]) {
+    assert.deepEqual(await client(address, deployment, operation), { kind: "failed", reason: "invalid" });
+  }
+  assert.deepEqual(calls, []);
+});
+
 test("proofless exchange distinguishes non-members from revoked devices and relay faults", async () => {
   const stored = { ...metadata, token: deviceToken };
   const responses = [
