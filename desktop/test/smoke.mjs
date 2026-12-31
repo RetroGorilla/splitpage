@@ -3398,8 +3398,8 @@ async function caseRelayAccountEnrolment(target) {
     const stores = fs.readdirSync(path.join(userDataDir, "relay-accounts"));
     record(tag + ": enrolment writes one encrypted account file", stores.length === 1 && stores[0].endsWith(".enc"));
     await evalPage(app.cdp, "document.querySelector('[data-account-action=add-device]').click()");
-    await poll(app.cdp, "/^ae_[A-Za-z0-9_-]{43}$/.test(document.getElementById('settings-account-issued')?.value)");
-    record(tag + ": the enrolled device can mint an add-device code", true);
+    await poll(app.cdp, "/\\/\\?enrol#ae_[A-Za-z0-9_-]{43}$/.test(document.getElementById('settings-account-issued')?.value)");
+    record(tag + ": the enrolled device can make an add-device link", true);
     await teardown(app, tag + " before relaunch", { expectExitCode: 0 });
     const enrolmentLogs = app.getStdout() + app.getStderr();
     record(tag + ": initial process logs exclude the enrolment code", !enrolmentLogs.includes(code));

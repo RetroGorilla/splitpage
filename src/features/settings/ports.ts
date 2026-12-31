@@ -11,7 +11,15 @@ import type { SettingsControls } from "../../application/settings-actions.ts";
 import type { RelayOwnerControls } from "../../../shared/desktop-contract.d.ts";
 import type { RelayAccountOperation, RelayAccountReply } from "../../../shared/relay-account-contract.d.ts";
 
+export type AccountDownloads =
+  | { readonly kind: "open"; readonly title: string }
+  | { readonly kind: "unknown" }
+  | { readonly kind: "ready"; readonly unsent: readonly string[]; readonly remove: () => Promise<readonly string[]> };
+
 export interface RelayAccountSettingsPort {
+  readonly copy: (text: string) => Promise<boolean>;
+  readonly confirm: (message: string) => boolean;
+  readonly downloads: (scope: { readonly address: string; readonly deployment: string }) => Promise<AccountDownloads>;
   readonly takeInitialLink: () => { readonly address: string; readonly code: string } | null;
   readonly invoke: (address: string, deployment: string, operation: RelayAccountOperation) => Promise<RelayAccountReply>;
   readonly remembered: () => { readonly address: string; readonly deployment: string } | null;

@@ -10,13 +10,14 @@ export type RelayAccountOperation =
   | readonly ["discover" | "status" | "sign-out" | "add-device" | "list-devices" | "list-scripts" | "hosting" | "transfer-offers"]
   | readonly ["enrol", code: string, label: string]
   | readonly ["membership" | "leave", scriptId: string]
+  | readonly ["remove-device", deviceId: string]
   | readonly ["exchange", scriptId: string, proof?: string]
   | readonly ["claim", scriptId: string, proof: string]
   | readonly ["accept-transfer" | "decline-transfer", offerId: string, accountId: string];
 
 export type RelayAccountReply =
   | ({ readonly kind: "signed-in" } & RelayAccountIdentity)
-  | { readonly kind: "signed-out" | "not-member" | "left" }
+  | { readonly kind: "signed-out" | "not-member" | "left" | "device-removed" }
   | { readonly kind: "relay"; readonly deployment: string }
   | { readonly kind: "devices"; readonly devices: readonly RelayAccountDevice[] }
   | { readonly kind: "scripts"; readonly accountId: string; readonly scripts: readonly RelayAccountScript[] }

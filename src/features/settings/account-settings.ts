@@ -12,6 +12,8 @@ function pastedLink(value: string) {
   return { address: link.origin, code: link.hash.slice(1) };
 }
 
+const quoted = (name: string) => "“" + (name || "Untitled Script") + "”";
+
 function failure(reply: RelayAccountReply) {
   if (reply.kind !== "failed") return "The relay did not complete the request.";
   return {
@@ -31,6 +33,7 @@ export function createAccountSettings(port: RelayAccountSettingsPort, render: ()
   let identity: RelayAccountIdentity | null = null;
   let devices: readonly RelayAccountDevice[] = [];
   let issued: string | null = null;
+  let removeScripts = false;
   let message = "";
   let busy = false;
   let open = false;
@@ -52,8 +55,44 @@ export function createAccountSettings(port: RelayAccountSettingsPort, render: ()
     }
   }
 
-  async function run(action: string, fields?: { address: string; code: string; label: string }) {
+  async function removeDevice(target: Scope, deviceId: string | undefined) {
+    const device = devices.find(item => item.deviceId === deviceId);
+    if (!device || !port.confirm("Remove " + quoted(device.label) + " from your account? It is signed out, and its access through your account ends. " +
+      "Scripts already saved on it stay there, and one it opened with an invite link keeps working until you reset that link.")) return;
+    const reply = await send(target, ["remove-device", device.deviceId]);
+    if (reply.kind === "failed" && reply.reason === "unreachable") { message = failure(reply); return; }
+    await showStatus(target, reply.kind === "failed" && reply.reason === "revoked" ? reply : await send(target, ["status"]));
+    if (reply.kind === "device-removed") message = ["Removed " + quoted(device.label) + ".", message].join(" ").trim();
+    else if (!message) {
+      const still = devices.some(item => item.deviceId === device.deviceId && item.revokedAt === null);
+      message = still ? "Could not remove " + quoted(device.label) + ". Try again." : quoted(device.label) + " was already removed.";
+    }
+  }
+
+  async function clearDownloads(target: Scope): Promise<boolean> {
+    const found = await port.downloads(target);
+    if (found.kind !== "ready") {
+      message = found.kind === "open"
+        ? quoted(found.title) + " is open on this device. Close it or open another script in its place, then sign out again."
+        : "Could not check which scripts are in your account, so nothing was removed and you are still signed in. " +
+          "Try again, or turn off removing scripts to sign out now.";
+      return false;
+    }
+    if (found.unsent.length && !port.confirm("Some changes to " + found.unsent.map(quoted).join(", ") +
+      " may be only on this device, and would be lost. Remove your account’s scripts from this device and sign out?")) return false;
+    const kept = await found.remove();
+    if (kept.length) message = "Could not remove " + kept.map(quoted).join(", ") + " from this device, so you are still signed in. Try again.";
+    return !kept.length;
+  }
+
+  async function run(action: string, fields?: { address: string; code: string; label: string; device?: string | undefined }) {
     if (busy) return;
+    if (action === "copy-link") {
+      if (!issued) return;
+      message = await port.copy(issued) ? "Link copied." : "Could not copy the link. Select it and copy it yourself.";
+      if (open) render();
+      return;
+    }
     busy = true;
     message = "";
     issued = null;
@@ -78,15 +117,21 @@ export function createAccountSettings(port: RelayAccountSettingsPort, render: ()
         scope = target;
         port.remember(target);
         await showStatus(target, reply);
+      } else if (scope && action === "remove-device") {
+        await removeDevice(scope, fields?.device);
       } else if (scope && action === "sign-out") {
+        const removing = removeScripts;
+        if (removing && !await clearDownloads(scope)) return;
         const reply = await send(scope, ["sign-out"]);
         if (reply.kind === "signed-out") {
           identity = null;
           devices = [];
+          removeScripts = false;
+          if (removing) message = "Your account’s scripts were removed from this device.";
         } else message = failure(reply);
       } else if (scope && action === "add-device") {
         const reply = await send(scope, ["add-device"]);
-        if (reply.kind === "enrolment") { if (open) issued = reply.code; }
+        if (reply.kind === "enrolment") { if (open) issued = (URL.parse(scope.address)?.origin ?? scope.address) + "/?enrol#" + reply.code; }
         else {
           if (reply.kind === "failed" && reply.reason === "revoked") {
             identity = null;
@@ -106,11 +151,23 @@ export function createAccountSettings(port: RelayAccountSettingsPort, render: ()
   function body() {
     const disabled = busy ? " disabled" : "";
     const pendingAction = busy ? ' aria-disabled="true"' : "";
+    const status = '<p class="settings-hint" role="status">' + escapeHtml(busy ? "Contacting the relay…" : message) + '</p>';
     const detail = identity ? '<p id="settings-account-name">Signed in as ' + escapeHtml(identity.displayName) + '</p><ul>' +
-      devices.map(device => '<li>' + escapeHtml(device.label) + (device.deviceId === identity?.deviceId ? " (this device)" : "") +
-        (device.revokedAt === null ? "" : " (revoked)") + '</li>').join("") + '</ul><p class="settings-hint">Account ID ' + escapeHtml(identity.accountId) + '</p>' +
-      '<div class="settings-actions"><button id="settings-account-add-device" type="button" class="btn-outline" data-account-action="add-device"' + pendingAction + '>Add a device</button>' +
-      '<button id="settings-account-sign-out" type="button" class="btn-outline" data-account-action="sign-out"' + pendingAction + '>Sign out</button></div>' :
+      devices.filter(device => device.revokedAt === null).map(device => '<li><span>' + escapeHtml(device.label) +
+        (device.deviceId === identity?.deviceId ? ' (this device)</span>' : '</span><button id="settings-account-remove-' + escapeHtml(device.deviceId) +
+          '" type="button" class="btn-outline is-small" data-account-action="remove-device" data-device="' + escapeHtml(device.deviceId) +
+          '" aria-label="Remove ' + escapeHtml(device.label) + '"' + pendingAction + '>Remove</button>') + '</li>').join("") + '</ul><p class="settings-hint">Account ID ' + escapeHtml(identity.accountId) + '</p>' +
+      '<div class="settings-actions"><button id="settings-account-add-device" type="button" class="btn-outline" data-account-action="add-device"' + pendingAction + '>Add a device</button></div>' +
+      (issued ? '<div class="settings-field"><label class="settings-label" for="settings-account-issued">Link for the other device</label>' +
+        '<span class="settings-inline-control"><input id="settings-account-issued" type="text" readonly aria-describedby="settings-account-issued-hint" value="' + escapeHtml(issued) + '">' +
+        '<button id="settings-account-copy" type="button" class="btn-outline is-small" data-account-action="copy-link">Copy link</button></span></div>' +
+        '<p class="settings-hint" id="settings-account-issued-hint">Open it in a browser on the other device, or paste it here in Settings in its desktop app. ' +
+        'It works once, for 10 minutes. Anyone who has it can sign in to your account.</p>' : "") +
+      '<label class="settings-switch"><span class="settings-switch-text"><span class="settings-switch-label">Remove scripts when signing out</span>' +
+      '<span class="settings-hint">Deletes this device’s copies of the scripts in your account. They stay in your account.</span></span>' +
+      '<input type="checkbox" id="settings-account-remove-scripts"' + (removeScripts ? " checked" : "") + '>' +
+      '<span class="settings-switch-track" aria-hidden="true"><span class="settings-switch-thumb"></span></span></label>' +
+      '<div class="settings-actions"><button id="settings-account-sign-out" type="button" class="btn-outline" data-account-action="sign-out"' + pendingAction + '>Sign out</button></div>' + status :
       (scope ? '<p>Signed out on this device.</p>' : "");
     const confirmation = pending ? '<p>Confirm enrolment on ' + escapeHtml(pending.address) + '.</p>' : "";
     return '<div class="settings-relay-account"><h4 class="settings-section-title">Relay account</h4>' + detail + confirmation +
@@ -121,15 +178,13 @@ export function createAccountSettings(port: RelayAccountSettingsPort, render: ()
       '<div class="settings-field"><label class="settings-label" for="settings-account-label">Device name</label>' +
       '<input id="settings-account-label" type="text" maxlength="80" placeholder="' + escapeHtml(port.deviceLabel) + '"' + disabled + '></div>' +
       '<div class="settings-actions"><button id="settings-account-enrol" type="submit" class="btn-outline"' + pendingAction + '>Enrol this device</button>' +
-      '<button id="settings-account-check" type="button" class="btn-outline" data-account-action="check"' + pendingAction + '>Check account</button></div></form>' +
-      (issued ? '<p><label for="settings-account-issued">One-time enrolment code</label> ' +
-        '<input id="settings-account-issued" readonly value="' + escapeHtml(issued) + '"></p>' : "") +
-      '<p class="settings-hint" role="status">' + escapeHtml(busy ? "Contacting the relay…" : message) + '</p></div>';
+      '<button id="settings-account-check" type="button" class="btn-outline" data-account-action="check"' + pendingAction + '>Check account</button></div></form>' + (identity ? "" : status) + '</div>';
   }
 
   return {
     body, run,
+    removeScripts(on: boolean) { removeScripts = on; },
     opened() { open = true; void run("refresh"); },
-    closed() { open = false; pending = null; issued = null; },
+    closed() { open = false; pending = null; issued = null; removeScripts = false; },
   };
 }

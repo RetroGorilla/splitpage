@@ -1,7 +1,7 @@
 import "../../src/test/_dom.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { accountScripts, wireAccountScriptJoin } from "../../src/bootstrap/wiring/ports/account-scripts.ts";
+import { accountDownloads, accountScripts, wireAccountScriptJoin } from "../../src/bootstrap/wiring/ports/account-scripts.ts";
 import { announceRelayAccountChange, rememberAccountScope } from "../../src/bootstrap/wiring/share-capability.ts";
 import { restoreDesktop, useDesktopForTest } from "../../src/adapters/desktop/desktop-port.ts";
 import { encodeNativePendingEdits } from "../../src/adapters/collab/native/pending-edits.ts";
@@ -91,6 +91,46 @@ test("a desktop copy says whether it is open, sent or unsent before it is delete
       assert.deepEqual(requests.at(-1), ["delete", "home/one", bytes]);
     }
   }
+});
+
+test("signing out may remove only the account's own scripts that are on this device, and none while one is open", async t => {
+  t.after(() => { restoreDesktop(); });
+  const relayAddress = { address: "https://relay.example", deployment: "home" };
+  const bytes = (unconfirmed: boolean) => encodeNativePendingEdits({ through: 0, entries: [] }, 0, unconfirmed);
+  const journals: Record<string, NativeReplicaReply> = {
+    "home/sent": { kind: "journal", bytes: bytes(false) }, "home/unsent": { kind: "journal", bytes: bytes(true) }
+  };
+  const deleted: string[] = [];
+  let listing: RelayAccountReply = { kind: "failed", reason: "unreachable" }, refuse = "";
+  const kept = (deployment: string, script: string) => ({ deployment, script, relayUrl: "wss://relay.example/", title: script, at: 1 });
+  useDesktopForTest({
+    listSharedScripts: async () => [kept("home", "sent"), kept("home", "unsent"), kept("home", "not-listed"), kept("elsewhere", "sent")],
+    relayAccount: async (_address: string, _deployment: string, operation: RelayAccountOperation): Promise<RelayAccountReply> => {
+      assert.deepEqual(operation, ["list-scripts"]);
+      return listing;
+    },
+    nativeReplica: async (request: NativeReplicaRequest): Promise<NativeReplicaReply> => {
+      const [operation, name] = request as readonly [string, string];
+      if (operation === "read-journal") return journals[name] ?? assert.fail("read " + name);
+      assert.equal(operation, "delete");
+      if (name === refuse) return { kind: "failed", reason: "locked" };
+      deleted.push(name);
+      return { kind: "stored" };
+    }
+  });
+  assert.deepEqual(await accountDownloads(relayAddress), { kind: "unknown" }, "nothing is removed without the relay's own list");
+  listing = { kind: "scripts", accountId: "me", scripts: ["sent", "unsent", "away"].map(scriptId => ({ scriptId, title: "The " + scriptId, level: "owner", editedAt: 1 })) };
+  const found = await accountDownloads(relayAddress);
+  assert.ok(found.kind === "ready");
+  assert.deepEqual(found.unsent, ["The unsent"]);
+  assert.deepEqual(await found.remove(), []);
+  assert.deepEqual(deleted, ["home/sent", "home/unsent"]);
+  refuse = "home/sent";
+  assert.deepEqual(await found.remove(), ["The sent"]);
+  journals["home/unsent"] = { kind: "failed", reason: "locked" };
+  assert.deepEqual(await accountDownloads(relayAddress), { kind: "open", title: "The unsent" });
+  journals["home/unsent"] = { kind: "failed", reason: "io" };
+  assert.deepEqual(await accountDownloads(relayAddress), { kind: "unknown" });
 });
 
 test("a list that cannot be stored still shows at once the next time, until the account signs out", async t => {
