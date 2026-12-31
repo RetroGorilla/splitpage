@@ -101,7 +101,7 @@ function readDevices(data: unknown): RelayAccountDevice[] | null {
   return devices;
 }
 
-function readScripts(data: unknown): RelayAccountScript[] | null {
+export function readRelayAccountScripts(data: unknown): RelayAccountScript[] | null {
   if (!Array.isArray(data)) return null;
   const scripts: RelayAccountScript[] = [];
   for (const entry of data) {
@@ -202,7 +202,7 @@ export function createRelayAccountClient(storage: RelayAccountStorage, options: 
       return devices ? { kind: "devices", devices } : { kind: "failed", reason: "refused" };
     }
     if (op === "list-scripts" && account) {
-      const scripts = readScripts(data);
+      const scripts = readRelayAccountScripts(data);
       return scripts ? { kind: "scripts", accountId: account.accountId, scripts } : { kind: "failed", reason: "refused" };
     }
     if (op === "transfer-offers" && account && Array.isArray(data)) {

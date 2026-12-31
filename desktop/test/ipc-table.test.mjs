@@ -357,8 +357,10 @@ test("the build setting, independently of test mode, registers the relay setup a
   const ordinary = registerThroughMain({ testMode: false });
   const afterReplica = ordinary.indexOf("splitpage:native-replica invoke") + 1;
   assert.ok(afterReplica > 0);
+  const afterRecents = ordinary.indexOf("splitpage:recents-list invoke") + 1;
+  assert.ok(afterRecents > 0 && afterRecents < afterReplica);
   assert.deepEqual(registerThroughMain({ testMode: false, collabUi: true }), [
-    ...ordinary.slice(0, afterReplica), "splitpage:shared-media invoke", ...ordinary.slice(afterReplica),
+    ...ordinary.slice(0, afterRecents), "splitpage:shared-scripts invoke", ...ordinary.slice(afterRecents, afterReplica), "splitpage:shared-media invoke", ...ordinary.slice(afterReplica),
     "splitpage:relay-owner-status invoke", "splitpage:relay-account invoke", "splitpage:relay-owner-open invoke", "splitpage:relay-owner-test invoke",
     "splitpage:relay-owner-clear invoke", "splitpage:relay-owner-share-create invoke",
     "splitpage:relay-owner-share-abandon invoke", "splitpage:relay-owner-resume invoke", "splitpage:relay-owner-sharing invoke", "splitpage:relay-owner-share-complete invoke", "splitpage:relay-setup-save invoke"]);

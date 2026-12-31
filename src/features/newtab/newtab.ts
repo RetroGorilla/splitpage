@@ -3,6 +3,8 @@ import type { DocumentRow, ValidatedDocument } from "../../core/document/validat
 import { formatDuration } from "../../core/production/timing.ts";
 import { DEFAULT_WPM } from "../../core/document/timing.ts";
 import { SCHEMA_VERSION } from "../../core/document/fields.ts";
+import { createAccountScripts } from "./account-scripts.ts";
+import { formatRecentWhen } from "./recent-when.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
 import { NO_DESTINATION } from "../../application/transitions/ports.ts";
 import { fileKindFromName } from "../../../shared/file-names.ts";
@@ -40,6 +42,8 @@ let activeMount: object | null = null;
 const listeners: Array<() => void> = [];
 
 let newTabPageShown = false;
+let accountList: ReturnType<typeof createAccountScripts> | null = null;
+let recentEntries: RecentEntry[] = [];
 
 function newTabPageEl() { return document.getElementById("newtab-page"); }
 
@@ -73,6 +77,7 @@ function closeNewTabPage() {
 function onNewTabKeydown(e: KeyboardEvent) {
   if (e.key !== "Escape") return;
   if (inFront(everyOverlayBut("newtab"), ports.screen())) return;
+  if (accountList?.clearSearch(e.target)) { e.stopPropagation(); e.preventDefault(); return; }
   e.stopPropagation();
   e.preventDefault();
   closeNewTabPage();
@@ -220,22 +225,6 @@ function recentsSupported() {
   return !!(ports.desktop() && ports.recents.available());
 }
 
-function formatRecentWhen(at: number) {
-  if (!at) return "";
-  const mins = Math.floor((Date.now() - at) / 60000);
-  if (mins < 1) return "Just now";
-  if (mins < 60) return mins + " min ago";
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return hours + " h ago";
-  const days = Math.floor(hours / 24);
-  if (days === 1) return "Yesterday";
-  if (days < 7) return days + " days ago";
-  const d = new Date(at);
-  return d.toLocaleDateString(undefined, d.getFullYear() === new Date().getFullYear()
-    ? { day: "numeric", month: "short" }
-    : { day: "numeric", month: "short", year: "numeric" });
-}
-
 function renderContinue(entry: RecentEntry | null) {
   const row = document.getElementById("newtab-continue");
   const sub = document.querySelector<HTMLElement>("#newtab-page .newtab-sub");
@@ -254,18 +243,22 @@ function renderContinue(entry: RecentEntry | null) {
   btn.title = (entry as RecentEntry).name;
 }
 
-function renderRecents(entries: RecentEntry[], browser?: NewTabPorts["browserSharedScripts"]) {
+function renderRecents(all: RecentEntry[]) {
+  recentEntries = all;
+  const browser = ports.desktop() ? undefined : ports.browserSharedScripts;
+  const listed = accountList?.showing() === true;
+  const entries = listed ? all.filter(entry => !entry.shared) : all;
   const col = document.getElementById("newtab-recents");
   const list = document.getElementById("newtab-recents-list");
   const main = document.querySelector("#newtab-page .newtab-main");
   if (!col || !list) return;
   col.hidden = !!browser && !entries.length;
   main?.classList.toggle("has-recents", !col.hidden);
-  renderContinue(browser ? null : entries[0] ?? null);
+  renderContinue(browser ? null : all[0] ?? null);
   const clear = document.getElementById("newtab-recents-clear");
   if (clear) clear.hidden = !!browser || !entries.length;
   const heading = document.getElementById("newtab-recents-label");
-  if (heading) heading.textContent = browser?.heading ?? "Recent";
+  if (heading) heading.textContent = browser?.heading ?? (listed ? "Recent on this computer" : "Recent");
   if (!entries.length) {
     list.innerHTML = '<div class="newtab-recents-empty">Nothing yet — what you open shows up here.</div>';
     return;
@@ -294,6 +287,10 @@ function renderRecents(entries: RecentEntry[], browser?: NewTabPorts["browserSha
 }
 
 async function refreshRecents() {
+  await Promise.all([refreshDeviceRecents(), accountList?.refresh()]);
+}
+
+async function refreshDeviceRecents() {
   const mounted = activeMount;
   updateDesktopPitch();
   const browser = ports.desktop() ? undefined : ports.browserSharedScripts;
@@ -302,7 +299,7 @@ async function refreshRecents() {
     if (activeMount !== mounted) return;
     renderRecents(entries.map(entry => ({
       fileId: sharedScriptKey(entry), title: entry.title, name: entry.title, at: entry.at, shared: true
-    })), browser);
+    })));
     return;
   }
   if (!recentsSupported()) { renderContinue(null); return; }
@@ -317,6 +314,10 @@ function openRecent(fileId: string | null, shared: boolean): Promise<void> {
   if (!fileId || !recentsSupported() || ports.entry.before()) return Promise.resolve();
   const mounted = activeMount;
   return ports.openingActivity.track(() => openRecentInTab(ports, fileId, shared, () => activeMount === mounted, refreshRecents));
+}
+
+function joinAccountScript(key: string | null) {
+  if (key && !ports.entry.before()) ports.accountScripts?.join(key);
 }
 
 async function forgetRecent(fileId: string | null) {
@@ -372,6 +373,11 @@ export function startNewTab(given: NewTabPorts): NewTabMount {
     const el = newTabPageEl();
     if (!el) return;
     renderStarterCards();
+    const main = el.querySelector<HTMLElement>(".newtab-main");
+    if (given.accountScripts && main) {
+      accountList = createAccountScripts({ source: given.accountScripts, main, shown: () => newTabPageShown,
+        changed: () => { if (given.browserSharedScripts || recentsSupported()) renderRecents(recentEntries); } });
+    }
     if (given.joinItem) {
       const open = el.querySelector('[data-newtab-action="open"]');
       joinButton = document.createElement("button");
@@ -396,6 +402,7 @@ export function startNewTab(given: NewTabPorts): NewTabMount {
       else if (action === "dismiss") closeNewTabPage();
       else if (action === "tour") { closeNewTabPage(); ports.actions.invoke("tour", "button"); }
       else if (action === "open-recent") openRecent(target.getAttribute("data-file-id"), target.hasAttribute("data-shared"));
+      else if (action === "join-account-script") joinAccountScript(target.getAttribute("data-script"));
       else if (action === "forget-recent") forgetRecent(target.getAttribute("data-file-id"));
       else if (action === "clear-recents") clearRecents();
     }));
@@ -437,6 +444,9 @@ export function startNewTab(given: NewTabPorts): NewTabMount {
       disposed = true;
       while (listeners.length) (listeners.pop() as () => void)();
       closeNewTabPage();
+      accountList?.dispose();
+      accountList = null;
+      recentEntries = [];
       joinButton?.remove();
       if ((window as NewTabWindow).__newTab === probe) delete (window as NewTabWindow).__newTab;
       activeMount = null;

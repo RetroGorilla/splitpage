@@ -21,6 +21,7 @@ import { desktopHandoffHref, isSharedScriptId, readSharedScriptIdentity } from "
 import type { SharedBeatTarget, SharedScriptIdentity } from "../../../shared/shared-script.ts";
 import { readJoinDeployment } from "../../../shared/join-http.ts";
 import { isScriptToken } from "../../../shared/link-password.ts";
+import { wireAccountScriptJoin } from "./ports/account-scripts.ts";
 import { sharedBeatRelease } from "./ports/beat-links.ts";
 import { inOlderFormat, OLDER_FORMAT_REFUSED } from "./retained-shared-script.ts";
 import type { RetainedSharedScript } from "./retained-shared-script.ts";
@@ -220,6 +221,7 @@ export function startInvitationEntry() {
       if (!lifetime.signal.aborted) openHandoffJoin(readSharedScriptIdentity({ deployment, script }));
     }, () => {});
   });
+  wireAccountScriptJoin(openHandoffJoin);
   const invitation = typeof splitpageInvitation !== "undefined" ? splitpageInvitation : null;
   if (typeof splitpageInvitation !== "undefined") splitpageInvitation = null;
   if (invitation !== null) invited = true;
@@ -230,6 +232,7 @@ export function startInvitationEntry() {
     status: () => ({ connected, settled }),
     dispose() {
       lifetime.abort();
+      wireAccountScriptJoin(undefined);
       desktop?.onJoinHandoff?.(null);
       browserDialog?.dispose();
       desktopDialog?.dispose();

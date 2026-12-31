@@ -1,5 +1,6 @@
 import type { NativeReplicaReply, NativeReplicaRequest } from "./native-replica.d.ts";
 import type { RelayAccountOperation, RelayAccountReply } from "./relay-account-contract.d.ts";
+import type { SharedScriptCatalogueEntry } from "./shared-script.ts";
 import type { SharedMediaLink, SharedMediaOperation, SharedMediaResult } from "./shared-media.d.ts";
 
 export interface DesktopWireFile {
@@ -413,6 +414,7 @@ export interface DesktopIpcContract {
   "splitpage:test-draft-status": DesktopChannelCall<[string?], DesktopWireDraftStatus>;
   "splitpage:test-shell": DesktopChannelCall<[string, DesktopWireTestShellArgs | null], DesktopWireTestShellResult>;
   "splitpage:native-replica": DesktopChannelCall<[NativeReplicaRequest], NativeReplicaReply>;
+  "splitpage:shared-scripts": DesktopChannelCall<[], SharedScriptCatalogueEntry[]>;
   "splitpage:relay-account": DesktopChannelCall<[string, string, RelayAccountOperation], RelayAccountReply>;
   "splitpage:shared-media": DesktopChannelCall<[string, SharedMediaOperation, readonly SharedMediaLink[]], SharedMediaResult>;
 }

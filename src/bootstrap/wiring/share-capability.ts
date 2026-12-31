@@ -3,6 +3,7 @@ import { createBrowserShares } from "../../adapters/collab/native/browser-share.
 import { desktopPort } from "../../adapters/desktop/desktop-port.ts";
 import { createShareCapability } from "../../application/collaboration/share-host.ts";
 import type { ShareHostScope } from "../../application/collaboration/share-host.ts";
+import { addListener } from "../../application/listeners.ts";
 import { refreshOpenFileMenu } from "./file-menu-controls.ts";
 import { relayOriginAllowed } from "./relay-address.ts";
 
@@ -52,7 +53,12 @@ export function shareCapability() {
   });
 }
 
+const accountListeners: (() => void)[] = [];
+
+export function onRelayAccountChange(listener: () => void): () => void { return addListener(accountListeners, listener); }
+
 export function noteRelayAccountChange(): void {
+  for (const listener of [...accountListeners]) listener();
   if (desktopPort()) return;
   void shareCapability().refresh();
   void browserShares().recover();
