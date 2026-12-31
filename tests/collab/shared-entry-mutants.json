@@ -208,7 +208,7 @@
     {
       "label": "document entry accepts a refused leave",
       "file": "src/bootstrap/wiring/ports/document-entry.ts",
-      "find": "  return { refused: result.reason };",
+      "find": "  return { refused: \"shared-copy-unsaved\" };",
       "replace": "  return null;",
       "tests": [
         "tests/bootstrap/shared-entry-paths.test.ts"

@@ -11,8 +11,10 @@ import { sharedEntry } from "./shared-entry.ts";
 import { captureDocumentOpeningLifetime } from "./transition-owners.ts";
 import { draftResume } from "./recovery-owners.ts";
 import { currentHome } from "./location-owner.ts";
-import { browserScriptsOnThisDevice, browserScriptToReopen, forgetTabSharedScript, wireBrowserSharedOpen } from "./ports/shared-scripts.ts";
+import { browserScriptsOnThisDevice, browserScriptToReopen, forgetTabSharedScript, loadForScript, tabScript, wireBrowserSharedOpen } from "./ports/shared-scripts.ts";
 import { documentReader } from "./ports/document.ts";
+import { accountScripts } from "./ports/account-scripts.ts";
+import { chosenScript } from "./ports/chosen-script.ts";
 import { sharedSession } from "./session-owner.ts";
 
 declare const splitpageLaunchQuery: string | undefined;
@@ -35,6 +37,13 @@ function takeBeatLink(): SharedBeatTarget | null {
     history.replaceState(history.state, "", url.href);
   }
   return target;
+}
+
+async function openChosen(key: string, signal: AbortSignal): Promise<void> {
+  const entry = (await browserScriptsOnThisDevice()).find(item => sharedScriptKey(item) === key);
+  if (signal.aborted) return;
+  if (entry) await reopenSharedScript(entry, signal);
+  else accountScripts.join(key);
 }
 
 async function openBeatLink(target: SharedBeatTarget, signal: AbortSignal): Promise<void> {
@@ -64,9 +73,13 @@ function watchForSoloScript(): () => void {
 
 export function startSharedReopen(hasInvitation: boolean): () => void {
   if (desktopPort()) return () => {};
+  const chosen = hasInvitation ? null : chosenScript();
   const beatLink = hasInvitation ? null : takeBeatLink();
   const lifetime = new AbortController();
   wireBrowserSharedOpen(async entry => {
+    const key = sharedScriptKey(entry);
+    if (sharedSession() && tabScript() === key) { newTabControls()?.closeNewTabPage(); return; }
+    if (loadForScript(key)) return;
     const opening = captureDocumentOpeningLifetime();
     await opening.settled;
     const signal = AbortSignal.any([lifetime.signal, opening.signal]);
@@ -82,7 +95,8 @@ export function startSharedReopen(hasInvitation: boolean): () => void {
     if (lifetime.signal.aborted) return;
     stopWatching = watchForSoloScript();
     if (hasInvitation || signal.aborted) return;
-    if (beatLink) await openBeatLink(beatLink, signal);
+    if (chosen) await openChosen(chosen, signal);
+    else if (beatLink) await openBeatLink(beatLink, signal);
     else if (!draftResume().restorePending() && currentHome().kind === "none") {
       const last = await browserScriptToReopen();
       if (last && !signal.aborted && currentHome().kind === "none") await reopenSharedScript(last, signal);

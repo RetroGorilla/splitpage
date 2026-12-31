@@ -7,11 +7,14 @@ import { readSharedScriptIdentity } from "../../../../shared/shared-script.ts";
 import type { SharedScriptIdentity } from "../../../../shared/shared-script.ts";
 import { onRelayAccountChange, rememberedAccountScope } from "../share-capability.ts";
 import { relayAccountsPort } from "./relay-accounts.ts";
-import { browserScriptsOnThisDevice } from "./shared-scripts.ts";
+import { browserScriptsOnThisDevice, loadForScript } from "./shared-scripts.ts";
 
 const SAVED_KEY = "splitpage-account-scripts";
 
+let unstored: SavedAccountScripts | null = null;
+
 function readSaved(): SavedAccountScripts | null {
+  if (unstored) return unstored;
   try {
     const { address, deployment, accountId, scripts: raw } = JSON.parse(localStorage.getItem(SAVED_KEY) ?? "null") as Record<keyof SavedAccountScripts, unknown>;
     const scripts = readRelayAccountScripts(raw);
@@ -27,8 +30,10 @@ const listPorts: AccountScriptListPorts = {
   onThisDevice: async () => await desktopPort()?.listSharedScripts?.() ?? browserScriptsOnThisDevice(),
   saved: {
     read: readSaved,
-    write: scripts => { try { localStorage.setItem(SAVED_KEY, JSON.stringify(scripts)); } catch { } },
-    clear: () => { try { localStorage.removeItem(SAVED_KEY); } catch { } }
+    write: scripts => {
+      try { localStorage.setItem(SAVED_KEY, JSON.stringify(scripts)); unstored = null; } catch { unstored = scripts; }
+    },
+    clear: () => { unstored = null; try { localStorage.removeItem(SAVED_KEY); } catch { } }
   }
 };
 
@@ -45,7 +50,7 @@ export const accountScripts: AccountScriptsPort = {
   join(key) {
     const [deployment, script] = key.split("/");
     const ids = readSharedScriptIdentity({ deployment, script });
-    if (ids) join?.(ids);
+    if (ids && !loadForScript(key)) join?.(ids);
   },
   onAccountChange: onRelayAccountChange
 };

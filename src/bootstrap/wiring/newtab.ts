@@ -1,10 +1,13 @@
 import { updateControls } from "./update.ts";
+import type { ActionDefinition } from "../../application/actions.ts";
+import { startScreenAction } from "../../features/newtab/actions.ts";
 import { startNewTab as mountNewTab } from "../../features/newtab/newtab.ts";
 import type { NewTabMount, NewTabPorts } from "../../features/newtab/ports.ts";
 import { owned } from "../../features/routing/owned.ts";
 import { presence } from "./ports/desktop-presence.ts";
 import { makeDesktopHandle } from "../../adapters/desktop/desktop-handle.ts";
 import { actions } from "./ports/actions.ts";
+import { collaboration } from "./ports/collaboration.ts";
 import { documentReader } from "./ports/document.ts";
 import { launch, recents } from "./ports/desktop.ts";
 import { notices } from "./ports/effects.ts";
@@ -43,6 +46,7 @@ export function mountNewTabFeature(): NewTabMount {
       entry: documentEntry,
       openingActivity,
       screen,
+      collaboration,
       document: documentReader,
       place,
       desktop: presence.running,
@@ -89,6 +93,10 @@ export function mountNewTabFeature(): NewTabMount {
 }
 
 export const stopNewTabFeature = newTab.stop;
+
+export function newTabActions(): ActionDefinition[] {
+  return [startScreenAction(newTab.owner, { screen, desktop: presence.running })];
+}
 
 export function newTabControls(): NewTabMount | null {
   return newTab.owner();

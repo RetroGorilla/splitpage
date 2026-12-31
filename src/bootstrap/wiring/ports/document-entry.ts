@@ -47,12 +47,22 @@ function left(landing?: string): Refusal {
     }
     return null;
   }
-  if (result.reason !== "shared-copy-unsaved") return unavailable(result.reason, landing);
+  return result.reason === "shared-copy-unsaved" ? lastWordsUnsaved(landing) : unavailable(result.reason, landing);
+}
+
+function lastWordsUnsaved(landing?: string): Refusal {
   const failed = sharedTextWriteError();
   notices.show(notOpened(landing) + (failed ? "Your last words could not be saved on this device. " + failed.message
     : "Your last words are still being saved on this device. Try again in a moment."), "warn");
   if (failed) showSharedRecovery();
-  return { refused: result.reason };
+  return { refused: "shared-copy-unsaved" };
+}
+
+// why: asked as the browser would, so a reload that would stop at "Leave site?" is refused here with a reason
+const reloadHeld = () => !window.dispatchEvent(new window.Event("beforeunload", { cancelable: true }));
+
+export function beforeReload(): Refusal {
+  return documentEntry.before() ?? (reloadHeld() ? lastWordsUnsaved() : null);
 }
 
 export const documentEntry: DocumentEntryAdmission = {

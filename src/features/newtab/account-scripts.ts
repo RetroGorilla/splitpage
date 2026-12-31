@@ -30,7 +30,7 @@ export function createAccountScripts({ source, main, shown, changed }: {
   main.insertAdjacentHTML("afterbegin", '<section class="newtab-recents" id="newtab-shared" aria-labelledby="newtab-shared-label" hidden>' +
     '<div class="newtab-recents-head"><h3 class="newtab-label" id="newtab-shared-label">Shared scripts</h3>' +
     '<input type="search" class="newtab-shared-search" id="newtab-shared-search" placeholder="Search" aria-label="Search shared scripts"></div>' +
-    '<p class="newtab-shared-note" id="newtab-shared-note" role="status" hidden></p>' +
+    '<p class="newtab-shared-note" id="newtab-shared-note" role="status"></p>' +
     '<div class="newtab-recents-list" id="newtab-shared-list"></div></section>');
   const section = main.firstElementChild as HTMLElement;
   const search = section.querySelector("input") as HTMLInputElement;
@@ -49,7 +49,6 @@ export function createAccountScripts({ source, main, shown, changed }: {
     const found = scripts.filter(row => (row.title || "Untitled Script").toLowerCase().includes(wanted));
     const said = scripts.length && !found.length ? "No shared scripts match." : offline ? "Offline. This is the list from your last visit." : "";
     if (note.textContent !== said) note.textContent = said;
-    note.hidden = !said;
     drawRows(list, scripts.length ? found.map(row => rowHtml(row, offline)).join("") :
       '<div class="newtab-recents-empty">Nothing shared yet. Scripts you share or join show up here.</div>');
   }
