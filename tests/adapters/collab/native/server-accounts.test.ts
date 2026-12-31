@@ -260,10 +260,18 @@ test("joining by link makes the account a member that a reset or password change
 
   assert.equal((await f.run.owner(path + "/password", { method: "PUT", body: JSON.stringify({ password: "Shared password" }) }, owner.token)).status, 204);
   assert.equal((await f.exchangeRequest(stranger.token, guest.token, scriptId)).status, 403);
+  const unlocked = await f.device(path + "/password-exchange", guest.token, "POST", { password: "Shared password" });
+  assert.equal(unlocked.status, 200);
+  const { token: passwordProof } = await unlocked.json() as { token: string };
+  f.kit.redact(passwordProof);
+  const viaPassword = await f.exchange(stranger.token, passwordProof, scriptId);
   const reset = await f.run.owner(path + "/reset", { method: "POST" }, owner.token);
   assert.equal(reset.status, 200);
   assert.equal((await socketAuth(t, f.port, guest.token, scriptId)).result, 1);
-  assert.equal((await socketAuth(t, f.port, joined.token, scriptId)).reason, "read-write");
+  assert.equal((await socketAuth(t, f.port, passwordProof, scriptId)).result, 1);
+  for (const token of [joined.token, viaPassword.token]) {
+    assert.equal((await socketAuth(t, f.port, token, scriptId)).reason, "read-write");
+  }
   assert.deepEqual(live.map(({ socket }) => socket.readyState), [WebSocket.OPEN, WebSocket.OPEN]);
   assert.deepEqual(await listed(), [{ id: scriptId, level: "editor" }]);
 
@@ -279,7 +287,7 @@ test("joining by link makes the account a member that a reset or password change
   assert.equal((await leave(first.token)).status, 204);
   for (const [closeCode, reason] of await closed) assert.deepEqual([closeCode, String(reason)], [4403, "access-removed"]);
   assert.equal((await leave(second.token)).status, 204);
-  assert.deepEqual(await people(), []);
+  assert.deepEqual(await people(), [{ accountId: stranger.accountId, displayName: "Other", level: "editor" }]);
   assert.deepEqual(await listed(), []);
   assert.equal((await asMember(second.token)).status, 403);
 
