@@ -139,6 +139,12 @@ the devices enrolled in an account, and `account-revoke-device` stops one from
 working. `account-disable` turns the account off and revokes its unused
 enrolment codes and its script access. `account-enable` turns it back on.
 
+A signed-in device can list its account's scripts with a `GET` request to
+`/api/accounts/<account-id>/scripts`. The list holds each active script the
+account owns or is a member of: its ID, title, access level and the time of
+its last saved edit. The relay reads the titles from the stored scripts. The
+management secret cannot read this list.
+
 ## Grant account hosting
 
 A hosting grant lets a relay account create shared scripts, including from a

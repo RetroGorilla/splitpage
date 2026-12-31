@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { tokenHash, transaction } from "./access.ts";
 import type { scriptAccess } from "./access.ts";
+import { accountScripts } from "./account-scripts.ts";
 import { ownershipTransfers } from "./transfer.ts";
 
 const ENROLMENT_MS = 10 * 60 * 1000;
@@ -10,8 +11,10 @@ const MAX_ACTIVE_ENROLMENTS = 8;
 export function relayAccounts(
   db: DatabaseSync,
   access: Pick<ReturnType<typeof scriptAccess>, "issueForAccount" | "membershipLevel" | "claimLegacy" | "manages" | "hasHostingSlot">,
-  transfers: Pick<ReturnType<typeof ownershipTransfers>, "received" | "accept" | "decline"> = ownershipTransfers(db, access)
+  transfers: Pick<ReturnType<typeof ownershipTransfers>, "received" | "accept" | "decline"> = ownershipTransfers(db, access),
+  openDocument: Parameters<typeof accountScripts>[1] = () => undefined
 ) {
+  const scriptsOf = accountScripts(db, openDocument);
   const insertAccount = db.prepare("INSERT INTO accounts (id, display_name, created_at) VALUES (?, ?, ?)");
   const listAccounts = db.prepare(`SELECT id AS accountId, display_name AS displayName, status,
     can_host AS canHost, max_scripts AS maxScripts, created_at AS createdAt, disabled_at AS disabledAt
@@ -80,6 +83,9 @@ export function relayAccounts(
         if (typeof claimed === "object") seen.run(Date.now(), device.deviceId);
         return claimed;
       });
+    },
+    scripts(token: string, accountId: string) {
+      return authenticate(token)?.accountId === accountId ? scriptsOf(accountId) : undefined;
     },
     transferOffers(token: string, accountId: string) {
       const device = authenticate(token);
