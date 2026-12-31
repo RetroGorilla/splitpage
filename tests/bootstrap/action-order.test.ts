@@ -21,7 +21,7 @@ test("bootstrap preserves the complete action registration order when export def
       "panel-production", "panel-gear", "panel-broll", "panel-comments", "write", "split", "workspace-production", "workspace-post", "workspace-packaging", "panel-beat", "present",
       "settings", "help", "tour", "long-demo", "create-bundle", "setup", "about",
       "tagging-help", "export-app-data", "import-app-data",
-      "autosave", "new", "paste", "gdoc-import", "show-gdoc-import",
+      "autosave", "new", "paste", "gdoc-import", "show-gdoc-import", "start-screen",
       "export-again", "set-target",
       "prompter-open-in-browser",
       "script-zoom-in", "script-zoom-out", "script-zoom-reset",

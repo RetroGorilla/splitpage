@@ -11,8 +11,9 @@ import { sharedEntry } from "./shared-entry.ts";
 import { captureDocumentOpeningLifetime } from "./transition-owners.ts";
 import { draftResume } from "./recovery-owners.ts";
 import { currentHome } from "./location-owner.ts";
-import { browserScriptsOnThisDevice, browserScriptToReopen, forgetTabSharedScript, wireBrowserSharedOpen } from "./ports/shared-scripts.ts";
+import { browserScriptsOnThisDevice, browserScriptToReopen, forgetTabSharedScript, loadForScript, tabScript, takeTabJoin, wireBrowserSharedOpen } from "./ports/shared-scripts.ts";
 import { documentReader } from "./ports/document.ts";
+import { accountScripts } from "./ports/account-scripts.ts";
 import { sharedSession } from "./session-owner.ts";
 
 declare const splitpageLaunchQuery: string | undefined;
@@ -64,9 +65,13 @@ function watchForSoloScript(): () => void {
 
 export function startSharedReopen(hasInvitation: boolean): () => void {
   if (desktopPort()) return () => {};
+  const wanted = takeTabJoin();
   const beatLink = hasInvitation ? null : takeBeatLink();
   const lifetime = new AbortController();
   wireBrowserSharedOpen(async entry => {
+    const key = sharedScriptKey(entry);
+    if (sharedSession() && tabScript() === key) { newTabControls()?.closeNewTabPage(); return; }
+    if (loadForScript({ reopen: key })) return;
     const opening = captureDocumentOpeningLifetime();
     await opening.settled;
     const signal = AbortSignal.any([lifetime.signal, opening.signal]);
@@ -82,7 +87,8 @@ export function startSharedReopen(hasInvitation: boolean): () => void {
     if (lifetime.signal.aborted) return;
     stopWatching = watchForSoloScript();
     if (hasInvitation || signal.aborted) return;
-    if (beatLink) await openBeatLink(beatLink, signal);
+    if (wanted) accountScripts.join(wanted);
+    else if (beatLink) await openBeatLink(beatLink, signal);
     else if (!draftResume().restorePending() && currentHome().kind === "none") {
       const last = await browserScriptToReopen();
       if (last && !signal.aborted && currentHome().kind === "none") await reopenSharedScript(last, signal);

@@ -1,6 +1,7 @@
 import { tagComposerActions } from "./wiring/production-tags.ts";
 import { prompterActions } from "./wiring/prompter.ts";
 import { importActions } from "./wiring/imports.ts";
+import { newTabActions } from "./wiring/newtab.ts";
 import { commandMenuActions } from "./wiring/command-menu.ts";
 import { tagPanelActions } from "./wiring/production.ts";
 import { appDataActions, settingsActions } from "./wiring/settings.ts";
@@ -60,7 +61,7 @@ export function startActions(registry: ActionRegistry, keyTarget: EventTarget): 
     },
     () => {
       const file = fileMenuActions();
-      return registerAll(registry, [...autosaveActions(), ...file.slice(4, 6), ...importActions(), ...fileMenuExportActions().slice(1), ...targetActions(), ...desktopActions()]);
+      return registerAll(registry, [...autosaveActions(), ...file.slice(4, 6), ...importActions(), ...newTabActions(), ...fileMenuExportActions().slice(1), ...targetActions(), ...desktopActions()]);
     },
     () => registerAll(registry, scriptZoomActions()),
     () => registerAll(registry, [...rundownBeatActions(), ...galleryActions(), ...editorOpenActions(videoFiles.openGallery), ...commentsOpenActions(), ...tagComposerActions()]),

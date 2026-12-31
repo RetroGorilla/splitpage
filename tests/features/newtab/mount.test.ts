@@ -4,6 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { jsdomWindow } from "../editing/jsdom.mjs";
 import { startNewTab } from "../../../src/features/newtab/newtab.ts";
+import { startScreenAction } from "../../../src/features/newtab/actions.ts";
 import type { NewTabPorts } from "../../../src/features/newtab/ports.ts";
 import { NO_DESTINATION } from "../../../src/application/transitions/ports.ts";
 import { migrateRows } from "../../../src/core/migrate.ts";
@@ -199,6 +200,99 @@ test("blank and starter creation keep preparation, reset, transition, confirmati
       assert.equal(h.arrivals[1]?.reason, "startStarterScript: a new document from the sample starter");
     } finally { mounted.dispose(); }
   }
+});
+
+test("opened over a script, the page keeps that script when a new one starts and says where it went", async () => {
+  for (const action of ["new", "starter", "paste"]) {
+    page();
+    const h = harness();
+    h.state.seed = false;
+    const mounted = startNewTab({ ...h.ports, transitions: { startNew: arrival => ({ ...h.ports.transitions.startNew(arrival), kept: Promise.resolve(true) }) } });
+    try {
+      await settled();
+      mounted.openOverScript();
+      click(action);
+      if (action === "paste") h.pasted()?.intoNewDocument([{ id: "p", audioText: "Pasted" }], () => {});
+      const { keep, carry, destination } = h.arrivals[0] ?? {};
+      assert.deepEqual({ keep, carry, destination }, { keep: "Before starting a new script", carry: true, destination: NO_DESTINATION }, action);
+      await settled();
+      assert.match(JSON.stringify(h.notices.shown), /the one before is in Version history/);
+    } finally { mounted.dispose(); }
+  }
+});
+
+test("a page that showed by itself keeps nothing, even after one was opened over a script", async () => {
+  page();
+  const h = harness();
+  const mounted = startNewTab(h.ports);
+  try {
+    await settled();
+    mounted.closeNewTabPage();
+    mounted.openOverScript();
+    mounted.closeNewTabPage();
+    (win as unknown as { __newTab: { open: () => void } }).__newTab.open();
+    assert.equal(win.document.querySelector('[data-newtab-action="dismiss"]')?.textContent, "Look at the example script");
+    click("new");
+    assert.equal(h.arrivals[0]?.keep, undefined);
+  } finally { mounted.dispose(); }
+});
+
+test("dismissing the page over a script goes back to it with the focus where it was", async () => {
+  page();
+  win.document.body.insertAdjacentHTML("beforeend", '<button id="file">File</button>');
+  const h = harness();
+  h.state.seed = false;
+  h.state.home = { kind: "file" };
+  const mounted = startNewTab(h.ports);
+  const file = win.document.getElementById("file") as HTMLElement;
+  const shown = () => !win.document.getElementById("newtab-page")?.hidden;
+  try {
+    await settled();
+    for (const leave of [() => { click("dismiss"); }, () => {
+      win.document.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    }]) {
+      file.focus();
+      mounted.openOverScript();
+      assert.equal(win.document.querySelector('[data-newtab-action="dismiss"]')?.textContent, "Back to your script");
+      assert.equal(win.document.activeElement?.getAttribute("data-newtab-action"), "new");
+      click("open");
+      await settled();
+      assert.equal(shown(), true, "a cancelled file picker leaves the page up");
+      leave();
+      assert.deepEqual([shown(), win.document.activeElement?.id], [false, "file"]);
+    }
+    assert.deepEqual(h.arrivals, []);
+  } finally { mounted.dispose(); }
+});
+
+test("Start screen is offered in a browser only, and not while something covers the script", () => {
+  const view = fakeScreen();
+  let desktop = false, opened = 0;
+  const action = startScreenAction(() => ({ openOverScript: () => { opened++; } }), { screen: view.screen, desktop: () => desktop });
+  const offered = () => { const now = action.availability?.("menu"); return [now?.enabled, now?.visible]; };
+  assert.deepEqual(offered(), [true, true]);
+  void action.run("menu");
+  assert.equal(opened, 1);
+  view.state.writer = true;
+  assert.deepEqual(offered(), [false, true]);
+  view.state.writer = false; desktop = true;
+  assert.deepEqual(offered(), [false, false]);
+});
+
+test("a redraw keeps the focus on a Forget button", async () => {
+  page();
+  const h = harness(); h.state.desktop = true;
+  let title = "A";
+  const mounted = startNewTab({ ...h.ports, recents: { ...h.ports.recents, list: async () => [{ fileId: "f1", name: "A.md", title, at: 5 }] } });
+  const forget = () => win.document.querySelector<HTMLElement>("[data-newtab-action=forget-recent]");
+  try {
+    await settled();
+    forget()?.focus();
+    title = "B";
+    await (win as unknown as { __newTab: { refreshRecents: () => Promise<void> } }).__newTab.refreshRecents();
+    assert.equal(forget()?.getAttribute("aria-label"), "Forget B");
+    assert.equal(win.document.activeElement, forget());
+  } finally { mounted.dispose(); }
 });
 
 test("C8 new-tab admission refuses blank, starter and paste before adoption or opening the import dialog", async () => {

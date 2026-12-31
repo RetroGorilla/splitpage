@@ -148,6 +148,8 @@ function refreshFileMenu() {
   if (autosave) autosave.hidden = isShared;
   const createBundle = document.querySelector<HTMLElement>('#file-menu [data-file-action="create-bundle"]');
   if (createBundle) createBundle.hidden = isShared || !(ports as FileMenuDropdownPorts).desktop();
+  const startScreen = el("menu-start-screen");
+  if (startScreen) startScreen.hidden = (ports as FileMenuDropdownPorts).desktop();
   const recent = el("menu-recent");
   if (recent) recent.hidden = !recentsSupported();
 

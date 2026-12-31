@@ -34,6 +34,30 @@ test("on desktop, the scripts kept on this computer open through Recent's own id
   assert.deepEqual(joined, [{ deployment: "home", script: "away" }]);
 });
 
+test("a list that cannot be stored still shows at once the next time, until the account signs out", async t => {
+  t.after(() => { restoreDesktop(); localStorage.clear(); });
+  rememberAccountScope({ address: "https://relay.example", deployment: "home" });
+  let signedIn = true;
+  useDesktopForTest({
+    listSharedScripts: async () => [],
+    relayAccount: async (_address: string, _deployment: string, operation: RelayAccountOperation): Promise<RelayAccountReply> =>
+      !signedIn ? { kind: "signed-out" } : operation[0] === "status" ? { kind: "signed-in", accountId: "me", displayName: "Me", deviceId: "d" }
+        : { kind: "scripts", accountId: "me", scripts: [{ scriptId: "one", title: "One", level: "owner", editedAt: 9 }] }
+  });
+  t.mock.method(Object.getPrototypeOf(localStorage) as Storage, "setItem", () => { throw new Error("full"); });
+  const load = async () => {
+    const shown: (number | undefined)[] = [];
+    await accountScripts.load(view => { shown.push(view?.scripts.length); });
+    return shown;
+  };
+  assert.deepEqual(await load(), [undefined, 1]);
+  assert.deepEqual(await load(), [1, 1]);
+  signedIn = false;
+  assert.deepEqual(await load(), [undefined]);
+  signedIn = true;
+  assert.deepEqual(await load(), [undefined, 1]);
+});
+
 test("a sign-in or sign-out reaches this window and the others", t => {
   t.after(() => { localStorage.clear(); restoreDesktop(); });
   useDesktopForTest({});

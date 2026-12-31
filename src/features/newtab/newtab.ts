@@ -43,6 +43,7 @@ let activeMount: object | null = null;
 const listeners: Array<() => void> = [];
 
 let newTabPageShown = false;
+let openedOver: { readonly focus: Element | null } | null = null;
 let accountList: ReturnType<typeof createAccountScripts> | null = null;
 let recentEntries: RecentEntry[] = [];
 
@@ -52,10 +53,13 @@ function newTabSuppressed() {
   return (window as NewTabWindow).__splitpageNoNewTab === true;
 }
 
-function openNewTabPage() {
+function openNewTabPage(overScript = false) {
   const el = newTabPageEl();
   if (!el || newTabPageShown) return;
   newTabPageShown = true;
+  openedOver = overScript ? { focus: document.activeElement } : null;
+  const dismiss = el.querySelector('[data-newtab-action="dismiss"]');
+  if (dismiss) dismiss.textContent = overScript ? "Back to your script" : "Look at the example script";
   el.hidden = false;
   document.documentElement.classList.add("is-newtab-open");
   updateDesktopPitch();
@@ -69,10 +73,17 @@ function closeNewTabPage() {
   const el = newTabPageEl();
   if (!newTabPageShown) return;
   newTabPageShown = false;
+  openedOver = null;
   if (el) el.hidden = true;
   document.documentElement.classList.remove("is-newtab-open");
   setDropHover(false);
   document.removeEventListener("keydown", onNewTabKeydown, true);
+}
+
+function dismissNewTabPage() {
+  const focus = openedOver?.focus;
+  closeNewTabPage();
+  if (focus?.isConnected) (focus as HTMLElement).focus({ preventScroll: true });
 }
 
 function onNewTabKeydown(e: KeyboardEvent) {
@@ -81,7 +92,7 @@ function onNewTabKeydown(e: KeyboardEvent) {
   if (accountList?.clearSearch(e.target)) { e.stopPropagation(); e.preventDefault(); return; }
   e.stopPropagation();
   e.preventDefault();
-  closeNewTabPage();
+  dismissNewTabPage();
 }
 
 function blankDocumentState() {
@@ -99,12 +110,20 @@ function starterDocumentState(id: string | null) {
 
 function adoptNewDocument(next: ValidatedDocument, reason: string, written = false) {
   if (ports.entry.replacing()) return false;
-  const leaves = ports.place.home().kind === "file" || ports.place.home().kind === "import";
+  const over = openedOver !== null;
+  const leaves = over || ports.place.home().kind === "file" || ports.place.home().kind === "import";
   ports.resetProductionPanel();
-  ports.transitions.startNew({ from: { document: next }, reason: reason, destination: leaves ? NO_DESTINATION : undefined, ...(written ? { baseline: null } : {}) });
+  const { kept } = ports.transitions.startNew({ from: { document: next }, reason: reason, destination: leaves ? NO_DESTINATION : undefined,
+    ...(written ? { baseline: null } : {}), ...(over ? { keep: "Before starting a new script", carry: true } : {}) });
   ports.saving.confirmSavedNow();
   if (typeof ports.syncIdentity === "function") ports.syncIdentity();
   closeNewTabPage();
+  if (over) {
+    const mounted = activeMount;
+    void kept.then(function (stored) {
+      if (activeMount === mounted) ports.notices.show(stored ? "New script — the one before is in Version history." : "New script.", "ok");
+    });
+  }
   return true;
 }
 
@@ -143,9 +162,9 @@ function openPasteAsNewDocument() {
 }
 
 async function newTabOpenFile() {
-  const mounted = activeMount;
+  const mounted = activeMount, before = ports.place.home();
   await ports.openFile();
-  if (activeMount !== mounted) return;
+  if (activeMount !== mounted || (openedOver && ports.place.home() === before)) return;
   if (ports.place.home().kind === "import" || ports.place.home().kind === "file") closeNewTabPage();
 }
 
@@ -280,7 +299,7 @@ function renderRecents(all: RecentEntry[]) {
         (when ? '<span class="newtab-recent-when">' + escapeHtml(when) + '</span>' : '') +
       '</button>' +
       (browser ? '' : '<button type="button" class="newtab-recent-forget" data-newtab-action="forget-recent" ' +
-        'data-file-id="' + escapeHtml(r.fileId) + '" title="Forget this one" ' +
+        'data-row="forget:' + escapeHtml(r.fileId) + '" data-file-id="' + escapeHtml(r.fileId) + '" title="Forget this one" ' +
         'aria-label="Forget ' + escapeHtml(title) + '">' +
         '<svg class="nt-icon" aria-hidden="true"><use href="#i-close"/></svg></button>') +
     '</div>';
@@ -411,7 +430,7 @@ export function startNewTab(given: NewTabPorts): NewTabMount {
       else if (action && action === given.joinItem?.id) ports.actions.invoke(action, "button");
       else if (action === "paste") openPasteAsNewDocument();
       else if (action === "gdoc") ports.actions.invoke("show-gdoc-import", "button");
-      else if (action === "dismiss") closeNewTabPage();
+      else if (action === "dismiss") dismissNewTabPage();
       else if (action === "tour") { closeNewTabPage(); ports.actions.invoke("tour", "button"); }
       else if (action === "open-recent") openRecent(target.getAttribute("data-file-id"), target.hasAttribute("data-shared"));
       else if (action === "join-account-script") joinAccountScript(target.getAttribute("data-script"));
@@ -450,6 +469,7 @@ export function startNewTab(given: NewTabPorts): NewTabMount {
   const probe = (window as NewTabWindow).__newTab;
   let disposed = false;
   return {
+    openOverScript: function () { if (!disposed) openNewTabPage(true); },
     closeNewTabPage: function () { if (!disposed) closeNewTabPage(); },
     dispose: function () {
       if (disposed) return;

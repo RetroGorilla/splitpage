@@ -48,7 +48,7 @@ test("offline, only the scripts on this device can be opened", async t => {
   const m = mount(t, { offline: true, scripts: [row("here"), row("away", { level: "editor", openId: null })] });
   await m.section.refresh();
   const [here, away] = Array.from(m.main.querySelectorAll("#newtab-shared-list button"));
-  assert.equal(m.main.querySelector<HTMLElement>("#newtab-shared-note")?.hidden, false);
+  assert.match(m.main.querySelector("#newtab-shared-note")?.textContent ?? "", /^Offline/);
   assert.equal(here?.getAttribute("data-newtab-action"), "open-recent");
   assert.equal(away?.getAttribute("aria-disabled"), "true");
   assert.equal(away?.hasAttribute("data-newtab-action"), false);

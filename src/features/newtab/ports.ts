@@ -40,6 +40,7 @@ export interface AccountScriptsPort {
 }
 
 export interface NewTabMount {
+  readonly openOverScript: () => void;
   readonly closeNewTabPage: () => void;
   readonly dispose: () => void;
 }

@@ -1,0 +1,50 @@
+# File > Start screen opens the start screen over the script on screen. That
+# script can be real work, so leaving the page changes nothing, and starting
+# a new script from it keeps the old one in Version history, as File > New
+# script does. Every `eval` is one physical line.
+
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval (function(){ window.F = window.__splitpageFormats; window.page = function(){ return !document.getElementById('newtab-page').hidden; }; window.toasts = function(){ return document.getElementById('toast-host').textContent; }; var was = F.state(); window.loaded = function(){ return F.state() !== was && F.state().title === 'Harbour film'; }; F.openFile(new File([JSON.stringify({ schema: 2, title: 'Harbour film', rows: [{ id: 'r1', visualText: 'Wide', audioText: 'Hello and welcome.' }] })], 'harbour.splitpage')); return true; })()
+wait loaded()
+
+# --- open it, and go back to the script -------------------------------------
+click #btn-file
+click #menu-start-screen
+wait page()
+expect document.getElementById('file-menu').hidden
+expect document.querySelector('[data-newtab-action="dismiss"]').textContent == Back to your script
+shot 3005-start-screen
+click [data-newtab-action="dismiss"]
+wait !page()
+expect F.state().title == Harbour film
+expect document.activeElement.id == btn-file
+
+# --- the command menu has it too; Esc goes back --------------------------------
+key ctrl KeyK
+wait !document.getElementById('cmdk').hidden
+press start screen
+sleep 200
+expect document.querySelector('#cmdk-list .cmdk-item').getAttribute('data-cmd') == start-screen
+key Enter
+wait page()
+key Escape
+wait !page()
+expect F.state().title == Harbour film
+
+# --- a starter started from it leaves the script in Version history ---------------
+click #btn-file
+click #menu-start-screen
+wait page()
+click [data-newtab-action="starter"]
+wait !page() && F.state().title !== 'Harbour film'
+wait toasts().indexOf('the one before is in Version history') !== -1
+jsclick #btn-file
+sleep 300
+jsclick #file-menu [data-file-action="history"]
+wait document.querySelectorAll('#history-list [data-action="restore-snapshot"]').length === 1
+jsclick #history-list [data-action="restore-snapshot"]
+wait F.state().title === 'Harbour film'
+expect F.state().rows[0].audioText == Hello and welcome.
+
+quit

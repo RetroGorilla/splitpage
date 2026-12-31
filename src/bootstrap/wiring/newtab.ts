@@ -1,4 +1,6 @@
 import { updateControls } from "./update.ts";
+import type { ActionDefinition } from "../../application/actions.ts";
+import { startScreenAction } from "../../features/newtab/actions.ts";
 import { startNewTab as mountNewTab } from "../../features/newtab/newtab.ts";
 import type { NewTabMount, NewTabPorts } from "../../features/newtab/ports.ts";
 import { owned } from "../../features/routing/owned.ts";
@@ -89,6 +91,10 @@ export function mountNewTabFeature(): NewTabMount {
 }
 
 export const stopNewTabFeature = newTab.stop;
+
+export function newTabActions(): ActionDefinition[] {
+  return [startScreenAction(newTab.owner, { screen, desktop: presence.running })];
+}
 
 export function newTabControls(): NewTabMount | null {
   return newTab.owner();
