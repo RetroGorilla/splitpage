@@ -567,10 +567,7 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
             const reason = joinStatus(name, tokenHash(token));
             failure = { reason: reason === "awaiting-approval" ? reason : "permission-denied" };
           }
-          else if (invitation.revoked) {
-            failure = { reason: String(invitation.revocation_reason ??
-              (invitation.account_grant === MEMBERSHIP_GRANT ? "access-removed" : "invitation-revoked")) };
-          }
+          else if (invitation.revoked) failure = { reason: String(invitation.revocation_reason ?? "invitation-revoked") };
           else if (!invitation.binding_active) failure = { reason: "access-removed" };
           else {
             const reason = entryRefusal(invitation, script.join_policy as ScriptJoinPolicy, !!password.get(name));

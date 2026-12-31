@@ -289,14 +289,19 @@ rotate out or are removed separately.
 
 ## Upgrade the relay
 
+Storage version 19 records the members an owner removes, so a working link
+does not make them members again. Members removed before the upgrade are not
+recorded.
+
 Storage version 18 keeps the current guest link of each script in readable
 form, so Editors can use **Copy link**. Scripts shared before the upgrade keep
 their link, and Editors can copy it once the owner's app has opened the
 **Shared** menu. Until the relay is upgraded, Editors who choose **Copy link**
 are told to ask the owner.
 
-Storage version 17 added ownership offers and the restore switch. When a relay
-starts on storage from an earlier version, it first makes a verified backup
+Storage version 17 added ownership offers and the restore switch.
+
+When a relay starts on storage from an earlier version, it first makes a verified backup
 under `backups` in the data directory, then upgrades the storage. If the
 backup fails, the relay does not start.
 

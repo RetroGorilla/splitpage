@@ -250,7 +250,7 @@ test("a v17 relay backs up, upgrades in place and keeps its links working until 
   {
     using upgraded = new DatabaseSync(join(kit.directory, DB_NAME), { readOnly: true });
     using fresh = openWriter(join(kit.directory, "fresh"));
-    assert.equal(verifyDatabase(upgraded), 18);
+    assert.equal(verifyDatabase(upgraded), 19);
     assert.deepEqual(schema(upgraded), schema(fresh));
     assert.deepEqual(read(upgraded), before);
     assert.equal(upgraded.prepare("SELECT count(*) AS total FROM invitations WHERE link_token IS NOT NULL").get()?.total, 0);
@@ -272,7 +272,7 @@ test("a v17 relay backs up, upgrades in place and keeps its links working until 
     assert.equal(restored.prepare("SELECT count(*) AS total FROM invitations WHERE revoked = 0").get()?.total, 0);
   }
   using reopened = openWriter(isolated, 17);
-  assert.equal(verifyDatabase(reopened), 18);
+  assert.equal(verifyDatabase(reopened), 19);
 });
 
 test("a backup keeps the readable link, an isolated restore drops it, and storage refuses a token on a dead link", async t => {
@@ -304,7 +304,7 @@ test("a backup keeps the readable link, an isolated restore drops it, and storag
   await restoreRelay(archive, isolated);
   {
     using restored = openWriter(isolated);
-    assert.equal(verifyDatabase(restored), 18);
+    assert.equal(verifyDatabase(restored), 19);
     assert.deepEqual(tokens(restored), []);
     const issued = scriptAccess(restored).resetGuests(scriptId);
     assert.ok(issued);

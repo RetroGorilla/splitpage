@@ -1688,6 +1688,10 @@ credential stays a hash. A check constraint allows the token only on an active g
 resetting the link store it. Revoking the link, stopping sharing, abandoning a creation and an isolated restore clear
 it. The v17 upgrade adds the column in place and leaves it empty, because a hash cannot give the token back.
 
+Relay storage v19 adds `removed_members`, one row for each account an owner removed from a script. Joining by link does
+not make such an account a member. Only the owner adding it by name does. The row then has no effect until the member
+leaves, which deletes it. Backups and isolated restores keep it, and a purge deletes it.
+
 - `GET /api/scripts/<id>/link` returns `{ token }` to the owner and to Editors: link guests, password device
   credentials and account Editors. Viewers, unknown bearers and the management secret get `403`. A script with no
   stored token gets `404`.

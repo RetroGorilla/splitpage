@@ -7,7 +7,7 @@ import { RelayError } from "./config.ts";
 export const DB_NAME = "relay.sqlite";
 export const BACKUP_LOCK_NAME = "relay-backup-lock.sqlite";
 const APPLICATION_ID = 0x53504c54;
-export const STORAGE_VERSION = 18;
+export const STORAGE_VERSION = 19;
 export const MAX_DEVICE_CREDENTIALS_PER_SCRIPT = 96;
 const DOCUMENTS_SCHEMA = "CREATE TABLE documents (name TEXT PRIMARY KEY NOT NULL, state BLOB NOT NULL) STRICT";
 const VERSION_GENERATION = "version_generation INTEGER NOT NULL DEFAULT 0 CHECK (version_generation >= 0)";
@@ -203,8 +203,15 @@ const V17_SCHEMAS = { ...V16_SCHEMAS, scripts: V17_SCRIPTS_SCHEMA, transfer_offe
 // why: the check makes storage refuse any revocation that would leave a dead link's token readable.
 const LINK_TOKEN = "link_token TEXT CHECK (link_token IS NULL OR (kind = 'link' AND revoked = 0))";
 const V18_INVITATIONS_SCHEMA = V15_INVITATIONS_SCHEMA.replace(") STRICT", `, ${LINK_TOKEN}) STRICT`);
-const CURRENT_SCHEMAS = { ...V17_SCHEMAS, invitations: V18_INVITATIONS_SCHEMA };
-const BACKUP_BEFORE_UPGRADE = new Set([8, 15, 16, 17]);
+const V18_SCHEMAS = { ...V17_SCHEMAS, invitations: V18_INVITATIONS_SCHEMA };
+const REMOVED_MEMBERS_SCHEMA = `CREATE TABLE removed_members (
+  script_id TEXT NOT NULL REFERENCES scripts(name),
+  account_id TEXT NOT NULL REFERENCES accounts(id),
+  removed_at INTEGER NOT NULL,
+  PRIMARY KEY (script_id, account_id)
+) STRICT`;
+const CURRENT_SCHEMAS = { ...V18_SCHEMAS, removed_members: REMOVED_MEMBERS_SCHEMA };
+const BACKUP_BEFORE_UPGRADE = new Set([8, 15, 16, 17, 18]);
 
 function schemasFor(version: number): Record<string, string> | undefined {
   if (version === 1) return V1_SCHEMAS;
@@ -224,6 +231,7 @@ function schemasFor(version: number): Record<string, string> | undefined {
   if (version === 15) return V15_SCHEMAS;
   if (version === 16) return V16_SCHEMAS;
   if (version === 17) return V17_SCHEMAS;
+  if (version === 18) return V18_SCHEMAS;
   if (version === STORAGE_VERSION) return CURRENT_SCHEMAS;
   return undefined;
 }
@@ -322,7 +330,7 @@ export function openWriter(directory: string, backedUpVersion?: number): Databas
     db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL");
     verifyDurability(db);
     if (created) {
-      db.exec(`BEGIN; PRAGMA application_id=${APPLICATION_ID}; ${V5_DOCUMENTS_SCHEMA}; ${V17_SCRIPTS_SCHEMA}; ${V4_CREATIONS_SCHEMA}; ${V18_INVITATIONS_SCHEMA}; ${CREATE_PICTURES}; ${CREATE_VERSIONS}; ${PASSWORD_SCHEMA}; ${DEVICE_INDEX}; ${VERSION_EDITORS_SCHEMA}; ${HISTORY_SNAPSHOTS_SCHEMA}; ${V15_MARKERS_SCHEMA}; ${CREATE_UPDATE_JOURNAL}; ${CREATE_ACCOUNTS}; ${CREATE_MEMBERSHIP}; ${SCRIPT_OWNER_INDEX}; ${CREATE_TRANSFER_OFFERS}; PRAGMA user_version=${STORAGE_VERSION}; COMMIT`);
+      db.exec(`BEGIN; PRAGMA application_id=${APPLICATION_ID}; ${V5_DOCUMENTS_SCHEMA}; ${V17_SCRIPTS_SCHEMA}; ${V4_CREATIONS_SCHEMA}; ${V18_INVITATIONS_SCHEMA}; ${CREATE_PICTURES}; ${CREATE_VERSIONS}; ${PASSWORD_SCHEMA}; ${DEVICE_INDEX}; ${VERSION_EDITORS_SCHEMA}; ${HISTORY_SNAPSHOTS_SCHEMA}; ${V15_MARKERS_SCHEMA}; ${CREATE_UPDATE_JOURNAL}; ${CREATE_ACCOUNTS}; ${CREATE_MEMBERSHIP}; ${SCRIPT_OWNER_INDEX}; ${CREATE_TRANSFER_OFFERS}; ${REMOVED_MEMBERS_SCHEMA}; PRAGMA user_version=${STORAGE_VERSION}; COMMIT`);
     } else if (version < STORAGE_VERSION) {
       db.exec("BEGIN IMMEDIATE");
       try {
@@ -379,6 +387,7 @@ export function openWriter(directory: string, backedUpVersion?: number): Databas
         if (version < 16) db.exec(`ALTER TABLE scripts ADD COLUMN ${OWNER_ACCOUNT_ID}; ${SCRIPT_OWNER_INDEX}`);
         if (version < 17) db.exec(`ALTER TABLE scripts ADD COLUMN ${EDITORS_CAN_RESTORE}; ${CREATE_TRANSFER_OFFERS}`);
         if (version < 18) db.exec(`ALTER TABLE invitations ADD COLUMN ${LINK_TOKEN}`);
+        if (version < 19) db.exec(REMOVED_MEMBERS_SCHEMA);
         db.exec(`PRAGMA user_version=${STORAGE_VERSION}; COMMIT`);
       } catch (error) {
         db.exec("ROLLBACK");

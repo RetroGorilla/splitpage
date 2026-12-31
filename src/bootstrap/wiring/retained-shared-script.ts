@@ -527,7 +527,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
         await managementFinished;
         const previous = credentialForReopen ?? membership, relay = liveRelay, stage = replica?.membership?.stageInvitation;
         const signal = recoveryLifetime.signal;
-        if (!previous || !relay || !stage || !sessionCurrent() || signal.aborted || (replaces && previous !== replaces)) return "unavailable" as const;
+        if (!previous || !relay || !stage || !sessionCurrent() || signal.aborted || (replaces && previous.token !== replaces.token)) return "unavailable" as const;
         const role = level === "editor" ? "guest" : level;
         if (previous.role === role && previous.token === token) return credentialForReopen ? "reopen" as const : "opened" as const;
         const next: NativeMembershipRecord = role === "owner" && previous.role === "owner"
@@ -571,7 +571,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
       const accountAccess = createAccountAccess({
         script: entry.script,
         ask: async operation => pictureOrigin ? accountClient?.()?.(pictureOrigin, entry.deployment, operation) : undefined,
-        holds: previous => sessionCurrent() && !recoveryLifetime.signal.aborted && membership === previous && !credentialForReopen,
+        holds: previous => sessionCurrent() && !recoveryLifetime.signal.aborted && membership?.token === previous.token && !credentialForReopen,
         install: installAccountCredential, checking: markRelayOffline, settled: () => { retryAccessCheck = undefined; }
       });
       const connect = () => {

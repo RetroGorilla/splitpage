@@ -13,7 +13,7 @@ import { relayAccounts } from "../../../../collab-server/accounts.ts";
 import { scriptAccess } from "../../../../collab-server/access.ts";
 import { purgeDeletedScripts } from "../../../../collab-server/purge.ts";
 import { DB_NAME, openWriter, verifyDatabase } from "../../../../collab-server/storage.ts";
-import { appendText, contentHash, NAME, removeHostingSchema, serverHarness, storedState, storedText } from "./server-harness.ts";
+import { appendText, contentHash, NAME, removeHostingSchema, removeRemovalSchema, serverHarness, storedState, storedText } from "./server-harness.ts";
 import { seedRelaySession } from "./relay-harness.ts";
 
 const BACKUP = new URL("../../../../collab-server/backup-command.ts", import.meta.url);
@@ -42,7 +42,7 @@ test("a v15 relay backs up before migrating and preserves operator creation repl
   {
     using upgraded = new DatabaseSync(join(kit.directory, DB_NAME), { readOnly: true });
     using fresh = openWriter(join(kit.directory, "fresh"));
-    assert.equal(verifyDatabase(upgraded), 18);
+    assert.equal(verifyDatabase(upgraded), 19);
     assert.deepEqual(schema(upgraded), schema(fresh));
     assert.equal(upgraded.prepare("SELECT owner_account_id FROM scripts WHERE name = ?").get(scriptId)?.owner_account_id, null);
   }
@@ -59,6 +59,50 @@ test("a v15 relay backs up before migrating and preserves operator creation repl
   const reopened = kit.launch({ SPLITPAGE_DATA_DIR: isolated }, entry);
   await reopened.port();
   assert.equal(await reopened.createScript(key, state), scriptId);
+});
+
+test("a v18 relay needs a backup before upgrading, and backups keep member removals", async t => {
+  const kit = serverHarness(t);
+  const state = kit.seed();
+  const schema = (db: DatabaseSync) => db.prepare("SELECT type, name, sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY name").all();
+  {
+    using old = openWriter(kit.directory);
+    removeRemovalSchema(old);
+    old.exec("PRAGMA user_version=18");
+    assert.equal(verifyDatabase(old), 18);
+  }
+  assert.throws(() => openWriter(kit.directory).close(), /v18 must be backed up/);
+  using source = openWriter(kit.directory, 18);
+  {
+    using fresh = openWriter(join(kit.directory, "fresh"));
+    assert.deepEqual(schema(source), schema(fresh));
+  }
+  const access = scriptAccess(source);
+  const { scriptId, owner } = await access.create("removals", state, Buffer.from(contentHash(state), "hex"));
+  const { accountId } = relayAccounts(source, access).create("Removed");
+  assert.equal(access.changeSharing(scriptId, null, ["member", accountId, "editor"]), true);
+  assert.equal(access.changeSharing(scriptId, null, ["member", accountId, null]), true);
+  kit.redact(owner?.token);
+  const removals = (db: DatabaseSync) => db.prepare("SELECT account_id FROM removed_members WHERE script_id = ?").all(scriptId)
+    .map(row => row.account_id);
+  const archive = join(kit.directory, "backups", await backupRelay({ SPLITPAGE_DATA_DIR: kit.directory }));
+  {
+    using copy = new DatabaseSync(join(archive, DB_NAME));
+    verifyCopy(source, copy);
+    copy.exec("BEGIN; DELETE FROM removed_members");
+    assert.throws(() => verifyCopy(source, copy), /missing removed members/);
+    copy.exec("ROLLBACK");
+  }
+  const isolated = join(kit.directory, "isolated-removals");
+  await restoreRelay(archive, isolated);
+  {
+    using restored = openWriter(isolated);
+    assert.deepEqual(removals(restored), [accountId]);
+  }
+  assert.equal(access.deleteScript(scriptId), true);
+  mkdirSync(join(kit.directory, "pictures"), { recursive: true });
+  purgeDeletedScripts(source, kit.directory)({ script: scriptId }, false);
+  assert.deepEqual(removals(source), []);
 });
 
 test("backup and isolated restore preserve hosted ownership while revoking credentials", async t => {
@@ -87,7 +131,7 @@ test("backup and isolated restore preserve hosted ownership while revoking crede
   const isolated = join(kit.directory, "isolated-hosted");
   await restoreRelay(archive, isolated);
   using restored = openWriter(isolated);
-  assert.equal(verifyDatabase(restored), 18);
+  assert.equal(verifyDatabase(restored), 19);
   assert.equal(scriptAccess(restored).membershipLevel(scriptId, ownerId), "owner");
   assert.equal(restored.prepare("SELECT count(*) AS total FROM invitations WHERE revoked = 0").get()?.total, 0);
   assert.equal(restored.prepare("SELECT count(*) AS total FROM account_devices WHERE revoked_at IS NULL").get()?.total, 0);

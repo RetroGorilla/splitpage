@@ -161,6 +161,66 @@ for (const outcome of ["denied", "busy", "offline", "viewer", "viewer promoted t
   });
 }
 
+for (const order of ["before", "after"] as const) {
+  test(`account access recovery completes when a sharing check ends ${order} the exchange`, { timeout: 15_000 }, async t => {
+    const { retainedSharingControls } = await import("../../../../src/bootstrap/wiring/retained-shared-script.ts");
+    t.after(async () => { await hook().leave(); });
+    const waitFor = waiter(t, 4_000);
+    const kit = serverHarness(t, 10_000);
+    const deployment = `account-recovery-check-${order}`;
+    const run = kit.launch({ SPLITPAGE_DEPLOYMENT_ID: deployment });
+    const port = await run.port();
+    const origin = `http://127.0.0.1:${port}`;
+    const { scriptId, owner, guest } = await run.createScriptWithCredentials(randomUUID(), kit.seed());
+    assert.ok(owner && guest);
+    const { code } = await run.account("Test account");
+    const request = globalThis.fetch;
+    const signedIn = createBrowserRelayAccount({ request: (input, init) => {
+      const headers = new Headers(init?.headers);
+      headers.set("Origin", ORIGIN);
+      return request(input, { ...init, headers });
+    } });
+    assert.equal((await signedIn(origin, deployment, ["enrol", code, "Browser"])).kind, "signed-in");
+    const finishExchange = eventResult<undefined>(), finishCheck = eventResult<undefined>();
+    let exchanges = 0, checks = 0;
+    t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url === `${origin}/api/scripts/${scriptId}/account-credential`) {
+        exchanges++;
+        await finishExchange.promise;
+        return Response.json({ id: guest.id, token: guest.token, level: "editor" }, { status: 201 });
+      }
+      if (url.endsWith("/permissions")) {
+        const reply = await request(input, init);
+        checks++;
+        await finishCheck.promise;
+        return reply;
+      }
+      return request(input, init);
+    });
+    const entry = { deployment, script: scriptId, relayUrl: `ws://127.0.0.1:${port}` };
+    assert.deepEqual(await hook().enterRetained({ ...entry, invitation: { token: owner.token, accountLevel: "owner" } }), ok);
+    await waitFor(() => collaborationSnapshot().relay.firstSyncDone, "The initial access did not sync");
+    const checked = retainedSharingControls()?.manage("check-naming");
+    await waitFor(() => checks > 0, "The sharing check did not start");
+    assert.equal((await run.owner(`invitations/${owner.id}`, { method: "DELETE" })).status, 204);
+    await waitFor(() => exchanges > 0, "The access exchange did not start");
+    if (order === "before") {
+      finishCheck.resolve(undefined);
+      await checked;
+      finishExchange.resolve(undefined);
+    } else {
+      finishExchange.resolve(undefined);
+      await delay(100);
+      finishCheck.resolve(undefined);
+      await checked;
+    }
+    await waitFor(() => retainedSharingControls()?.accountEditor && collaborationSnapshot().relay.firstSyncDone, "The new access did not sync");
+    assert.equal(collaborationSnapshot().refusal, null);
+    assert.deepEqual(await hook().leave(), ok);
+  });
+}
+
 for (const when of ["connected", "closed"] as const) {
   test(`an account editor changed to viewer while ${when} keeps a read-only copy that reopens`, { timeout: 20_000 }, async t => {
     const { retainedSharingControls } = await import("../../../../src/bootstrap/wiring/retained-shared-script.ts");

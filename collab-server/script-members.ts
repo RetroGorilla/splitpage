@@ -1,6 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { SharingPeople } from "../shared/collaboration-sharing.ts";
-import { MEMBERSHIP_GRANT } from "./policy.ts";
 import type { ScriptAccessLevel } from "./policy.ts";
 
 export function scriptMembers(db: DatabaseSync) {
@@ -20,9 +19,9 @@ export function scriptMembers(db: DatabaseSync) {
   const removeMember = db.prepare("DELETE FROM script_members WHERE script_id = ? AND account_id = ? AND access_level <> 'owner'");
   const revokeMember = db.prepare(`UPDATE invitations SET revoked = 1, revocation_reason = 'access-removed'
     WHERE script = ? AND account_id = ? AND revoked = 0`);
-  const memberGrants = `script = ? AND account_id = ? AND account_grant = '${MEMBERSHIP_GRANT}' AND revoked = 1`;
-  const removedMember = db.prepare(`SELECT 1 FROM invitations WHERE ${memberGrants} AND revocation_reason = 'access-removed' LIMIT 1`);
-  const clearReasons = db.prepare(`UPDATE invitations SET revocation_reason = NULL WHERE ${memberGrants}`);
+  const removal = db.prepare("SELECT 1 FROM removed_members WHERE script_id = ? AND account_id = ?");
+  const recordRemoval = db.prepare("INSERT OR IGNORE INTO removed_members(script_id, account_id, removed_at) VALUES (?, ?, ?)");
+  const clearRemoval = db.prepare("DELETE FROM removed_members WHERE script_id = ? AND account_id = ?");
 
   function put(script: string, accountId: string, level: ScriptAccessLevel): boolean {
     const now = Date.now();
@@ -38,15 +37,17 @@ export function scriptMembers(db: DatabaseSync) {
     put,
     // why: an older copy sends its link by itself, so only the owner can bring back someone they removed
     join: (script: string, accountId: string, level: ScriptAccessLevel) =>
-      !removedMember.get(script, accountId) && put(script, accountId, level),
-    remove: (script: string, accountId: string) => removeMember.run(script, accountId).changes !== 0,
+      !removal.get(script, accountId) && put(script, accountId, level),
+    remove(script: string, accountId: string): boolean {
+      if (removeMember.run(script, accountId).changes === 0) return false;
+      recordRemoval.run(script, accountId, Date.now());
+      return true;
+    },
     leave(script: string, accountId: string): "left" | "owner" {
       if (owner.get(script)?.owner_account_id === accountId) return "owner";
-      if (removeMember.run(script, accountId).changes !== 0) {
-        revokeMember.run(script, accountId);
-        // why: the credentials a removal revoked are the only record of it, so leaving clears their reason
-        clearReasons.run(script, accountId);
-      }
+      // why: a member can have an earlier removal on record, after being added back or through ownership transfer
+      if (removeMember.run(script, accountId).changes !== 0) clearRemoval.run(script, accountId);
+      revokeMember.run(script, accountId);
       return "left";
     },
     revokeCredentials(script: string, accountId: string): void {
