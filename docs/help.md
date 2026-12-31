@@ -6,26 +6,29 @@ columns), **Write** (flowing narration), **Production** (on-set breakdown),
 **Post** (VFX and sound), **Beat** (current-beat side panel), and **Present**
 (teleprompter).
 
-## What's new in 0.9.2
+## What's new in 0.9.3
 
-- **Your words are safer** when you save, merge changed copies, switch or share
-  scripts, and restore an earlier version.
-- **Compact beats** (**Settings > Editor**) fits more of the script in Split.
-- The rundown starts as a thin line. **Settings > Appearance > Full rundown
-  strip** brings back the full strip.
-- The formatting toolbar no longer covers the line you are typing on in Split.
-- Text pasted into **Write** keeps its bold, links and list markers.
-- In **Present**, click a timed block to jump to its beat, and choose the text
-  colour next to **Size**.
-- **Phones and tablets** are much easier to work on, and Android no longer
-  writes a word twice.
-- **Desktop:** <kbd>Ctrl</kbd>+<kbd>1</kbd>–<kbd>9</kbd> go to a tab,
-  <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> reopens a closed one, and a drive
-  that is away no longer loses its tabs.
-
-Everyone who shares a script or a script file should update: an older version
-can remove words in angle brackets, such as `<dim>`, from names, notes and
-Packaging titles (narration keeps them) when it edits them or saves the file.
+- **Sharing** no longer sends the folder paths of your linked video files, which
+  0.9.2 and earlier did. For a script that is already shared, see
+  **Co-writing** under [Collaboration](#collaboration).
+- **Undo** and **Redo** bring back only your own changes, so in a shared script
+  they keep what a co-writer changed since.
+- **Your words are safer** in a slow **Save As**, when you paste formatted text,
+  use **Find and Replace** in **Write**, or delete a B-roll line.
+- **Underlines** in **Present** can be switched off.
+- **Links** pasted into **Write** keep their titles.
+- **Desktop:** closing right after typing keeps your last words, and the file
+  kept for a shared script is better protected from being overwritten.
+- **Pictures and attached files** are safer: a co-writer's thumbnail marks and
+  files attached in a gallery are no longer lost in the cases found.
+- **Phones:** **Script**, **Production**, **Post** and **Packaging** sit along the
+  bottom. Tap **Script** again to choose **Split** or **Write**, and find
+  **Comments** and **Beat** under **More**. **Write** opens at the beat you are
+  reading.
+- **Printing** scripts, shot lists and packing lists is clearer, and the B-roll
+  sheet prints the grouping and filtered shots you see.
+- **Imports** keep more of your text in the right place, name the table columns
+  they left out, and report a damaged Word file.
 
 ## Quick start
 
@@ -178,11 +181,13 @@ Three ways to tag (cheat sheet: **File ▸ Help ▸ Tagging reference**):
 ### Production and Inspector
 
 **Production** opens on **Overview**, which shows what still needs prep and
-who has what. **Items** lists all production tags. In **Gear**, add off-script
-gear or print a packing list for sign-off. Choose **Group gear or add in bulk**
-to group by beat or scene, or enter several items, one per line.
+who has what. **Items** lists all production tags, with a row for each repeat of
+a VFX or Music/SFX tag. In **Gear**, add off-script gear or print a packing list
+for sign-off. Choose **Group gear or add in bulk** to group by beat or scene, or
+enter several items, one per line.
 **B-roll** lists shots from `B-roll:` lines and **Add a shot**. Group shots by
-beat, location or prop and mark them **Filmed** or **Reshoot**. The remaining
+beat, location or prop and mark them **Filmed** or **Reshoot**. **Print** on
+this sheet prints the shots its search and beat filter show. The remaining
 tabs are **Prep**, **Shoot** (by location) and **People** (**Add person**).
 
 Click any item or shot in **Production** or **Post** to open its Inspector: set
@@ -285,7 +290,8 @@ Writer's text size, apply to every open tab.
 `.docx`, `.txt`, `.csv` or plain Markdown starts an unsaved script without
 touching the source file. **File ▸ Version history…** keeps automatic local
 snapshots on this device before destructive actions (pre-upgrade snapshots stay
-under **Older history** for 90 days).
+under **Older history** for 90 days). From a table, Splitpage takes the Visual
+and Audio columns and says which other columns it left out.
 
 Replacing a script you never saved to a file does not lose your changes. After
 **File ▸ New script** they stay in the new script's **Version history**. After
@@ -352,6 +358,18 @@ Collaboration uses a self-hosted relay — see the
   files stay per device. A script can share up to 200 MB of pictures at a time;
   if it is full, remove some and the waiting ones are shared (older relays
   and older shared scripts still count removed pictures).
+- *Linked videos:* a shared script is not sent the folder paths of your linked
+  video files; a **File path / link** in **Post** is shared as you typed it.
+  Versions up to 0.9.2 did send the folder paths. They are hidden now, but stay
+  in the stored data and its backups. To be rid of one, the owner uses **Stop
+  sharing** and shares the script again, and the relay operator purges the old
+  one.
+- *Older shared copies:* one kept on this device in an older sharing format
+  opens read-only. Use **Export a copy** to keep writing, or **Leave** it. An
+  invitation to it can't be joined; ask its owner to share the script again.
+- *Undo:* <kbd>Ctrl</kbd>+<kbd>Z</kbd> and Redo bring back only your own
+  changes. A detail someone else has changed or cleared since stays as it is,
+  and the rest of your step is still undone.
 - *Typing together:* if a co-writer saves a note while you are typing in it,
   both versions are kept. In a one-line box such as a name or title, yours is
   saved and a notice says what it replaced. If a co-writer deletes the beat you
@@ -399,7 +417,7 @@ Standard file, find, zoom and desktop tab shortcuts apply
 | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>H</kbd> | Hide filmed beats |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> | Tag the selected words, or the word at the cursor |
 | <kbd>Esc</kbd> | Close a suggestion, open tag, menu, dialog or the Find bar; once none is open, close the side panel |
-| <kbd>Space</kbd> / <kbd>↑</kbd><kbd>↓</kbd> / <kbd>←</kbd><kbd>→</kbd> / <kbd>M</kbd> / <kbd>F</kbd> / <kbd>H</kbd> | **Present**: play/pause, speed, beat step, mirror, flip, hide controls |
+| <kbd>Space</kbd> / <kbd>↑</kbd><kbd>↓</kbd> / <kbd>←</kbd><kbd>→</kbd> / <kbd>M</kbd> / <kbd>F</kbd> / <kbd>H</kbd> / <kbd>U</kbd> | **Present**: play/pause, speed, beat step, mirror, flip, hide controls, underlines |
 | <kbd>P</kbd> / <kbd>H</kbd> / <kbd>T</kbd> / <kbd>E</kbd> | **Annotate**: pen, highlighter, text, eraser |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> / <kbd>F1</kbd> | **Present in browser…** / User guide (desktop) |
 | <kbd>F11</kbd> | Enter or leave full screen (desktop) |

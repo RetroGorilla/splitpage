@@ -1,4 +1,4 @@
-var CACHE = "splitpage-0.9.2";
+var CACHE = "splitpage-0.9.3";
 var SHELL = ["./", "./index.html", "./manifest.webmanifest", "./icon.svg", "./icon-maskable.svg"];
 
 var INDEX_URL = new URL("./index.html", self.location.href).href;
