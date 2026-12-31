@@ -72,14 +72,14 @@ export function createAccountSettings(port: RelayAccountSettingsPort, render: ()
 
   async function clearDownloads(target: Scope): Promise<boolean> {
     const found = await port.downloads(target);
-    if (!open) {
-      message = "Signing out stopped because Settings was closed. Nothing was removed and you are still signed in.";
-      return false;
-    }
     if (found.kind === "signed-out") {
       identity = null;
       devices = [];
       message = "This device is no longer signed in to the account, so its scripts were not removed. Sign in again to remove them.";
+      return false;
+    }
+    if (!open || !removeScripts) {
+      message = "Signing out stopped because Settings was closed or removing scripts was turned off. Nothing was removed and you are still signed in.";
       return false;
     }
     if (found.kind !== "ready") {
@@ -107,6 +107,7 @@ export function createAccountSettings(port: RelayAccountSettingsPort, render: ()
     busy = true;
     message = "";
     issued = null;
+    let signedOut = false;
     render();
     try {
       if (action === "refresh") {
@@ -135,6 +136,7 @@ export function createAccountSettings(port: RelayAccountSettingsPort, render: ()
         if (removing && !await clearDownloads(scope)) return;
         const reply = await send(scope, ["sign-out"]);
         if (reply.kind === "signed-out") {
+          signedOut = true;
           identity = null;
           devices = [];
           removeScripts = false;
@@ -156,7 +158,7 @@ export function createAccountSettings(port: RelayAccountSettingsPort, render: ()
     } finally {
       busy = false;
       if (open) render();
-      else if (action === "sign-out" && message) port.tell(message, identity ? "warn" : "ok");
+      else if (action === "sign-out" && message) port.tell(message, signedOut ? "ok" : "warn");
     }
   }
 

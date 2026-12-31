@@ -112,19 +112,23 @@ test("a sign-out that fails after the scripts went says both", async () => {
   assert.match(status(), /scripts are no longer on this device, but you are still signed in\. This device could not access/);
 });
 
-test("closing Settings during the check stops the sign-out before any question, and a notice says so", async () => {
+for (const [change, said] of [["closes", /Settings was closed/], ["closes and reopens", /Settings was closed/], ["turns the switch off", /turned off/],
+  ["closes and was signed out", /no longer signed in/]] as const) test("nothing is removed when someone " + change + " during the check", async () => {
   const told: string[][] = [];
   let answer: (found: AccountDownloads) => void = () => {};
-  const { account, asked } = await signedIn({
+  const { account, asked, status } = await signedIn({
     downloads: () => new Promise(resolve => { answer = resolve; }), tell: (...notice) => { told.push(notice); }
   });
   account.removeScripts(true);
   const signingOut = account.run("sign-out");
-  account.closed();
-  answer({ kind: "ready", unsent: ["Pilot"], remove: () => assert.fail("removed") });
+  if (change === "turns the switch off") account.removeScripts(false);
+  else account.closed();
+  if (change === "closes and reopens") account.opened();
+  answer(change === "closes and was signed out" ? { kind: "signed-out" } : { kind: "ready", unsent: ["Pilot"], remove: () => assert.fail("removed") });
   await signingOut;
-  assert.match(told[0]?.[0] ?? "", /Settings was closed.*still signed in/);
-  assert.deepEqual([told.length, told[0]?.[1], asked], [1, "warn", []]);
+  const shown = change === "closes and reopens" || change === "turns the switch off";
+  assert.match(shown ? status() : told[0]?.[0] ?? "", said);
+  assert.deepEqual([told.map(notice => notice[1]), asked], [shown ? [] : ["warn"], []]);
 });
 
 test("closing Settings while the scripts are being removed still ends with a notice", async () => {
