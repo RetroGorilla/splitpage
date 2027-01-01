@@ -4,6 +4,7 @@ import { contentMemo } from "../document/memo.ts";
 import { deriveDocumentNumbering } from "../document/numbering.ts";
 import { normalizeTagName, tagKeyHash, tagPlaceWords } from "../document/tags.ts";
 import { cleanId, textOf } from "../document/text-policy.ts";
+import { isOwnPublishRef } from "../document/publish.ts";
 import type { DocumentShape } from "../document/validated.ts";
 import { linkSpans } from "../text/links.ts";
 import { spokenText } from "../text/projections.ts";
@@ -98,8 +99,8 @@ export function createPublishSources(readers: ProductionReaders, seal: Seal): (d
     const starts = lengths.map(function (length) { const start = at; at += length; return start; });
     return deriveDocumentNumbering(doc).scenes.flatMap(function (scene) {
       if (!scene.id) return [];
-      const length = lengths.slice(scene.start, scene.end).reduce((sum, seconds) => sum + seconds, 0);
-      return [{ ref: cleanId(scene.id), letter: scene.letter, name: scene.name, start: starts[scene.start] ?? 0, length }];
+      const id = cleanId(scene.id), length = lengths.slice(scene.start, scene.end).reduce((sum, seconds) => sum + seconds, 0);
+      return [{ ref: isOwnPublishRef(id) ? "scene-" + id : id, letter: scene.letter, name: scene.name, start: starts[scene.start] ?? 0, length }];
     });
   }
 

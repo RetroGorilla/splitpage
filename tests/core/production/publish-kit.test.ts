@@ -63,7 +63,7 @@ test("the description holds the opening, chapters, ticked links and credits, the
     "Links", "Seal kit: https://shop.example/kit", "https://me.example", "", "Credits", "Host: Sam", "", "Bye"
   ].join("\n"));
   assert.deepEqual(kit.links.map(link => link.shared), [false, true, false]);
-  assert.equal(kit.fold, 2);
+  assert.equal(kit.openingLines, 2);
   assert.equal(kit.credits[1]?.hint, "Your note");
 });
 
@@ -116,4 +116,7 @@ test("links and credits are collected from Production, the script, B-roll and op
     ["", "Sam", "Cast", ""], ["", "Jo", "People", ""], ["Music", "", "Music & SFX", "Your note on “lo-fi bed”: Licensed"]
   ]);
   assert.match(found.firstWords, /^Say the shop/);
+  const named = read({ ...doc, sections: [{ id: "own-x", name: "Meet", firstSceneId: "r1" }] } as unknown as PublishDocument, []);
+  const kit = publishKit(named, { ["chapter-" + named.scenes[0]?.ref + "-at"]: 23 });
+  assert.deepEqual(kit.chapters.map(chapter => [chapter.name, chapter.own]), [["Meet", false]], "a scene is never read as a hand-added chapter");
 });

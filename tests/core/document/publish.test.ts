@@ -55,6 +55,10 @@ test("a hand-added row edited on one side and removed on the other is kept whole
   const merge = (mine?: PublishFields, theirs?: PublishFields) => mergePackaging(pack(row), pack(mine), pack(theirs), () => { assert.fail("nothing is lost"); })?.publish;
   assert.deepEqual(merge(edited, undefined), edited);
   assert.deepEqual(merge(undefined, edited), edited);
+  const both = { ...row, "link-own-b-name": "Second" }, renamed = { ...both, "link-own-a-name": "My shop" }, left = { "link-own-b-name": "Second" };
+  for (const [mine, theirs] of [[renamed, left], [left, renamed]]) {
+    assert.deepEqual(Object.keys(mergePackaging(pack(both), pack(mine), pack(theirs))?.publish ?? {}), Object.keys(both), "a kept row stays in its place");
+  }
   assert.equal(merge(row, undefined), undefined);
   assert.equal(merge(undefined, row), undefined);
 });

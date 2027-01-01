@@ -188,7 +188,7 @@ test("the stacked export of the long demo: meta line, scene headings, status and
   assert.equal(lines[0], "# " + LONG_DEMO.state.title);
   const meta = "_" + exportMetaLine(exportFacts(exportDocumentOf(currentDocument())));
   assert.ok(lines[2].startsWith(meta + "<!-- CommonMark sha256:"), lines[2]);
-  assert.match(lines[2], /^_30 beats · 9:44 running time · Target 9:00 · 0:44 over · 13 of 30 filmed · .*2026<!-- CommonMark sha256:[0-9a-f]{64} -->_$/);
+  assert.match(lines[2], new RegExp(`^_30 beats · 9:44 running time · Target 9:00 · 0:44 over · 13 of 30 filmed · .*${new Date().getFullYear()}<!-- CommonMark sha256:[0-9a-f]{64} -->_$`));
   assert.ok(md.includes("### Beat A.1 · 00:00\n\n**Filmed** · Read 0:10\n\n*Visual —* Cold open"));
   assert.ok(md.includes("### Beat A.4 · 01:03\n\n**Filmed** · Read 0:37\n"));
   assert.ok(md.includes("### Beat A.10 · 02:48\n\n**Ready** · Read 0:38\n"));

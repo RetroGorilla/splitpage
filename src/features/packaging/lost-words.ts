@@ -28,6 +28,7 @@ export function createLostWords(document: Document, ports: Pick<PackagingPorts, 
   exists: (id: string) => boolean, boxes: () => Iterable<TextBox>) {
   const root = element(document, "div", "pk-lost");
   const drafts = createTypedDrafts(BOXES, function (draft) { ports.notices.show(NOTICES[draft.box] ?? "", "warn"); });
+  let rescued = 0;
 
   function draw(): void {
     root.innerHTML = typedOrphansHtml(drafts.orphans(), function (draft: TypedDraft) { return LABELS[draft.box] ?? ""; });
@@ -49,7 +50,8 @@ export function createLostWords(document: Document, ports: Pick<PackagingPorts, 
         const id = box.closest<HTMLElement>("[data-id]")?.dataset.id;
         const kind = BOXES.find(function (name) { return box.classList.contains(name); });
         if (!id || !kind || exists(id) || !touched(box) || !box.value.trim()) continue;
-        drafts.submit(kind, id, box.value, function () { return "gone"; });
+        // why: an item can come back and go again, and each time its own words have to stay
+        drafts.submit(kind, id + " " + ++rescued, box.value, function () { return "gone"; });
         box.value = box.defaultValue;
         draw();
       }

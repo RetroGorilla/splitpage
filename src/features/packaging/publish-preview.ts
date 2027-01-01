@@ -138,12 +138,12 @@ export function createPublishPreview(document: Document, ports: Pick<PackagingPo
   }
 
   function drawDescription(kit: PublishKit): void {
-    once(description, [kit.opening, kit.fold, kit.lines], function () {
+    once(description, [kit.opening, kit.openingLines, kit.lines], function () {
       const focused = document.activeElement, at = focused && description.contains(focused) ? (focused as HTMLElement).dataset.to : undefined;
-      const fold = element(document, "div", "pub-fold", "Shown after “…more”"), parts: HTMLElement[] = [];
+      const more = element(document, "div", "pub-fold", "Shown after “…more”"), parts: HTMLElement[] = [];
       if (!kit.opening) parts.push(element(document, "p", "pub-blank", "Your opening goes here."));
-      if (kit.fold === 0 && kit.lines.length) parts.push(fold);
-      kit.lines.forEach(function (line, i) { parts.push(line ? lineOf(line) : i === kit.fold ? fold : element(document, "div", "pub-gap")); });
+      if (kit.openingLines === 0 && kit.lines.length) parts.push(more);
+      kit.lines.forEach(function (line, i) { parts.push(line ? lineOf(line) : i === kit.openingLines ? more : element(document, "div", "pub-gap")); });
       description.replaceChildren(...parts);
       if (at) description.querySelector<HTMLElement>('[data-to="' + at + '"]')?.focus({ preventScroll: true });
       paintLit();

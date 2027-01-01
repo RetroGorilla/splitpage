@@ -64,7 +64,7 @@ export interface PublishKit {
   readonly estimates: number;
   readonly tooFew: boolean;
   readonly lines: readonly (DescriptionLine | null)[];
-  readonly fold: number;
+  readonly openingLines: number;
   readonly text: string;
 }
 
@@ -250,7 +250,7 @@ export function publishKit(sources: PublishSources, fields: PublishFields): Publ
   }
   const typed = (text: string, to: string) => text ? text.split("\n").map(line => ({ to, text: line })) : [];
   block(typed(opening, "opening"));
-  const fold = lines.length;
+  const openingLines = lines.length;
   block(timed.map(({ ref, name, time, estimated }) => ({ to: "chapter-" + ref, text: name, time: formatDuration(time as number), estimated })));
   const picked = links.filter(link => link.on && link.url);
   if (picked.length) block([{ to: "links", text: "Links" }, ...picked.map(({ ref, name, url }) => ({ to: "link-" + ref, text: name ? name + ": " : "", url }))]);
@@ -258,7 +258,7 @@ export function publishKit(sources: PublishSources, fields: PublishFields): Publ
   if (thanked.length) block([{ to: "credits", text: "Credits" }, ...thanked.map(({ ref, role, name }) => ({ to: "credit-" + ref, text: (role ? role + ": " : "") + name }))]);
   block(typed(ending, "ending"));
   return {
-    opening, ending, length, end, chapters, links, credits, lines, fold,
+    opening, ending, length, end, chapters, links, credits, lines, openingLines,
     estimates: timed.filter(chapter => chapter.estimated).length,
     tooFew: timed.length > 0 && timed.length < CHAPTERS_MIN,
     text: lines.map(line => line ? ((line.time ? line.time + " " : "") + line.text + (line.url ?? "")).trimEnd() : "").join("\n")

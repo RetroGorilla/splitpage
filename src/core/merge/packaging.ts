@@ -117,7 +117,7 @@ function keptOwnRow(key: string, base: PublishFields | undefined, mine: PublishF
 function mergePublish(base: PublishFields | undefined, mine: PublishFields | undefined, theirs: PublishFields | undefined,
   hasBase: boolean, keepLost?: KeepLostEdit): PublishFields {
   const out: PublishFields = {};
-  keysOf(theirs, mine).forEach(function (key) {
+  keysOf(base, theirs, mine).forEach(function (key) {
     const row = keptOwnRow(key, base, mine, theirs);
     if (row) {
       const held = own(row, key);
