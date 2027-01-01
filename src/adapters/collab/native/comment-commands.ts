@@ -342,6 +342,7 @@ function restoreRecord(script: NativeEditingScript, record: Exclude<ConflictReco
     return written.kind === "refused" ? refuseRecord(written.reason === "rank" ? "value" : written.reason) : written;
   }
   return changeNativePackaging(script, record.list === "titles" ? { kind: "editTitle", id, text }
+    : record.list === "publish" ? { kind: "publish", patch: { [id]: text } }
     : record.field === "name" ? { kind: "renameThumbnail", id, name: text } : { kind: "thumbnailNote", id, note: text }, [resolve]);
 }
 

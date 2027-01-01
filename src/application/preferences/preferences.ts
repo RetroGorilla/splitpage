@@ -1,6 +1,7 @@
 import { paletteColor } from "../../core/document/person-colors.ts";
 import { cappedLongText } from "../../core/document/text-policy.ts";
 import { isPlainObject } from "../../core/document/plain-object.ts";
+import { PUBLISH_TEXT_MAX } from "../../core/document/publish.ts";
 import type { KeyValueStorage } from "../recovery/conflict-stash.ts";
 import { createHeldStorage } from "./held-storage.ts";
 import { parseAppDataTableColumnLayouts, TABLE_COLUMN_LAYOUTS_KEY } from "./table-column-layout.ts";
@@ -41,6 +42,7 @@ const KEYS = Object.freeze({
   taggingHelp: "splitpage-tagging-help-dismissed",
   theme: "splitpage-theme",
   tourDone: "splitpage-tour-done",
+  usualEnding: "splitpage-usual-ending",
   videoThumbs: "splitpage-video-thumbs",
   writerSize: "splitpage-writer-size"
 });
@@ -126,6 +128,8 @@ export interface Preferences {
   readonly setMyColor: (color: string | null) => void;
   readonly defaultWpm: () => number;
   readonly setDefaultWpm: (wpm: number) => void;
+  readonly usualEnding: () => string | null;
+  readonly setUsualEnding: (ending: string | null) => void;
   readonly rundownMin: () => boolean;
   readonly setRundownMin: (on: boolean) => void;
   readonly compactBeats: () => boolean;
@@ -210,6 +214,7 @@ function ownAppData(): readonly AppDataPref[] {
         return n >= WRITER_SIZE_MIN && n <= WRITER_SIZE_MAX;
       }
     },
+    { name: "usualEnding", key: KEYS.usualEnding, valid: function (v: string) { return v.trim().length > 0 && v.length <= PUBLISH_TEXT_MAX; } },
     { name: "taggingHelpDismissed", key: KEYS.taggingHelp, valid: isFlag },
     { name: "autosave", key: KEYS.autosave, valid: isFlag },
     { name: "commentsSort", key: KEYS.commentsSort, valid: function (v: string) { return v === "recent" || v === "position" || v === "by-scene"; } },
@@ -429,6 +434,8 @@ export function createPreferences(ports: PreferencePorts): Preferences {
       return isFinite(n) && n >= 60 && n <= 400 ? n : 150;
     },
     setDefaultWpm: function (wpm: number): void { announce(KEYS.defaultWpm, wpm === 150 ? null : String(wpm)); },
+    usualEnding: function (): string | null { return read(KEYS.usualEnding)?.trim() ? read(KEYS.usualEnding) : null; },
+    setUsualEnding: function (ending: string | null): void { announce(KEYS.usualEnding, ending); },
     rundownMin: function (): boolean { return read(KEYS.rundownMin) !== "0"; },
     setRundownMin: function (on: boolean): void { announce(KEYS.rundownMin, on ? "1" : "0"); },
     compactBeats: function (): boolean { return read(KEYS.compactBeats) === "1"; },

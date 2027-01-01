@@ -245,9 +245,14 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
     sheet.hidden = !view;
     const owned = !!view?.ownsScreen;
     sheet.classList.toggle("is-owned", owned);
-    toolbar.hidden = owned;
+    toolbar.hidden = owned && views.length < 2;
     renderTabs(views);
     if (kind) tabs.setAttribute("aria-label", TAB_LABELS[kind]);
+    const printOnly = !!view?.printOnly;
+    searchBox.hidden = csv.hidden = owned || printOnly;
+    print.hidden = owned;
+    reset.hidden = owned || !view?.isColsCustom?.();
+    select.hidden = owned || !view?.supportsSelect;
     if (owned && sameView && list.childElementCount > 0) {
       activeBar.hidden = true;
       renderInspector(continues, sameView);
@@ -255,14 +260,9 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
       return;
     }
 
-    const printOnly = !!view?.printOnly;
     const query = printOnly ? "" : search.value;
-    searchBox.hidden = printOnly;
-    csv.hidden = printOnly;
-    reset.hidden = !view?.isColsCustom?.();
     reset.disabled = !view?.resetCols;
     clearSearch.hidden = query.length === 0;
-    select.hidden = !view?.supportsSelect;
     select.textContent = exitSelect ? "Done" : "Select";
     activeBar.hidden = owned || printOnly || (query.length === 0 && scope === null);
     scopeBadge.hidden = scope === null;

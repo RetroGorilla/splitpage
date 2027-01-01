@@ -5,6 +5,8 @@ import { PERSON_NAME_MAX, personKey } from "./person-colors.ts";
 import type { ImageRef } from "./ports.ts";
 import { cappedLongText, cappedName, cappedText, cleanId, settledNames, typedText } from "./text-policy.ts";
 import { isPlainObject, plainObjectsIn } from "./plain-object.ts";
+import { normalizePublish } from "./publish.ts";
+import type { PublishFields, PublishPatch } from "./publish.ts";
 
 export interface PackagingLayer {
   by: string;
@@ -38,6 +40,7 @@ export interface Packaging {
   thumbnails: PackagingThumbnail[];
   titles: PackagingTitle[];
   pairs: PackagingPair[];
+  publish?: PublishFields;
 }
 
 export const MAX_THUMBNAILS = 10;
@@ -169,8 +172,9 @@ export function normalizePackaging(v: unknown): Packaging | undefined {
     if (p.ready) kept.ready = true;
     return false;
   });
-  if (!thumbnails.length && !titles.length && !pairs.length) return undefined;
-  return { thumbnails: thumbnails, titles: titles, pairs: pairs };
+  const publish = normalizePublish(v.publish);
+  if (!thumbnails.length && !titles.length && !pairs.length && !publish) return undefined;
+  return { thumbnails: thumbnails, titles: titles, pairs: pairs, ...(publish && { publish }) };
 }
 
 export function layerShown(thumbnail: Pick<PackagingThumbnail, "layers" | "cleared"> | null | undefined, person: string): boolean {
@@ -342,5 +346,17 @@ export function removePair(id: string): PackagingEdit {
     const before = p.pairs.length;
     p.pairs = p.pairs.filter(function (x) { return x.id !== id; });
     return p.pairs.length !== before;
+  };
+}
+
+export function setPublish(patch: PublishPatch): PackagingEdit {
+  return function (p) {
+    const fields: PublishFields = { ...p.publish };
+    Object.entries(patch).forEach(function ([key, value]) {
+      if (value === null) Reflect.deleteProperty(fields, key);
+      else fields[key] = value;
+    });
+    p.publish = fields;
+    return true;
   };
 }

@@ -99,7 +99,7 @@
 
     {"file":"src/features/rundown/rundown.ts","lines":1335},
 
-    {"file":"src/features/settings/app-data.ts","function":"mountAppData","lines":384},
+    {"file":"src/features/settings/app-data.ts","function":"mountAppData","lines":367},
 
     {"file":"src/features/tags/mount.ts","function":"mountTags","lines":305},
 

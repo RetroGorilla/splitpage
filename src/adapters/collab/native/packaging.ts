@@ -3,9 +3,10 @@ import { sharedPackagingKey } from "../../../core/collab/projection/packaging.ts
 import type { SharedPackagingKind } from "../../../core/collab/projection/packaging.ts";
 import {
   addPair, addThumbnail, addTitle, editPackaging, editTitle, moveThumbnail, moveTitle, removePair,
-  removeThumbnail, removeTitle, renameThumbnail, setFavourite, setLayerMarks, setPairReady, setThumbnailNote
+  removeThumbnail, removeTitle, renameThumbnail, setFavourite, setLayerMarks, setPairReady, setPublish, setThumbnailNote
 } from "../../../core/document/packaging.ts";
 import type { Packaging, PackagingEdit } from "../../../core/document/packaging.ts";
+import type { PublishPatch } from "../../../core/document/publish.ts";
 import {
   nativePairFields, nativeThumbnailFields, nativeTitleFields, writeNativePackagingRecord
 } from "./packaging-records.ts";
@@ -28,7 +29,8 @@ export type NativePackagingChange =
   | { readonly kind: "markup"; readonly id: string; readonly person: string; readonly marks?: unknown; readonly note?: unknown }
   | { readonly kind: "addTitle"; readonly text: unknown }
   | { readonly kind: "editTitle"; readonly id: string; readonly text: unknown }
-  | { readonly kind: "addPair"; readonly thumb: string; readonly title: string };
+  | { readonly kind: "addPair"; readonly thumb: string; readonly title: string }
+  | { readonly kind: "publish"; readonly patch: PublishPatch };
 
 type Result = NativeRecordOutcome | { readonly kind: "written"; readonly created: string };
 type Root = Y.Map<Y.Map<unknown>>;
@@ -76,6 +78,7 @@ function editOf(input: Input, id: string): PackagingEdit | null {
     case "addPair": return addPair(id, String(input.thumb), String(input.title));
     case "removePair": return removePair(target);
     case "pairReady": return setPairReady(target, input.on === true);
+    case "publish": return setPublish(input.patch as PublishPatch);
     default: return null;
   }
 }
@@ -161,9 +164,23 @@ function readyWrites(copies: readonly Y.Map<unknown>[], on: boolean): Write[] {
   });
 }
 
+function publishWrites(root: Root, before: Packaging | undefined, after: Packaging | undefined): Write[] {
+  const old = before?.publish ?? {}, now = after?.publish ?? {};
+  let rank = lastRank(root, "publish");
+  return [...new Set([...Object.keys(old), ...Object.keys(now)])].flatMap((id): Write[] => {
+    if (old[id] === now[id]) return [];
+    const key = sharedPackagingKey("publish", id), map = root.get(key), value = now[id];
+    if (map instanceof Y.Map) return fieldWrites(map, { value: old[id] }, value === undefined ? {} : { value });
+    if (value === undefined) return [];
+    const next = rank = nativeRankBetween(rank, null);
+    return [() => { writeNativePackagingRecord(root, key, { value }, next); }];
+  });
+}
+
 function plan(script: NativeEditingScript, input: Input, before: Packaging | undefined, after: Packaging | undefined, created: string): Write[] | Result {
   const root = script.roots.packaging, kind = String(input.kind);
   const create = CREATES[kind];
+  if (kind === "publish") return publishWrites(root, before, after);
   if (create) {
     const [type] = create, key = sharedPackagingKey(type, created), fields = fieldsOf(after, type, created);
     if (root.has(key)) return refuseRecord("taken");
@@ -191,7 +208,7 @@ export function changeNativePackaging(script: NativeEditingScript, change: Nativ
   return withNativeCommand(script, () => {
     const input = copyArgument(() => copyRecordValue(change, "data"))?.value;
     if (script.closed() || script.reader.isClosed()) return refuseRecord("closed");
-    if (!recordBag(input) || !(String(input.kind) in CREATES || String(input.kind) in TARGETS)) return refuseRecord("value");
+    if (!recordBag(input) || !(String(input.kind) in CREATES || String(input.kind) in TARGETS || input.kind === "publish" && recordBag(input.patch))) return refuseRecord("value");
     const target = TARGETS[String(input.kind)];
     if (target && !nativeRecordId(input.id)) return refuseRecord("missing");
     const before = script.reader.document().packaging;

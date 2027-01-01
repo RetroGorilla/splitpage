@@ -120,7 +120,7 @@ async function settled() {
 function harness() {
   const calls: unknown[][] = [];
   const arrivals: Parameters<NewTabPorts["transitions"]["startNew"]>[0][] = [];
-  const state = { home: { kind: "none" } as ReturnType<NewTabPorts["place"]["home"]>, desktop: false, seed: true, pending: false, draft: false, shared: false, intent: { type: "blank" }, last: null as unknown };
+  const state = { home: { kind: "none" } as ReturnType<NewTabPorts["place"]["home"]>, desktop: false, seed: true, pending: false, draft: false, shared: false, intent: { type: "blank" }, last: null as unknown, ending: null as string | null };
   const actions = fakeActions();
   const notices = fakeNotices();
   const view = fakeScreen();
@@ -152,7 +152,7 @@ function harness() {
     notices: notices.notices,
     confirm: () => false,
     actions: actions.actions,
-    preferences: { defaultWpm: () => 180 },
+    preferences: { defaultWpm: () => 180, usualEnding: () => state.ending },
     saving: { confirmSavedNow: () => { calls.push(["confirmSavedNow"]); } },
     resetProductionPanel: () => { calls.push(["resetProductionPanelState"]); },
     ids: { id: (prefix) => { calls.push(["makeId", prefix]); return "r-new"; } },
@@ -208,6 +208,23 @@ test("blank and starter creation keep preparation, reset, transition, confirmati
       assert.deepEqual(h.calls[0]?.[1], h.starter.state);
       assert.notEqual(h.calls[0]?.[1], h.starter.state);
       assert.equal(h.arrivals[1]?.reason, "startStarterScript: a new document from the sample starter");
+    } finally { mounted.dispose(); }
+  }
+});
+
+test("blank and pasted scripts start with the usual ending, and starters keep their own", async () => {
+  for (const action of ["new", "paste", "starter"]) {
+    page();
+    const h = harness();
+    h.state.ending = "Bye";
+    const mounted = startNewTab(h.ports);
+    try {
+      await settled();
+      click(action);
+      if (action === "paste") h.pasted()?.intoNewDocument([{ id: "p", audioText: "Pasted" }], () => {});
+      const from = h.arrivals[0]?.from;
+      assert.ok(from && "document" in from);
+      assert.deepEqual(from.document.packaging?.publish, action === "starter" ? undefined : { ending: "Bye" }, action);
     } finally { mounted.dispose(); }
   }
 });

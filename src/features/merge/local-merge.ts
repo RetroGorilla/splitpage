@@ -391,7 +391,8 @@ function unlistedPackaging(mine: MergeReviewDocument, other: MergeReviewDocument
     if (m.filter(function (id) { return g.includes(id); }).join() !== g.filter(function (id) { return m.includes(id); }).join()) moved = true;
   });
   const pairs = function (doc: MergeReviewDocument) { return normalizePackaging(doc.packaging)?.pairs ?? []; };
-  if (moved || !sameValue(pairs(mine), pairs(other))) out.add("field\npackaging");
+  const publish = function (doc: MergeReviewDocument) { return normalizePackaging(doc.packaging)?.publish ?? {}; };
+  if (moved || !sameValue(pairs(mine), pairs(other)) || !sameValue(publish(mine), publish(other))) out.add("field\npackaging");
 }
 
 function unlistedChanges(mine: MergeReviewDocument, other: MergeReviewDocument, shown: ShownChanges): ReadonlySet<string> {

@@ -8,7 +8,7 @@ export function packagingStepActions(show: () => void, screen: () => ScreenState
     label: "Packaging",
     group: "View",
     icon: "i-package",
-    words: "packaging thumbnails thumbnail titles title youtube click pair compare markup",
+    words: "packaging thumbnails thumbnail titles title youtube click pair compare markup publish kit description chapters credits",
     availability: () => {
       const availability = availableUnless(["loading", ...everyOverlayBut("writer")], screen());
       return document.getElementById("btn-packaging") ? availability : { ...availability, visible: false };

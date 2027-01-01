@@ -1,7 +1,7 @@
 import { normalizePackaging } from "../../document/packaging.ts";
 import type { Packaging, PackagingLayer } from "../../document/packaging.ts";
 
-export type SharedPackagingKind = "thumb" | "title" | "pair";
+export type SharedPackagingKind = "thumb" | "title" | "pair" | "publish";
 
 export interface SharedPackagingRecord {
   readonly key: string;
@@ -15,7 +15,7 @@ export function sharedPackagingKey(kind: SharedPackagingKind, id: string): strin
 }
 
 function kindOf(name: string): SharedPackagingKind | null {
-  return name === "thumb" || name === "title" || name === "pair" ? name : null;
+  return name === "thumb" || name === "title" || name === "pair" || name === "publish" ? name : null;
 }
 
 export function readSharedPackagingKey(key: string): { readonly kind: SharedPackagingKind; readonly id: string } | null {
@@ -57,14 +57,16 @@ function thumbnailOf(id: string, fields: Readonly<Record<string, unknown>>): Rec
 }
 
 export function projectSharedPackaging(records: readonly SharedPackagingRecord[]): Packaging | undefined {
-  const lists: Record<SharedPackagingKind, Record<string, unknown>[]> = { thumb: [], title: [], pair: [] };
+  const lists: Record<Exclude<SharedPackagingKind, "publish">, Record<string, unknown>[]> = { thumb: [], title: [], pair: [] };
+  const publish: Record<string, unknown> = {};
   for (const record of [...records].sort(byRank)) {
     const parsed = readSharedPackagingKey(record.key);
     if (!parsed || record.removed) continue;
     const { kind, id } = parsed, fields = record.fields;
+    if (kind === "publish") { publish[id] = fields.value; continue; }
     lists[kind].push(kind === "thumb" ? thumbnailOf(id, fields)
       : kind === "title" ? { id, text: fields.text }
         : { id, thumb: fields.thumb, title: fields.title, ...(fields.ready === true ? { ready: true } : {}) });
   }
-  return normalizePackaging({ thumbnails: lists.thumb, titles: lists.title, pairs: lists.pair });
+  return normalizePackaging({ thumbnails: lists.thumb, titles: lists.title, pairs: lists.pair, publish });
 }

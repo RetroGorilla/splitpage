@@ -87,7 +87,7 @@ export interface NewTabPorts {
   readonly notices: Pick<NoticePort, "show">;
   readonly confirm: (message: string) => boolean;
   readonly actions: Pick<ActionRegistry, "invoke">;
-  readonly preferences: Pick<Preferences, "defaultWpm">;
+  readonly preferences: Pick<Preferences, "defaultWpm" | "usualEnding">;
   readonly saving: SaveConfirmation;
   readonly resetProductionPanel: () => void;
   readonly ids: Pick<IdSource, "id">;

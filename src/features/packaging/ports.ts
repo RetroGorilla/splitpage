@@ -6,6 +6,8 @@ import type { DocumentReader } from "../../application/session/document-reader.t
 import type { Operations } from "../../application/session/operation.ts";
 import type { Mark } from "../../core/document/gallery.ts";
 import type { ImageRef } from "../../core/document/ports.ts";
+import type { PublishPatch } from "../../core/document/publish.ts";
+import type { PublishSources } from "../../core/production/publish-sources.ts";
 
 export interface PackagingWriters {
   readonly addThumbnail: (picture: ImageRef, name: string) => boolean;
@@ -22,11 +24,17 @@ export interface PackagingWriters {
   readonly addPair: (thumb: string, title: string) => boolean;
   readonly removePair: (id: string) => boolean;
   readonly setPairReady: (id: string, on: boolean) => boolean;
+  readonly setPublish: (patch: PublishPatch, removed?: string) => boolean;
 }
 
 interface PackagingPictures extends Pick<PictureStore, "internDataUrl" | "urlFor" | "ensureBytes"> {
   readonly store: (picture: ImageRef) => Promise<ImageRef | null>;
   readonly onArrived: (listener: () => void) => () => void;
+}
+
+interface UsualEnding {
+  readonly get: () => string | null;
+  readonly set: (ending: string | null) => void;
 }
 
 export interface PackagingPorts {
@@ -41,6 +49,10 @@ export interface PackagingPorts {
   readonly notices: Pick<NoticePort, "show">;
   readonly clipboard: ClipboardPort;
   readonly readSeconds: () => number;
+  readonly publishSources: () => PublishSources;
+  readonly usualEnding: UsualEnding;
+  readonly newId: () => string;
+  readonly saveThumbnail: (picture: ImageRef, name: string) => Promise<boolean>;
 }
 
 export interface PackagingScreenView {
@@ -51,7 +63,7 @@ export interface PackagingScreenView {
 }
 
 export interface PackagingMount {
-  readonly view: PackagingScreenView;
+  readonly views: readonly PackagingScreenView[];
   readonly shown: () => boolean;
   readonly markupOpen: () => boolean;
   readonly boxes: readonly OpenBoxGroup[];

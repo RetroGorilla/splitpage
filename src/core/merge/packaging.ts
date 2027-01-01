@@ -1,5 +1,6 @@
 import { normalizePackaging } from "../document/packaging.ts";
 import type { Packaging, PackagingLayer, PackagingPair, PackagingThumbnail } from "../document/packaging.ts";
+import type { PublishFields } from "../document/publish.ts";
 
 import type { KeepLostEdit } from "./lists.ts";
 
@@ -95,6 +96,20 @@ function mergeThumbnail(b: PackagingThumbnail | undefined, m: PackagingThumbnail
   return out;
 }
 
+function mergePublish(base: PublishFields | undefined, mine: PublishFields | undefined, theirs: PublishFields | undefined,
+  hasBase: boolean, keepLost?: KeepLostEdit): PublishFields {
+  const out: PublishFields = {};
+  keysOf(theirs, mine).forEach(function (key) {
+    const b = own(base, key), m = own(mine, key), t = own(theirs, key);
+    const value = hasBase && m === b ? t : hasBase && t === b ? m : t ?? m;
+    if (value !== undefined) out[key] = value;
+    if (typeof m === "string" && typeof t === "string" && lostText(typeof b === "string" ? b : undefined, m, t)) {
+      keepLost?.({ list: "publish", id: key, field: "text" }, m, t, undefined);
+    }
+  });
+  return out;
+}
+
 export function mergePackaging(base: unknown, mine: unknown, theirs: unknown, keepLost?: KeepLostEdit): Packaging | undefined {
   const empty: Packaging = { thumbnails: [], titles: [], pairs: [] };
   const b = base === undefined ? null : normalizePackaging(base) ?? empty;
@@ -110,6 +125,7 @@ export function mergePackaging(base: unknown, mine: unknown, theirs: unknown, ke
       const pair: PackagingPair = { id: tp.id, thumb: tp.thumb, title: tp.title };
       if (changedSide(bp?.ready, mp.ready, tp.ready, hasBase && !!bp)) pair.ready = true;
       return pair;
-    })
+    }),
+    publish: mergePublish(b?.publish, m.publish, t.publish, hasBase, keepLost)
   });
 }
