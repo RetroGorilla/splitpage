@@ -375,6 +375,9 @@ test("the usual ending is kept until it is turned off, and travels with app data
   target.prefs.setUsualEnding(null);
   assert.equal(target.prefs.usualEnding(), null);
   assert.deepEqual(target.prefs.appDataImport({ usualEnding: "x".repeat(5001) }, []), []);
+  const faces = String.fromCodePoint(0x1f600).repeat(3000);
+  assert.deepEqual(target.prefs.appDataImport({ usualEnding: faces }, []), ["usualEnding"]);
+  assert.equal(target.prefs.usualEnding(), faces);
 });
 
 test("rundown and zoom still export and import their stored forms silently, excluding desktop notice dismissal", () => {

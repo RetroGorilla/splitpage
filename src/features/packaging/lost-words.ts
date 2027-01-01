@@ -8,15 +8,20 @@ import type { PackagingPorts } from "./ports.ts";
 const TITLE = "pk-title-text";
 const NAME = "pk-tile-name";
 const NOTE = "pk-tile-note";
-const BOXES = [TITLE, NAME, NOTE];
+const PUBLISH_TEXT = "pub-field";
+const PUBLISH_TIME = "pub-time";
+const BOXES = [TITLE, NAME, NOTE, PUBLISH_TEXT, PUBLISH_TIME];
 
 const LABELS: Readonly<Record<string, string>> = {
-  [TITLE]: "Removed title: unsaved text", [NAME]: "Removed thumbnail: unsaved name", [NOTE]: "Removed thumbnail: unsaved notes"
+  [TITLE]: "Removed title: unsaved text", [NAME]: "Removed thumbnail: unsaved name", [NOTE]: "Removed thumbnail: unsaved notes",
+  [PUBLISH_TEXT]: "No longer in the script: unsaved text", [PUBLISH_TIME]: "No longer in the script: unsaved time"
 };
 const NOTICES: Readonly<Record<string, string>> = {
   [TITLE]: "The title was removed, so your new words were not saved.",
   [NAME]: "The thumbnail was removed, so its new name was not saved.",
-  [NOTE]: "The thumbnail was removed, so its note was not saved."
+  [NOTE]: "The thumbnail was removed, so its note was not saved.",
+  [PUBLISH_TEXT]: "That row's source was removed from the script, so your new words were not saved.",
+  [PUBLISH_TIME]: "That scene was removed from the script, so its new time was not saved."
 };
 
 export function createLostWords(document: Document, ports: Pick<PackagingPorts, "notices">,

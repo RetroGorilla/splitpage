@@ -132,7 +132,7 @@ test("typing a credit name ticks it, and unticking keeps the name", (t) => {
 test("an added link is focused, gets its https, and removing it takes all of it away", (t) => {
   const s = setup(t);
   s.act("add-link").click();
-  const id = s.ids().find(row => row?.startsWith("link-pb")) as string;
+  const id = s.ids().find(row => row?.startsWith("link-own-pb")) as string;
   assert.equal(win.document.activeElement, s.box(id, "name"));
   s.type(s.box(id, "url"), "shop.example/x");
   s.box(id, "url").blur();
@@ -143,15 +143,33 @@ test("an added link is focused, gets its https, and removing it takes all of it 
 });
 
 test("a co-writer's change reaches the page without taking the words being typed here", (t) => {
-  const s = setup(t, { "chapter-B-name": "Mid", "link-x-own": true, "link-x-name": "Mine" });
-  const name = s.box("link-x", "name");
+  const s = setup(t, { "chapter-B-name": "Mid", "link-own-x-own": true, "link-own-x-name": "Mine" });
+  const name = s.box("link-own-x", "name");
   s.type(name, "Mine, longer");
   s.update({ "chapter-B-name": "Theirs" });
   assert.equal(s.box("chapter-B", "name").value, "Theirs");
-  assert.equal(s.box("link-x", "name").value, "Mine, longer");
-  assert.equal(win.document.activeElement, s.box("link-x", "name"));
-  s.box("link-x", "name").blur();
-  assert.deepEqual(s.stored(), { "chapter-B-name": "Theirs", "link-x-own": true, "link-x-name": "Mine, longer" });
+  assert.equal(s.box("link-own-x", "name").value, "Mine, longer");
+  assert.equal(win.document.activeElement, s.box("link-own-x", "name"));
+  s.box("link-own-x", "name").blur();
+  assert.deepEqual(s.stored(), { "chapter-B-name": "Theirs", "link-own-x-own": true, "link-own-x-name": "Mine, longer" });
+});
+
+test("words typed on a row whose source went away stay on the page", (t) => {
+  const s = setup(t), name = s.box("link-l1", "name"), kept = () => [...win.document.querySelectorAll<HTMLTextAreaElement>(".pk-lost .typed-unsaved-text")].map(box => box.value);
+  s.type(name, "My new label");
+  s.publish.sources = { ...SOURCES, links: [] };
+  s.update({});
+  assert.equal(s.ids().includes("link-l1"), false);
+  assert.deepEqual(kept(), ["My new label"]);
+  assert.deepEqual(s.stored(), {});
+  s.type(s.box("chapter-C", "at"), "1:30");
+  s.publish.sources = { ...SOURCES, links: [], scenes: SOURCES.scenes.slice(0, 2) };
+  s.update({});
+  assert.deepEqual(kept().sort(), ["1:30", "My new label"]);
+  s.q<HTMLButtonElement>('.pk-lost [data-action="typed-unsaved-dismiss"]').click();
+  assert.equal(kept().length, 1);
+  s.replace(undefined);
+  assert.deepEqual(kept(), []);
 });
 
 test("pasted markers fill the chapter times", (t) => {

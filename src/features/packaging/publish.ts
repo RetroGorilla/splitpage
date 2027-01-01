@@ -1,6 +1,6 @@
 import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
 import type { Packaging } from "../../core/document/packaging.ts";
-import { PUBLISH_SECONDS_MAX, PUBLISH_TEXT_MAX, normalizePublish, publishKey, publishValue } from "../../core/document/publish.ts";
+import { PUBLISH_SECONDS_MAX, PUBLISH_TEXT_MAX, normalizePublish, ownPublishRef, publishKey, publishValue } from "../../core/document/publish.ts";
 import type { PublishFields, PublishPatch, PublishRowField, PublishRowKind, PublishValue } from "../../core/document/publish.ts";
 import { markerPatch, publishKit, readMarkerTimes, readPublishTime, rowPatch } from "../../core/production/publish-kit.ts";
 import type { PublishKit } from "../../core/production/publish-kit.ts";
@@ -8,6 +8,7 @@ import type { PublishSources } from "../../core/production/publish-sources.ts";
 import { formatDuration } from "../../core/production/timing.ts";
 import { boxName, openBoxGroup, touched } from "../common/open-boxes.ts";
 import { noteToSave, replacing } from "../common/same-box.ts";
+import { createLostWords } from "./lost-words.ts";
 import { createPublishForm, rowInput } from "./publish-form.ts";
 import { createPublishPreview } from "./publish-preview.ts";
 import { element } from "./parts.ts";
@@ -50,8 +51,10 @@ function markerWords(kit: PublishKit, text: string): { readonly said: string; re
 export function createPackagingPublish(ctx: PackagingContext): PackagingPublish {
   const { document, ports } = ctx, window = ports.window;
   const root = element(document, "div", "pk pub"), form = createPublishForm(document), preview = createPublishPreview(document, ports);
+  let sources = NO_SOURCES, pasting = false, rowIds: ReadonlySet<string> = new Set();
+  const lost = createLostWords(document, ports, id => rowIds.has(id), form.lineBoxes);
+  form.root.prepend(lost.root);
   root.append(form.root, preview.root);
-  let sources = NO_SOURCES, pasting = false;
   let focusNext: { readonly id: string; readonly input: string } | null = null;
 
   const fieldsOf = (packaging: Packaging | undefined): PublishFields => packaging?.publish ?? {};
@@ -118,7 +121,10 @@ export function createPackagingPublish(ctx: PackagingContext): PackagingPublish 
       const at = placeOf(box);
       return at?.own ? [{ [publishKey(at.kind, at.ref, "own")]: true }] : [];
     });
-    form.draw(publishKit(sources, overlaid(typing)), sources, pasting);
+    const kit = publishKit(sources, overlaid(typing));
+    rowIds = new Set((["chapter", "link", "credit"] as const).flatMap(kind => kit[`${kind}s`].map(row => kind + "-" + row.ref)));
+    lost.rescue();
+    form.draw(kit, sources, pasting);
     follow();
     if (!focusNext) return;
     const box = form.root.querySelector<HTMLInputElement>('[data-id="' + focusNext.id + '"] [data-input="' + focusNext.input + '"]');
@@ -170,7 +176,7 @@ export function createPackagingPublish(ctx: PackagingContext): PackagingPublish 
   );
 
   function add(kind: PublishRowKind): void {
-    const ref = ports.newId();
+    const ref = ownPublishRef(ports.newId());
     focusNext = { id: kind + "-" + ref, input: kind === "chapter" ? "at" : kind === "link" ? "name" : "role" };
     if (ports.writers.setPublish({ [publishKey(kind, ref, "own")]: true })) refresh();
     else focusNext = null;
@@ -301,6 +307,7 @@ export function createPackagingPublish(ctx: PackagingContext): PackagingPublish 
       form.marks.value = "";
       pasting = false;
       focusNext = null;
+      lost.clear();
       preview.clear();
     },
     dispose: function () {

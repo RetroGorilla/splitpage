@@ -1,4 +1,4 @@
-import { publishKey, readPublishKey } from "../document/publish.ts";
+import { isOwnPublishRef, publishKey, readPublishKey } from "../document/publish.ts";
 import type { PublishFields, PublishPatch, PublishRowField, PublishRowKind } from "../document/publish.ts";
 import type { PublishSources } from "./publish-sources.ts";
 import { formatDuration } from "./timing.ts";
@@ -93,13 +93,12 @@ export interface MarkerTimes {
 
 // why: editing programs start a timeline at 01:00:00:00, and the marker at the very start is the first chapter
 export function readMarkerTimes(text: string): MarkerTimes {
-  let times = text.split("\n").flatMap(function (line) {
-    const found = /(\d{1,2}):(\d{2})(?::(\d{2}))?(?:[:;.]\d{2,3})?(?!\d)/.exec(line);
-    if (!found) return [];
-    const [, a, b, c] = found;
-    return [c === undefined ? Number(a) * 60 + Number(b) : Number(a) * 3600 + Number(b) * 60 + Number(c)];
+  const marks = text.split("\n").flatMap(function (line) {
+    const found = /(?<!\d)(\d{1,3}):(\d{2})(?::(\d{2}))?(?:[:;.]\d{2,3})?(?!\d)/.exec(line);
+    return found ? [found] : [];
   });
-  const first = times[0] ?? 0, hourOff = first >= 3600 && first < 7200;
+  let times = marks.map(([, a, b, c]) => c === undefined ? Number(a) * 60 + Number(b) : Number(a) * 3600 + Number(b) * 60 + Number(c));
+  const hourOff = marks[0]?.[3] !== undefined && Number(marks[0][1]) === 1;
   if (hourOff) times = times.map(time => time - 3600);
   return { times: times[0] === 0 ? times.slice(1) : times, hourOff };
 }
@@ -110,10 +109,10 @@ export function markerPatch(kit: PublishKit, marks: MarkerTimes): PublishPatch {
 }
 
 function ownRefs(fields: PublishFields, kind: PublishRowKind): string[] {
-  return Object.keys(fields).flatMap(function (key) {
+  return [...new Set(Object.keys(fields).flatMap(function (key) {
     const row = readPublishKey(key);
-    return row?.kind === kind && row.field === "own" ? [row.ref] : [];
-  });
+    return row?.kind === kind && isOwnPublishRef(row.ref) ? [row.ref] : [];
+  }))];
 }
 
 export function rowPatch(fields: PublishFields, kind: PublishRowKind, ref: string): PublishPatch {

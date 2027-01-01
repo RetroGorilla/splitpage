@@ -1,6 +1,7 @@
 import { normalizePackaging } from "../document/packaging.ts";
 import type { Packaging, PackagingLayer, PackagingPair, PackagingThumbnail } from "../document/packaging.ts";
-import type { PublishFields } from "../document/publish.ts";
+import { isOwnPublishRef, readPublishKey } from "../document/publish.ts";
+import type { PublishFields, PublishRowKey } from "../document/publish.ts";
 
 import type { KeepLostEdit } from "./lists.ts";
 
@@ -96,15 +97,39 @@ function mergeThumbnail(b: PackagingThumbnail | undefined, m: PackagingThumbnail
   return out;
 }
 
+function publishRow(fields: PublishFields | undefined, { kind, ref }: PublishRowKey): PublishFields {
+  return Object.fromEntries(Object.entries(fields ?? {}).filter(function ([key]) {
+    const row = readPublishKey(key);
+    return row?.kind === kind && row.ref === ref;
+  }).sort(([a], [b]) => a < b ? -1 : 1));
+}
+
+function keptOwnRow(key: string, base: PublishFields | undefined, mine: PublishFields | undefined, theirs: PublishFields | undefined): PublishFields | null {
+  const row = readPublishKey(key);
+  if (!row || !isOwnPublishRef(row.ref)) return null;
+  const [b, m, t] = [base, mine, theirs].map(fields => publishRow(fields, row)) as [PublishFields, PublishFields, PublishFields];
+  const gone = (fields: PublishFields) => !Object.keys(fields).length;
+  if (gone(b) || gone(m) === gone(t)) return null;
+  const kept = gone(t) ? m : t;
+  return same(kept, b) ? null : kept;
+}
+
 function mergePublish(base: PublishFields | undefined, mine: PublishFields | undefined, theirs: PublishFields | undefined,
   hasBase: boolean, keepLost?: KeepLostEdit): PublishFields {
   const out: PublishFields = {};
   keysOf(theirs, mine).forEach(function (key) {
+    const row = keptOwnRow(key, base, mine, theirs);
+    if (row) {
+      const held = own(row, key);
+      if (held !== undefined) out[key] = held;
+      return;
+    }
     const b = own(base, key), m = own(mine, key), t = own(theirs, key);
-    const value = hasBase && m === b ? t : hasBase && t === b ? m : t ?? m;
+    const cleared = typeof b === "string" && t === undefined;
+    const value = hasBase && m === b ? t : hasBase && t === b ? m : cleared ? undefined : t ?? m;
     if (value !== undefined) out[key] = value;
-    if (typeof m === "string" && typeof t === "string" && lostText(typeof b === "string" ? b : undefined, m, t)) {
-      keepLost?.({ list: "publish", id: key, field: "text" }, m, t, undefined);
+    if (typeof m === "string" && (typeof t === "string" || cleared) && lostText(typeof b === "string" ? b : undefined, m, cleared ? "" : t as string)) {
+      keepLost?.({ list: "publish", id: key, field: "text" }, m, cleared ? "" : t as string, undefined);
     }
   });
   return out;

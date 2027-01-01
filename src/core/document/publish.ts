@@ -27,6 +27,17 @@ export function publishKey(kind: PublishRowKind, ref: string, field: PublishRowF
   return kind + "-" + ref + "-" + field;
 }
 
+const OWN_ROW = "own-";
+
+export function ownPublishRef(id: string): string {
+  return OWN_ROW + id;
+}
+
+// why: the ref says a row was added by hand, so any field that outlives a removal or an undo still shows the row
+export function isOwnPublishRef(ref: string): boolean {
+  return ref.startsWith(OWN_ROW);
+}
+
 export function readPublishKey(key: string): PublishRowKey | null {
   const match = ROW_KEY_RE.exec(key);
   if (!match) return null;

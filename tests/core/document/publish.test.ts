@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { editPackaging, normalizePackaging, setPublish } from "../../../src/core/document/packaging.ts";
 import { PUBLISH_TEXT_MAX, normalizePublish, publishKey, readPublishKey } from "../../../src/core/document/publish.ts";
 import type { PublishFields } from "../../../src/core/document/publish.ts";
+import { putConflictRecordValue } from "../../../src/core/document/record-conflict.ts";
 import { mergePackaging } from "../../../src/core/merge/packaging.ts";
+import { publishKit } from "../../../src/core/production/publish-kit.ts";
 
 const pack = (publish?: PublishFields) => normalizePackaging({ thumbnails: [], titles: [], pairs: [], ...(publish ? { publish } : {}) });
 
@@ -37,4 +39,30 @@ test("two copies that changed different fields keep both, and a lost text is rep
   assert.deepEqual(lost, []);
   assert.deepEqual(merge({ opening: "Mine", "chapter-S1-at": 10 }, { opening: "Theirs" }), { opening: "Theirs" });
   assert.deepEqual(lost, [[{ list: "publish", id: "opening", field: "text" }, "Mine", "Theirs"]]);
+});
+
+test("a text changed on my side and cleared on theirs is cleared, and mine is reported", () => {
+  const lost: unknown[] = [];
+  const merged = mergePackaging(pack({ opening: "Old", "chapter-S1-at": 10 }), pack({ opening: "Mine", "chapter-S1-at": 20 }), pack({ ending: "Bye" }),
+    (place, mine, theirs) => { lost.push([place.id, mine, theirs]); });
+  assert.deepEqual(merged?.publish, { ending: "Bye", "chapter-S1-at": 20 });
+  assert.deepEqual(lost, [["opening", "Mine", ""]]);
+});
+
+test("a hand-added row edited on one side and removed on the other is kept whole, and an unedited one goes", () => {
+  const row = { "link-own-a-own": true, "link-own-a-name": "Shop", "link-own-a-url": "https://shop.example" } as const;
+  const edited = { ...row, "link-own-a-name": "My shop" };
+  const merge = (mine?: PublishFields, theirs?: PublishFields) => mergePackaging(pack(row), pack(mine), pack(theirs), () => { assert.fail("nothing is lost"); })?.publish;
+  assert.deepEqual(merge(edited, undefined), edited);
+  assert.deepEqual(merge(undefined, edited), edited);
+  assert.equal(merge(row, undefined), undefined);
+  assert.equal(merge(undefined, row), undefined);
+});
+
+test("putting back a conflict text on a removed hand-added row shows the row again", () => {
+  const doc: { packaging?: unknown } = {};
+  putConflictRecordValue(doc, { list: "publish", id: "link-own-a-name", field: "text" }, "My shop");
+  const fields = normalizePackaging(doc.packaging)?.publish ?? {};
+  const kit = publishKit({ scenes: [], total: 0, links: [], credits: [], firstWords: "" }, fields);
+  assert.deepEqual(kit.links.map(link => link.name), ["My shop"]);
 });

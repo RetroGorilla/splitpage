@@ -43,11 +43,11 @@ test("times that YouTube would refuse are named on the chapter they belong to", 
 });
 
 test("a chapter added by hand has no time until one is typed, then takes its place among the others", () => {
-  const own = { "chapter-x-own": true, "chapter-x-name": "Ad" };
-  assert.deepEqual(problems(own), ["x: Type when this chapter starts."]);
+  const own = { "chapter-own-x-own": true, "chapter-own-x-name": "Ad" };
+  assert.deepEqual(problems(own), ["own-x: Type when this chapter starts."]);
   assert.equal(publishKit(sources(), own).text.includes("Ad"), false);
-  assert.deepEqual(times({ ...own, "chapter-x-at": 45 }), ["0 Scene a", "~20 Scene b", "45 Ad", "~65 Scene d"]);
-  assert.deepEqual(problems({ "chapter-x-own": true, "chapter-x-name": "Ad", "chapter-x-at": 30 }, sources({ scenes: [], total: 0 })), ["x: The first chapter has to start at 0:00."]);
+  assert.deepEqual(times({ ...own, "chapter-own-x-at": 45 }), ["0 Scene a", "~20 Scene b", "45 Ad", "~65 Scene d"]);
+  assert.deepEqual(problems({ "chapter-own-x-own": true, "chapter-own-x-name": "Ad", "chapter-own-x-at": 30 }, sources({ scenes: [], total: 0 })), ["own-x: The first chapter has to start at 0:00."]);
 });
 
 test("the description holds the opening, chapters, ticked links and credits, then the ending, with one empty line between", () => {
@@ -56,7 +56,7 @@ test("the description holds the opening, chapters, ticked links and credits, the
     credits: [{ ref: "c1", role: "", name: "Sam", from: "Cast", hint: "" }, { ref: "m1", role: "Music", name: "", from: "Music & SFX", hint: "Your note" }]
   }), {
     opening: "I fixed it.\nThen I used it.\n", ending: "Bye", "link-l1-on": true, "credit-c1-on": true, "credit-c1-role": "Host", "credit-m1-on": true,
-    "link-o-own": true, "link-o-url": "https://me.example"
+    "link-own-o-own": true, "link-own-o-url": "https://me.example"
   });
   assert.equal(kit.text, [
     "I fixed it.", "Then I used it.", "", "0:00 Scene a", "0:20 Scene b", "1:05 Scene d", "",
@@ -79,6 +79,14 @@ test("pasted markers fill the chapters after the first, without an hour the time
   const marks = readMarkerTimes("01:00:00:00 Start\n01:00:30:12 B\n01:01:40:00 D\n01:02:00:00 Extra");
   assert.deepEqual(marks, { times: [30, 100, 120], hourOff: true });
   assert.deepEqual(markerPatch(publishKit(sources(), {}), marks), { "chapter-b-at": 30, "chapter-d-at": 100 });
+  assert.deepEqual(readMarkerTimes("60:00 One\n100:00 Two\n1234:00 No"), { times: [3600, 6000], hourOff: false });
+});
+
+test("a hand-added row shows while any of its values is left, and only once", () => {
+  for (const fields of [{ "link-own-x-name": "Shop" }, { "link-own-x-on": false }, { "link-own-x-own": true, "link-own-x-name": "Shop" }]) {
+    assert.deepEqual(publishKit(sources(), fields).links.map(link => [link.ref, link.own]), [["own-x", true]]);
+  }
+  assert.deepEqual(publishKit(sources(), { "link-gone-name": "Shop" }).links, []);
 });
 
 test("removing a row takes every value stored for it and nothing else", () => {

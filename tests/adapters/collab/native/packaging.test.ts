@@ -9,6 +9,7 @@ import { decodeNativeValue, encodeNativeValue } from "../../../../src/adapters/c
 import { sharedPackagingClearedField, sharedPackagingKey } from "../../../../src/core/collab/projection/packaging.ts";
 import { layerShown } from "../../../../src/core/document/packaging.ts";
 import type { Packaging } from "../../../../src/core/document/packaging.ts";
+import { publishKit } from "../../../../src/core/production/publish-kit.ts";
 import { convertedScript, joinedScript } from "./helpers.ts";
 import { registryCopies, registryReload, registrySource } from "./registry-harness.ts";
 
@@ -95,6 +96,35 @@ test("undoing a description edit keeps what a co-writer changed in another field
       assert.equal(undo.redo().kind, "written");
       settle();
       assert.deepEqual(packagingOf(left)?.publish, { opening: "New", ending: "See you", "credit-a-own": true });
+    } finally { undo.destroy(); }
+  }, undefined, source(), true);
+});
+
+const NO_SOURCES = { scenes: [], total: 0, links: [], credits: [], firstWords: "" };
+const linkNames = (script: NativeScript) => publishKit(NO_SOURCES, packagingOf(script)?.publish ?? {}).links.map(link => link.name);
+
+test("a hand-added row renamed by one person while another removes it still shows its new name", () => {
+  registryCopies((left, right, settle) => {
+    write(left, { kind: "publish", patch: { "link-own-a-own": true, "link-own-a-name": "Shop" } });
+    settle();
+    write(left, { kind: "publish", patch: { "link-own-a-own": true, "link-own-a-name": "My shop" } });
+    write(right, { kind: "publish", patch: { "link-own-a-own": null, "link-own-a-name": null } });
+    settle();
+    assert.deepEqual([linkNames(left), linkNames(right)], [["My shop"], ["My shop"]]);
+  }, undefined, source());
+});
+
+test("undoing an added row keeps the row while it holds a co-writer's words", () => {
+  registryCopies((left, right, settle) => {
+    const undo = openNativeUndo(right);
+    try {
+      write(right, { kind: "publish", patch: { "link-own-a-own": true } });
+      settle();
+      write(left, { kind: "publish", patch: { "link-own-a-own": true, "link-own-a-name": "Their shop" } });
+      settle();
+      undo.undo();
+      settle();
+      assert.deepEqual([linkNames(left), linkNames(right)], [["Their shop"], ["Their shop"]]);
     } finally { undo.destroy(); }
   }, undefined, source(), true);
 });

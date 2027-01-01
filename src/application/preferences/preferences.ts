@@ -214,7 +214,7 @@ function ownAppData(): readonly AppDataPref[] {
         return n >= WRITER_SIZE_MIN && n <= WRITER_SIZE_MAX;
       }
     },
-    { name: "usualEnding", key: KEYS.usualEnding, valid: function (v: string) { return v.trim().length > 0 && v.length <= PUBLISH_TEXT_MAX; } },
+    { name: "usualEnding", key: KEYS.usualEnding, valid: function (v: string) { return v.trim().length > 0 && Array.from(v).length <= PUBLISH_TEXT_MAX; } },
     { name: "taggingHelpDismissed", key: KEYS.taggingHelp, valid: isFlag },
     { name: "autosave", key: KEYS.autosave, valid: isFlag },
     { name: "commentsSort", key: KEYS.commentsSort, valid: function (v: string) { return v === "recent" || v === "position" || v === "by-scene"; } },
