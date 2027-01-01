@@ -6,7 +6,7 @@ What changed for a person using Splitpage, newest first. The format follows
 ## Unreleased
 
 ### Added
-- **Packaging > Publish kit:** a YouTube description built from your script: chapters from your scenes, links and credits to tick, your usual ending, and the kept thumbnail and title, ready to copy (#PRNUM).
+- **Packaging > Publish kit:** a YouTube description built from your script: chapters from your scenes, links and credits to tick, your usual ending, and the kept thumbnail and title, ready to copy (#3012).
 
 ## 0.9.3 — 2026-12-30
 
