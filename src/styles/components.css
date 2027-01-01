@@ -40,6 +40,11 @@
   --selection: #2F4A66;
   --highlight: #4A3F1C;
   --highlight-text: #ECEBE7;
+  --pub-text: #F1F1F1;
+  --pub-dim: #AAAAAA;
+  --pub-box: #272727;
+  --pub-link: #3EA6FF;
+  --pub-est: #F9B64F;
   --shadow: 0 24px 60px -20px rgba(0, 0, 0, 0.7);
   color-scheme: dark;
 }

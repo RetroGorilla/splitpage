@@ -54,7 +54,8 @@ function fixture(t: TestContext) {
 
   const postItems = { ...items, label: "Post items", onExitSelect: () => { selectExits.push("post"); } };
   const board: WorkspaceView = { ...makeView("board", "Board"), ownsScreen: true };
-  const views = { production: [items, makeView("shoot", "Shoot")], post: [postItems], packaging: [board] };
+  const packaging = [board];
+  const views = { production: [items, makeView("shoot", "Shoot")], post: [postItems], packaging };
   const ports: WorkspaceShellPorts = {
     host,
     getKind: () => kind,
@@ -99,7 +100,7 @@ function fixture(t: TestContext) {
 
   t.after(() => window.close());
   return {
-    document, window, host, ports, items, ids, rendered, viewChanges, exportCalls, selectExits,
+    document, window, host, ports, items, packaging, ids, rendered, viewChanges, exportCalls, selectExits,
     find, button, mount, key, input,
     setKind: (value: WorkspaceKind | null) => { kind = value; },
     customizeColumns: () => { customColumns = true; },
@@ -107,6 +108,24 @@ function fixture(t: TestContext) {
     context: () => { assert.ok(context); return context; }
   };
 }
+
+test("two views that own the screen keep their tabs and leave out the sheet's own buttons", (t) => {
+  const f = fixture(t);
+  const kit: WorkspaceView = { ...f.items, id: "publish", label: "Publish kit", ownsScreen: true };
+  f.packaging.push(kit);
+  f.setKind("packaging");
+  const shell = f.mount();
+  const buttons = () => [...f.find(".sheet-bar").querySelectorAll<HTMLElement>("button, input")].filter(el => !el.closest("[hidden]")).map(el => el.textContent);
+  assert.equal(f.find(".sheet-bar").hidden, false);
+  assert.deepEqual(buttons(), ["Board", "Publish kit"]);
+  f.find('[data-view-id="publish"]').click();
+  assert.equal(f.ids.packaging, "publish");
+  shell.render();
+  assert.deepEqual(buttons(), ["Board", "Publish kit"]);
+  f.setKind("production");
+  shell.render();
+  assert.equal(f.button("Print").hidden, false);
+});
 
 test("a view that owns the screen hides the sheet toolbar and is drawn once while it stays, so its fields keep focus", (t) => {
   const f = fixture(t);

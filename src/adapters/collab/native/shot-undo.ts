@@ -125,7 +125,7 @@ export function trackNativeChanges(doc: Y.Doc, roots: Records, scope: Constructo
     const written = writtenByAnother(record, byAnother);
     if (parent === roots.people) return written || ownsSomething(roots, id, byAnother);
     if (parent === roots.packaging) {
-      const [, kind, name] = /^(thumb|title):(.*)$/s.exec(id ?? "") ?? [];
+      const [, kind, name] = /^(thumb|title|publish):(.*)$/s.exec(id ?? "") ?? [];
       return !!kind && !!name && (written || namedByAnother(roots.packaging, kind, name, byAnother));
     }
     const keeps = written && !hasOtherShot(roots, id);

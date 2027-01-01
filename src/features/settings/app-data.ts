@@ -20,6 +20,24 @@ const PROMPTER_SWITCHES: readonly (readonly [PrompterFlag, keyof AppDataPorts["p
 ];
 const REPAINTED_PREFS: readonly PreferenceName[] = ["autosave", "clock", "personColor", "commentAuthor"];
 
+function appDataNormalizePrefs(p: unknown) {
+  if (!isPlainObject(p)) return {};
+  function str(v: unknown) { return typeof v === "string" ? v : null; }
+  const out: Record<string, string | Record<string, unknown> | null> = {
+    onboarding: isPlainObject(p.onboarding) ? p.onboarding : null,
+    tourDone: str(p.tourDone),
+    commentAuthor: str(p.commentAuthor),
+    commentsSort: str(p.commentsSort),
+    panelGrouping: str(p.panelGrouping),
+    writerSize: str(p.writerSize),
+    usualEnding: str(p.usualEnding),
+    taggingHelpDismissed: str(p.taggingHelpDismissed),
+    autosave: str(p.autosave)
+  };
+  settingsAppData().forEach(function (spec) { out[spec.name] = str(p[spec.name]); });
+  return out;
+}
+
 export function mountAppData(ports: AppDataPorts) {
 
 const APPDATA_FORMAT = "splitpage-app-data";
@@ -207,23 +225,6 @@ function appDataNormalizeBlobs(b: unknown) {
     if (k === "__proto__") return;
     out[k] = isPlainObject(b[k]) ? b[k] : null;
   });
-  return out;
-}
-
-function appDataNormalizePrefs(p: unknown) {
-  if (!isPlainObject(p)) return {};
-  function str(v: unknown) { return typeof v === "string" ? v : null; }
-  const out: Record<string, string | Record<string, unknown> | null> = {
-    onboarding: isPlainObject(p.onboarding) ? p.onboarding : null,
-    tourDone: str(p.tourDone),
-    commentAuthor: str(p.commentAuthor),
-    commentsSort: str(p.commentsSort),
-    panelGrouping: str(p.panelGrouping),
-    writerSize: str(p.writerSize),
-    taggingHelpDismissed: str(p.taggingHelpDismissed),
-    autosave: str(p.autosave)
-  };
-  settingsAppData().forEach(function (spec) { out[spec.name] = str(p[spec.name]); });
   return out;
 }
 

@@ -14,7 +14,7 @@ interface ConflictCard {
   readonly titleValue?: string;
 }
 
-const RECORD_NAMES = { brollShots: "shot", titles: "title", thumbnails: "thumbnail", sections: "scene", comments: "comment" } as const;
+const RECORD_NAMES = { brollShots: "shot", titles: "title", thumbnails: "thumbnail", publish: "description", sections: "scene", comments: "comment" } as const;
 
 export function commentBeat(card: { readonly field: string; readonly rowId: string }, comments?: readonly Pick<DocumentComment, "id" | "rowId">[]) {
   const record = conflictRecordOf({ ...card });

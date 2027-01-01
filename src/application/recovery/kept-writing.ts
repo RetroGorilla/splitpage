@@ -24,8 +24,8 @@ function rowsOf(doc: DocumentView): readonly WrittenRow[] {
 
 export function hasWriting(doc: DocumentView): boolean {
   if (some(doc.comments) || some(doc["people"]) || some(doc["sections"]) || some(doc["productionTags"]) || some(doc["brollShots"])) return true;
-  const packaging = doc["packaging"] as { readonly thumbnails?: unknown; readonly titles?: unknown } | undefined;
-  if (some(packaging?.thumbnails) || some(packaging?.titles)) return true;
+  const packaging = doc["packaging"] as { readonly thumbnails?: unknown; readonly titles?: unknown; readonly publish?: unknown } | undefined;
+  if (some(packaging?.thumbnails) || some(packaging?.titles) || packaging?.publish) return true;
   return rowsOf(doc).some(function (row) {
     return !!wordsOf(row["visualText"]) || !!wordsOf(row["audioText"]) || !!row["imageRef"] || some(row["moreImages"]) || some(row["imageLinks"]);
   });

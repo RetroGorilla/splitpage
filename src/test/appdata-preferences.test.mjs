@@ -21,8 +21,8 @@ const nodeCustomEvent = globalThis.CustomEvent;
 globalThis.CustomEvent = window.CustomEvent;
 after(async () => { globalThis.CustomEvent = nodeCustomEvent; await closeApp(); });
 
-const EXPORTED_PREFS = '{"onboarding":null,"tourDone":null,"commentAuthor":null,"writerSize":null,"taggingHelpDismissed":null,"autosave":null,"commentsSort":"recent","panelGrouping":null,"theme":null,"clock":null,"personColor":null,"defaultWpm":null,"hideShot":null,"prompterMirror":null,"prompterFlip":null,"prompterSceneMode":null,"prompterUnderlines":null,"prompterColor":null,"rundownMin":null,"videoThumbs":null,"tagIcons":null,"compactBeats":null,"scriptScale":null,"tableColumnLayouts":null,"workspaceViews":null}';
-const PARSED_PREFS = '{"onboarding":null,"tourDone":null,"commentAuthor":null,"commentsSort":"recent","panelGrouping":null,"writerSize":null,"taggingHelpDismissed":null,"autosave":null,"theme":null,"clock":null,"personColor":null,"defaultWpm":null,"hideShot":null,"prompterMirror":null,"prompterFlip":null,"prompterSceneMode":null,"prompterUnderlines":null,"prompterColor":null,"rundownMin":null,"videoThumbs":null,"tagIcons":null,"compactBeats":null,"scriptScale":null,"tableColumnLayouts":null,"workspaceViews":null}';
+const EXPORTED_PREFS = '{"onboarding":null,"tourDone":null,"commentAuthor":null,"writerSize":null,"usualEnding":null,"taggingHelpDismissed":null,"autosave":null,"commentsSort":"recent","panelGrouping":null,"theme":null,"clock":null,"personColor":null,"defaultWpm":null,"hideShot":null,"prompterMirror":null,"prompterFlip":null,"prompterSceneMode":null,"prompterUnderlines":null,"prompterColor":null,"rundownMin":null,"videoThumbs":null,"tagIcons":null,"compactBeats":null,"scriptScale":null,"tableColumnLayouts":null,"workspaceViews":null}';
+const PARSED_PREFS = '{"onboarding":null,"tourDone":null,"commentAuthor":null,"commentsSort":"recent","panelGrouping":null,"writerSize":null,"usualEnding":null,"taggingHelpDismissed":null,"autosave":null,"theme":null,"clock":null,"personColor":null,"defaultWpm":null,"hideShot":null,"prompterMirror":null,"prompterFlip":null,"prompterSceneMode":null,"prompterUnderlines":null,"prompterColor":null,"rundownMin":null,"videoThumbs":null,"tagIcons":null,"compactBeats":null,"scriptScale":null,"tableColumnLayouts":null,"workspaceViews":null}';
 
 test("app data: comments sort round trip keeps the exported and parsed preference bytes", async () => {
   localStorage.clear();
@@ -339,6 +339,7 @@ test("another tab's change to every preference reaches what Settings shows and w
     taggingHelp: ["1", "1", () => localStorage.getItem(keys.get("taggingHelp"))],
     theme: ["dark", "dark", () => root.dataset.theme, radio("theme")],
     tourDone: ["1", "1", () => localStorage.getItem(keys.get("tourDone"))],
+    usualEnding: ["Bye", "Bye", () => owner("usualEnding")],
     videoThumbs: ["0", false, () => owner("videoThumbs"), box("video-thumbs")],
     writerSize: ["26", "26", () => String(owner("writerSize")), field("writer-size")]
   };

@@ -3,6 +3,11 @@
 What changed for a person using Splitpage, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/); versions are in `VERSION`.
 
+## Unreleased
+
+### Added
+- **Packaging > Publish kit:** a YouTube description built from your script: chapters from your scenes, links and credits to tick, your usual ending, and the kept thumbnail and title, ready to copy (#3012).
+
 ## 0.9.3 — 2026-12-30
 
 > **Update recommended for shared scripts:** 0.9.2 and earlier sent local folder paths of linked video files to co-writers. See **Security** below.

@@ -1,9 +1,10 @@
 import {
   addPair, addThumbnail, addTitle, editPackaging, editTitle, moveThumbnail, moveTitle, removePair,
-  removeThumbnail, removeTitle, renameThumbnail, setFavourite, setLayerMarks, setPairReady, setThumbnailNote
+  removeThumbnail, removeTitle, renameThumbnail, setFavourite, setLayerMarks, setPairReady, setPublish, setThumbnailNote
 } from "../../core/document/packaging.ts";
 import type { NewThumbnail, Packaging, PackagingEdit } from "../../core/document/packaging.ts";
 import type { IdSource } from "../../core/document/ports.ts";
+import type { PublishPatch } from "../../core/document/publish.ts";
 import { changeSet } from "../session/change-set.ts";
 import type { Command, Plan } from "../session/document-session.ts";
 
@@ -81,4 +82,8 @@ export function setPairReadyCommand(id: string, on: boolean): Command {
 
 export function removePairCommand(id: string): Command {
   return packagingCommand("packaging-remove-pair", removePair(id));
+}
+
+export function setPublishCommand(patch: PublishPatch): Command {
+  return packagingCommand("packaging-publish", setPublish(patch));
 }

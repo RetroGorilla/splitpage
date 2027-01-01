@@ -100,7 +100,7 @@ export function isTagId(id: unknown): id is string {
   return typeof id === "string" && TAG_ID_RE.test(id);
 }
 
-function tagKeyHash(key: string): string {
+export function tagKeyHash(key: string): string {
   let a = 0x811c9dc5, b = 0x01000193 ^ 0x5bd1e995;
   for (let i = 0; i < key.length; i++) {
     const c = key.charCodeAt(i);

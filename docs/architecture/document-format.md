@@ -166,8 +166,8 @@ once in the base and each copy. In other cases, filled beats empty and the
 incoming value wins when both values are filled (#1899). Under the same
 condition its `name`, `desc`, `origin` and `reshoot` take the side that changed
 them, clearing included; `status` still only moves forward. When both copies
-changed one of its texts, or a packaging title, thumbnail name or thumbnail
-note, theirs is live and mine is an "Unmerged edit" comment, as for a beat's
+changed one of its texts, or a packaging title, thumbnail name, thumbnail
+note or description text (`packaging.publish`), theirs is live and mine is an "Unmerged edit" comment, as for a beat's
 text. That card has `field: "record"`, no `rowId`, the lost words in
 `titleValue` and the place in `conflictRecord` (`{ list, id, field }`,
 `src/core/document/record-conflict.ts`). A merge in the app first gives people, shots, comments and replies that repeat an id their own ids on every side (#2646 follow-up, `src/core/repeated-ids.ts`), so a repeat never reaches the list merges; `mergeBrollShots` called with repeats makes no cards.

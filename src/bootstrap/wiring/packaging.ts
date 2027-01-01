@@ -1,11 +1,15 @@
 import type { ActionDefinition } from "../../application/actions.ts";
 import {
   addPairCommand, addThumbnailCommand, addTitleCommand, editTitleCommand, moveThumbnailCommand, moveTitleCommand, removePairCommand,
-  removeThumbnailCommand, removeTitleCommand, renameThumbnailCommand, setFavouriteCommand, setLayerMarksCommand, setPairReadyCommand, setThumbnailNoteCommand
+  removeThumbnailCommand, removeTitleCommand, renameThumbnailCommand, setFavouriteCommand, setLayerMarksCommand, setPairReadyCommand, setPublishCommand, setThumbnailNoteCommand
 } from "../../application/commands/packaging.ts";
 import type { RecordCommandRun } from "../../application/commands/shared-records.ts";
-import type { Command } from "../../application/session/document-session.ts";
+import type { Command, DocumentView } from "../../application/session/document-session.ts";
 import { compressImageFile } from "../../adapters/images/image-compress.ts";
+import { imageDataUrlBytes } from "../../core/document/media.ts";
+import type { ImageRef } from "../../core/document/ports.ts";
+import { createPublishSources } from "../../core/production/publish-sources.ts";
+import type { PublishSources } from "../../core/production/publish-sources.ts";
 import { totalSeconds } from "../../core/production/timing.ts";
 import { offerGalleryUndo } from "../../features/gallery/overlay.ts";
 import { packagingStepActions } from "../../features/packaging/actions.ts";
@@ -17,8 +21,11 @@ import { showFlowStep } from "./flow.ts";
 import { documentReader } from "./ports/document.ts";
 import { edits, notifiedUndo } from "./ports/editing.ts";
 import { clipboard, notices } from "./ports/effects.ts";
+import { fileDelivery } from "./ports/files.ts";
 import { ids } from "./ports/identity.ts";
 import { pictureArrivals, pictures } from "./ports/pictures.ts";
+import { usualEnding } from "./ports/preferences.ts";
+import { production } from "./ports/production.ts";
 import { ownership } from "./ports/saving.ts";
 import { screen } from "./ports/screen.ts";
 import { sharedRecordCommands } from "./ports/shared-commands.ts";
@@ -72,7 +79,11 @@ const packagingWriters: PackagingWriters = {
   moveTitle: (id, to) => write((p) => p.moveTitle(id, to), () => moveTitleCommand(id, to)),
   addPair: (thumb, title) => write((p) => p.addPair(thumb, title).run, () => addPairCommand(thumb, title, ids)),
   removePair: (id) => write((p) => p.removePair(id), () => removePairCommand(id)),
-  setPairReady: (id, on) => write((p) => p.setPairReady(id, on), () => setPairReadyCommand(id, on))
+  setPairReady: (id, on) => write((p) => p.setPairReady(id, on), () => setPairReadyCommand(id, on)),
+  setPublish: (patch, removed) => {
+    const change = () => write((p) => p.setPublish(patch), () => setPublishCommand(patch));
+    return removed ? removing(removed, change) : change();
+  }
 };
 
 const packagingPictures: PackagingPorts["pictures"] = {
@@ -92,8 +103,17 @@ function readSeconds(): number {
   return doc ? totalSeconds(doc, text.productionReaders) : 0;
 }
 
+async function saveThumbnail(picture: ImageRef, name: string): Promise<boolean> {
+  await pictures.ensureBytes([picture.sha256]);
+  const bytes = imageDataUrlBytes(pictures.dataUrlFor(picture.sha256));
+  if (!bytes) { notices.show("That picture couldn’t be read, so it was not saved.", "warn"); return false; }
+  return fileDelivery.deliver(name + "." + (picture.mime.split("/")[1] ?? "jpg").replace("jpeg", "jpg"), bytes, { savedMsg: "Thumbnail saved." });
+}
+
 export function mountPackagingFeature(): PackagingMount {
   return packaging.replace(() => {
+    const readSources = createPublishSources(text.productionReaders, text.cacheSeal) as unknown as (doc: DocumentView, entries: ReturnType<typeof production.entries>) => PublishSources;
+    const entries = production.entries as (doc: DocumentView) => ReturnType<typeof production.entries>;
     const ports: PackagingPorts = {
       window,
       document: documentReader,
@@ -105,7 +125,14 @@ export function mountPackagingFeature(): PackagingMount {
       collaboration: collaborationState(),
       notices,
       clipboard,
-      readSeconds
+      readSeconds,
+      publishSources: (): PublishSources => {
+        const doc = documentReader.current();
+        return doc ? readSources(doc, entries(doc)) : { scenes: [], total: 0, links: [], credits: [], firstWords: "" };
+      },
+      usualEnding,
+      newId: () => ids.id("pb"),
+      saveThumbnail
     };
     return startPackaging(ports);
   }, owner => owner.boxes.map(group => () => openBoxes.add(group)));
@@ -113,9 +140,9 @@ export function mountPackagingFeature(): PackagingMount {
 
 export const stopPackagingFeature = packaging.stop;
 
-export function packagingViews(): readonly PackagingMount["view"][] {
+export function packagingViews(): readonly PackagingMount["views"][number][] {
   const owner = packaging.owner();
-  return owner ? [owner.view] : [];
+  return owner ? owner.views : [];
 }
 
 export function packagingActions(): ActionDefinition[] {

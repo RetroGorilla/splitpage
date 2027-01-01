@@ -56,7 +56,7 @@ function setup(t: TestContext, packaging: unknown = sample()) {
   const mounted = startPackaging(f.ports);
   const host = win.document.createElement("section");
   win.document.body.append(host);
-  mounted.view.render(host);
+  mounted.views[0]?.render(host);
   t.after(() => { mounted.dispose(); });
   const q = <E extends Element = HTMLElement>(selector: string, kind?: abstract new () => E): E => {
     const found = win.document.querySelector(selector);
@@ -481,7 +481,7 @@ function latePicture(t: TestContext) {
     ensureBytes: (shas: readonly string[]) => new Promise((resolve) => { deliver = () => { shas.forEach((sha) => arrived.add(sha)); resolve([]); }; }) } });
   const host = win.document.createElement("section");
   win.document.body.append(host);
-  mounted.view.render(host);
+  mounted.views[0]?.render(host);
   t.after(() => { mounted.dispose(); });
   const thumb = () => win.document.querySelector<HTMLImageElement>('.pk-pair[data-id="P1"] .pk-pair-thumb');
   return { mounted, host, thumb, deliver: (): void => { deliver(); } };
@@ -507,7 +507,7 @@ test("a shared thumbnail fills in when its download finishes after the tab asked
     onArrived: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; } } });
   const host = win.document.createElement("section");
   win.document.body.append(host);
-  mounted.view.render(host);
+  mounted.views[0]?.render(host);
   t.after(() => { mounted.dispose(); });
   const src = (selector: string) => win.document.querySelector(selector)?.getAttribute("src") ?? null;
   const tile = '.pk-tile[data-id="K2"] img', pair = '.pk-pair[data-id="P1"] .pk-pair-thumb';
@@ -527,7 +527,7 @@ test("a kept pair's thumbnail that arrived while the tab was hidden shows when i
   await settle();
   assert.equal(thumb()?.hidden, true, "nothing drawn while hidden");
   host.hidden = false;
-  mounted.view.render(host);
+  mounted.views[0]?.render(host);
   await settle();
   assert.equal(thumb()?.getAttribute("src"), "blob:" + "b".repeat(64));
   assert.equal(thumb()?.hidden, false);
@@ -797,7 +797,7 @@ function undownloaded(t: TestContext, shared = true, lookup?: Promise<string[]>)
     onArrived: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; } } });
   const host = win.document.createElement("section");
   win.document.body.append(host);
-  mounted.view.render(host);
+  mounted.views[0]?.render(host);
   t.after(() => { mounted.dispose(); });
   const q = (selector: string): HTMLElement => {
     const found = win.document.querySelector<HTMLElement>(selector);

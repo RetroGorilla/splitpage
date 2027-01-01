@@ -1,6 +1,7 @@
 import { BROLL_EDIT_FIELDS } from "./broll.ts";
-import { editPackaging, editTitle, renameThumbnail, setThumbnailNote } from "./packaging.ts";
+import { editPackaging, editTitle, renameThumbnail, setPublish, setThumbnailNote } from "./packaging.ts";
 import type { Packaging } from "./packaging.ts";
+import { publishKeyLabel } from "./publish.ts";
 import { cleanId } from "./text-policy.ts";
 
 export const RECORD_CONFLICT_FIELD = "record";
@@ -11,6 +12,7 @@ export type ConflictRecord =
   | { readonly list: "brollShots"; readonly id: string; readonly field: (typeof CONFLICT_SHOT_FIELDS)[number] }
   | { readonly list: "thumbnails"; readonly id: string; readonly field: "name" | "note" }
   | { readonly list: "titles"; readonly id: string; readonly field: "text" }
+  | { readonly list: "publish"; readonly id: string; readonly field: "text" }
   | { readonly list: "sections"; readonly id: string; readonly field: "name" }
   | { readonly list: "comments"; readonly id: string; readonly field: "body"; readonly replyId?: string; readonly beatId?: string };
 
@@ -22,7 +24,7 @@ interface RecordHolder {
 }
 
 const FIELDS: Readonly<Record<ConflictRecord["list"], readonly string[]>> = Object.freeze({
-  brollShots: CONFLICT_SHOT_FIELDS, thumbnails: ["name", "note"], titles: ["text"], sections: ["name"], comments: ["body"]
+  brollShots: CONFLICT_SHOT_FIELDS, thumbnails: ["name", "note"], titles: ["text"], publish: ["text"], sections: ["name"], comments: ["body"]
 });
 
 export function conflictRecordOf(comment: Readonly<Record<string, unknown>>): ConflictRecord | null {
@@ -42,6 +44,7 @@ export function conflictRecordOf(comment: Readonly<Record<string, unknown>>): Co
 export function conflictRecordLabel(record: ConflictRecord, name: unknown): string {
   if (record.list === "comments") return (record.replyId ? "Reply" : "Comment") + (name ? " by " + String(name) : "");
   if (record.list === "titles") return "Packaging title";
+  if (record.list === "publish") return publishKeyLabel(record.id);
   if (record.list === "sections") return (name ? String(name) + " · " : "") + "Scene name";
   const field = record.list === "brollShots" ? BROLL_EDIT_FIELDS[record.field] : record.field === "name" ? "Name" : "Note";
   return (name ? String(name) : record.list === "brollShots" ? "Unnamed shot" : "Thumbnail") + " · " + field;
@@ -58,6 +61,7 @@ function heldRecord(doc: RecordHolder, record: ConflictRecord): Record<string, u
     if (!record.replyId) return comment;
     return Array.isArray(comment?.replies) ? (comment.replies as Record<string, unknown>[]).find(item => item?.id === record.replyId) : undefined;
   }
+  if (record.list === "publish") return { text: (doc.packaging as Partial<Packaging> | undefined)?.publish?.[record.id] };
   const list = record.list === "brollShots" || record.list === "sections" ? doc[record.list] : (doc.packaging as Partial<Packaging> | undefined)?.[record.list];
   return Array.isArray(list) ? (list as Record<string, unknown>[]).find(item => item?.id === record.id) : undefined;
 }
@@ -74,6 +78,7 @@ export function putConflictRecordValue(doc: { brollShots?: unknown; packaging?: 
     return;
   }
   const next = editPackaging(doc.packaging, record.list === "titles" ? editTitle(record.id, value)
+    : record.list === "publish" ? setPublish({ [record.id]: value })
     : record.field === "name" ? renameThumbnail(record.id, value) : setThumbnailNote(record.id, value));
   if (next) doc.packaging = next.value;
 }

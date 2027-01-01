@@ -232,6 +232,20 @@ script** until removed. Both **Production** and **Post** toolbars include
   those pairs, and the copy button copies them as a list, one pair per line. In a
   shared script everyone sees the same thumbnails, titles, kept pairs and ready
   marks.
+- *Publish kit* (**Packaging**, second tab): everything to paste into YouTube.
+  Each scene is a chapter, with a time marked ~ while it is an estimate. Type the
+  real start times from your edit, such as `1:05`, `65` or `1m 5s`, and the
+  estimates around them adjust; **Paste times** fills them from a list of
+  markers, and **Final length** fits the rest to the finished video. Untick a
+  scene to join it to the chapter above; a scene under ten seconds starts that
+  way, because YouTube needs ten. Web links from your script, comments and
+  Production, and the people and music you tagged, are listed to tick; nothing
+  is published until you tick it. Turn on **Use on new scripts** to start every
+  blank or pasted script with this ending. The preview on the right shows the
+  finished description, points out what YouTube would refuse, and takes you to
+  the box behind any line you click. **Copy description**, **Copy title** and
+  **Save thumbnail** hand over each part. In a shared script everyone edits the
+  same description.
 
 ## Comment and review
 

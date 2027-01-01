@@ -57,6 +57,7 @@ export const preferenceValues = {
   panelGrouping: (panel: GroupingPanel) => preferences().panelGrouping(panel),
   setPanelGrouping: (panel: GroupingPanel, mode: string) => preferences().setPanelGrouping(panel, mode),
   defaultWpm: () => preferences().defaultWpm(),
+  usualEnding: () => preferences().usualEnding(),
   clock: () => preferences().clock(),
   commentAuthor: () => preferences().commentAuthor(),
   rememberCommentAuthor: (name: string) => preferences().rememberCommentAuthor(name),
@@ -66,6 +67,11 @@ export const preferenceValues = {
   setCommentFilter: (filter: CommentFilter) => preferences().setCommentFilter(filter),
   taggingHelpShown: () => preferences().taggingHelpShown(),
   taggingHelpDismissed: () => preferences().taggingHelpDismissed()
+};
+
+export const usualEnding = {
+  get: () => preferences().usualEnding(),
+  set: (ending: string | null) => { preferences().setUsualEnding(ending); }
 };
 
 export const brollView: BrollView = {

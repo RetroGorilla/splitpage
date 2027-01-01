@@ -6,6 +6,7 @@ import { createLostWords } from "./lost-words.ts";
 import type { TextBox } from "../common/open-boxes.ts";
 import { createPackagingMarkup, markupBoxes } from "./markup.ts";
 import type { PackagingMarkup } from "./markup.ts";
+import { createPackagingPublish } from "./publish.ts";
 import { createPackagingRail } from "./rail.ts";
 import { createPackagingTitles } from "./titles.ts";
 import { element } from "./parts.ts";
@@ -170,6 +171,7 @@ export function startPackaging(ports: PackagingPorts): PackagingMount {
   const board = createPackagingBoard(ctx);
   const titles = createPackagingTitles(ctx);
   const rail = createPackagingRail(ctx);
+  const publish = createPackagingPublish(ctx);
   let markup: PackagingMarkup | null = null;
   const lost = createLostWords(document, ports, function (id) {
     const now = packaging();
@@ -194,6 +196,7 @@ export function startPackaging(ports: PackagingPorts): PackagingMount {
   const offChange = ports.document.onChange(function () {
     markup?.check();
     refresh();
+    publish.refresh();
   });
   const offReplaced = ports.document.onReplaced(function () {
     markup?.replaced();
@@ -201,17 +204,19 @@ export function startPackaging(ports: PackagingPorts): PackagingMount {
     titles.clear();
     board.clear();
     lost.clear();
+    publish.clear();
     drawn = null;
     refresh();
+    publish.refresh();
   });
   const offRestore = ports.collaboration.onChange(function () { markup?.checkRestore(); });
   const offArrived = ports.pictures.onArrived(showArrived);
   document.addEventListener("paste", onPaste);
 
   return {
-    view: {
+    views: [{
       id: "board",
-      label: "Packaging",
+      label: "Thumbnails & titles",
       ownsScreen: true,
       render: function (host) {
         if (disposed) return;
@@ -219,10 +224,19 @@ export function startPackaging(ports: PackagingPorts): PackagingMount {
         drawn = null;
         refresh();
       }
-    },
+    }, {
+      id: "publish",
+      label: "Publish kit",
+      ownsScreen: true,
+      render: function (host) {
+        if (disposed) return;
+        if (publish.root.parentNode !== host) host.append(publish.root);
+        publish.render();
+      }
+    }],
     shown,
     markupOpen,
-    boxes: [titles.boxes, board.boxes, markupBoxes(() => markup)],
+    boxes: [titles.boxes, board.boxes, publish.boxes, markupBoxes(() => markup)],
     dispose: function () {
       if (disposed) return;
       disposed = true;
@@ -236,6 +250,7 @@ export function startPackaging(ports: PackagingPorts): PackagingMount {
       titles.dispose();
       board.dispose();
       rail.dispose();
+      publish.dispose();
       root.remove();
     }
   };

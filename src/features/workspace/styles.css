@@ -349,7 +349,7 @@ body.ws-sheet .rd-block.is-filter { box-shadow: inset 0 0 0 2px var(--visual); }
 @media (max-width: 560px) {
   .sheet .sheet-bar { position: relative; }
   .sheet .sheet-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .sheet .sheet-tabs:has([data-view-id="assets"]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sheet .sheet-tabs:has([data-view-id="assets"], [data-view-id="publish"]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sheet .sheet-tab { flex-wrap: wrap; align-content: center; gap: 0 4px; padding-inline: 2px; }
   .sheet .sheet-bar:has(.sheet-search[hidden]) > .sheet-button:last-child {
     position: absolute; bottom: 0; right: var(--space-12); width: calc(25% - 6px);

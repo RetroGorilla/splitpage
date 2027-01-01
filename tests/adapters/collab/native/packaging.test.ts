@@ -9,6 +9,7 @@ import { decodeNativeValue, encodeNativeValue } from "../../../../src/adapters/c
 import { sharedPackagingClearedField, sharedPackagingKey } from "../../../../src/core/collab/projection/packaging.ts";
 import { layerShown } from "../../../../src/core/document/packaging.ts";
 import type { Packaging } from "../../../../src/core/document/packaging.ts";
+import { publishKit } from "../../../../src/core/production/publish-kit.ts";
 import { convertedScript, joinedScript } from "./helpers.ts";
 import { registryCopies, registryReload, registrySource } from "./registry-harness.ts";
 
@@ -60,6 +61,78 @@ test("concurrent thumbnail adds both survive in both delivery orders", () => {
     settle();
     assert.deepEqual(packagingOf(left)?.thumbnails.map(item => item.name).sort(), ["First", "Left", "Right", "Second", "Third"]);
   }, undefined, source());
+});
+
+test("two people's description fields all survive, and a cleared one goes for both", () => {
+  registryCopies((left, right, settle) => {
+    write(left, { kind: "publish", patch: { opening: "Hi", "link-a-on": true } });
+    write(right, { kind: "publish", patch: { ending: "Bye", "chapter-S1-at": 65 } });
+    settle();
+    const all = { opening: "Hi", "link-a-on": true, ending: "Bye", "chapter-S1-at": 65 };
+    assert.deepEqual([packagingOf(left)?.publish, packagingOf(right)?.publish], [all, all]);
+    write(left, { kind: "publish", patch: { opening: null } });
+    settle();
+    assert.equal(packagingOf(right)?.publish?.["opening"], undefined);
+    write(right, { kind: "publish", patch: { opening: "Again" } });
+    settle();
+    assert.equal(packagingOf(left)?.publish?.["opening"], "Again");
+    assert.deepEqual(packagingOf(left)?.titles, seeded.titles);
+  }, undefined, source());
+});
+
+test("undoing a description edit keeps what a co-writer changed in another field", () => {
+  registryCopies((left, right, settle) => {
+    write(left, { kind: "publish", patch: { opening: "Old", ending: "Bye" } });
+    settle();
+    const undo = openNativeUndo(right);
+    try {
+      undo.stopCapturing();
+      write(right, { kind: "publish", patch: { opening: "New", "credit-a-own": true } });
+      write(left, { kind: "publish", patch: { ending: "See you" } });
+      settle();
+      assert.equal(undo.undo().kind, "written");
+      settle();
+      for (const script of [left, right]) assert.deepEqual(packagingOf(script)?.publish, { opening: "Old", ending: "See you" });
+      assert.equal(undo.redo().kind, "written");
+      settle();
+      assert.deepEqual(packagingOf(left)?.publish, { opening: "New", ending: "See you", "credit-a-own": true });
+    } finally { undo.destroy(); }
+  }, undefined, source(), true);
+});
+
+const NO_SOURCES = { scenes: [], total: 0, links: [], credits: [], firstWords: "" };
+const linkNames = (script: NativeScript) => publishKit(NO_SOURCES, packagingOf(script)?.publish ?? {}).links.map(link => link.name);
+
+test("a hand-added row renamed by one person while another removes it still shows its new name", () => {
+  registryCopies((left, right, settle) => {
+    write(left, { kind: "publish", patch: { "link-own-a-own": true, "link-own-a-name": "Shop" } });
+    settle();
+    write(left, { kind: "publish", patch: { "link-own-a-own": true, "link-own-a-name": "My shop" } });
+    write(right, { kind: "publish", patch: { "link-own-a-own": null, "link-own-a-name": null } });
+    settle();
+    assert.deepEqual([linkNames(left), linkNames(right)], [["My shop"], ["My shop"]]);
+  }, undefined, source());
+});
+
+test("undoing an added row keeps the row while it holds a co-writer's words", () => {
+  registryCopies((left, right, settle) => {
+    const undo = openNativeUndo(right);
+    try {
+      write(right, { kind: "publish", patch: { "link-own-a-own": true } });
+      settle();
+      write(left, { kind: "publish", patch: { "link-own-a-own": true, "link-own-a-name": "Their shop" } });
+      settle();
+      undo.undo();
+      settle();
+      assert.deepEqual([linkNames(left), linkNames(right)], [["Their shop"], ["Their shop"]]);
+    } finally { undo.destroy(); }
+  }, undefined, source(), true);
+});
+
+test("a script with a description converts and comes back the same", () => {
+  const publish = { opening: "Hi\nthere", "chapter-S1-at": 0, "link-a-on": false };
+  const script = convertedScript(registrySource({ packaging: { ...structuredClone(seeded), publish } }));
+  try { assert.deepEqual(packagingOf(script)?.publish, publish); } finally { script.doc.destroy(); }
 });
 
 test("edits on different fields of one thumbnail all survive", () => {

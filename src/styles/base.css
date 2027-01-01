@@ -2,6 +2,11 @@
 :root {
   --white: #FFFFFF;
   --present-find-highlight: #735b00;
+  --pub-text: #0F0F0F;
+  --pub-dim: #606060;
+  --pub-box: #F2F2F2;
+  --pub-link: #065FD4;
+  --pub-est: #8A5A00;
   --media-scrim: rgba(15,14,12,.72);
   --media-ink: #ECEBE7;
   --media-more-scrim: rgba(15,14,12,.64);
@@ -171,6 +176,11 @@
     --selection: #2F4A66;
     --highlight: #4A3F1C;
     --highlight-text: #ECEBE7;
+    --pub-text: #F1F1F1;
+    --pub-dim: #AAAAAA;
+    --pub-box: #272727;
+    --pub-link: #3EA6FF;
+    --pub-est: #F9B64F;
     --shadow: 0 24px 60px -20px rgba(0, 0, 0, 0.7);
     color-scheme: dark;
   }

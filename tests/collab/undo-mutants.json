@@ -129,8 +129,8 @@
     {
       "label": "a pair marked ready outlives the title in it",
       "file": "src/adapters/collab/native/shot-undo.ts",
-      "find": "/^(thumb|title):(.*)$/s",
-      "replace": "/^(thumb|title|pair):(.*)$/s",
+      "find": "/^(thumb|title|publish):(.*)$/s",
+      "replace": "/^(thumb|title|publish|pair):(.*)$/s",
       "tests": [
         "tests/adapters/collab/native/edited-record-undo.test.ts"
       ]

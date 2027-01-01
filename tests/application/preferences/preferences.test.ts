@@ -365,6 +365,21 @@ test("the settings carried by Export app data keep their names, keys, order and 
   assert.deepEqual(["0.7", "2", "1.125", "0.6", "1.1234", "2.1"].map((v) => valid("scriptScale", v)), [true, true, true, false, false, false]);
 });
 
+test("the usual ending is kept until it is turned off, and travels with app data", () => {
+  const source = setup(), target = setup();
+  assert.equal(source.prefs.usualEnding(), null);
+  source.prefs.setUsualEnding("Bye\nfor now");
+  assert.equal(source.prefs.usualEnding(), "Bye\nfor now");
+  assert.deepEqual(target.prefs.appDataImport({ usualEnding: "Bye\nfor now" }, []), ["usualEnding"]);
+  assert.equal(target.prefs.usualEnding(), "Bye\nfor now");
+  target.prefs.setUsualEnding(null);
+  assert.equal(target.prefs.usualEnding(), null);
+  assert.deepEqual(target.prefs.appDataImport({ usualEnding: "x".repeat(5001) }, []), []);
+  const faces = String.fromCodePoint(0x1f600).repeat(3000);
+  assert.deepEqual(target.prefs.appDataImport({ usualEnding: faces }, []), ["usualEnding"]);
+  assert.equal(target.prefs.usualEnding(), faces);
+});
+
 test("rundown and zoom still export and import their stored forms silently, excluding desktop notice dismissal", () => {
   const source = setup();
   source.prefs.setRundownMin(true);
@@ -622,7 +637,7 @@ test("comments writes still announce when storage is unavailable", () => {
 
 test("app data owns comments sort validation, announces imports and preserves the export bytes", () => {
   const { prefs, storage, announced } = setup();
-  assert.equal(JSON.stringify(prefs.appDataExport(settingsAppData())), '{"onboarding":null,"tourDone":null,"commentAuthor":null,"writerSize":null,"taggingHelpDismissed":null,"autosave":null,"commentsSort":null,"panelGrouping":null,"theme":null,"clock":null,"personColor":null,"defaultWpm":null,"hideShot":null,"prompterMirror":null,"prompterFlip":null,"prompterSceneMode":null,"prompterUnderlines":null,"prompterColor":null,"rundownMin":null,"videoThumbs":null,"tagIcons":null,"compactBeats":null,"scriptScale":null,"tableColumnLayouts":null,"workspaceViews":null}');
+  assert.equal(JSON.stringify(prefs.appDataExport(settingsAppData())), '{"onboarding":null,"tourDone":null,"commentAuthor":null,"writerSize":null,"usualEnding":null,"taggingHelpDismissed":null,"autosave":null,"commentsSort":null,"panelGrouping":null,"theme":null,"clock":null,"personColor":null,"defaultWpm":null,"hideShot":null,"prompterMirror":null,"prompterFlip":null,"prompterSceneMode":null,"prompterUnderlines":null,"prompterColor":null,"rundownMin":null,"videoThumbs":null,"tagIcons":null,"compactBeats":null,"scriptScale":null,"tableColumnLayouts":null,"workspaceViews":null}');
   for (const commentsSort of ["unknown", "Recent", "", 1, null]) {
     assert.deepEqual(prefs.appDataImport({ commentsSort }, []), []);
   }
@@ -652,6 +667,7 @@ test("exporting the app data lists every owned preference by name, with the onbo
     tourDone: null,
     commentAuthor: null,
     writerSize: "20",
+    usualEnding: null,
     taggingHelpDismissed: null,
     autosave: null,
     commentsSort: null,

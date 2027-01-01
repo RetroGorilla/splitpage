@@ -1,5 +1,6 @@
 import type { openNativeSession } from "../../adapters/collab/native/session.ts";
 import type { NativePackagingChange } from "../../adapters/collab/native/packaging.ts";
+import type { PublishPatch } from "../../core/document/publish.ts";
 import type { NativeRecordOutcome } from "../../adapters/collab/native/record-values.ts";
 import { nativeGalleryOf, sameNativeValue } from "../../adapters/collab/native/values.ts";
 import type { GalleryEdit } from "../../application/commands/gallery.ts";
@@ -207,7 +208,8 @@ export function createNativeEditorMedia({ native, session, run, refuse }: Native
     moveTitle: (id: string, to: number) => changePackaging({ kind: "moveTitle", id, to }),
     addPair: (thumb: string, title: string) => createPackaging({ kind: "addPair", thumb, title }),
     removePair: (id: string) => changePackaging({ kind: "removePair", id }),
-    setPairReady: (id: string, on: boolean) => changePackaging({ kind: "pairReady", id, on })
+    setPairReady: (id: string, on: boolean) => changePackaging({ kind: "pairReady", id, on }),
+    setPublish: (patch: PublishPatch) => changePackaging({ kind: "publish", patch })
   };
 
   return {

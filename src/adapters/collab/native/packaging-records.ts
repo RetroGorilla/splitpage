@@ -47,7 +47,8 @@ export function nativePackagingRecordsOf(packaging: Packaging | undefined): [Sha
   return [
     (packaging?.thumbnails ?? []).map(item => ["thumb", item.id, nativeThumbnailFields(item)]),
     (packaging?.titles ?? []).map(item => ["title", item.id, nativeTitleFields(item)]),
-    (packaging?.pairs ?? []).map(item => ["pair", item.id, nativePairFields(item)])
+    (packaging?.pairs ?? []).map(item => ["pair", item.id, nativePairFields(item)]),
+    Object.entries(packaging?.publish ?? {}).map(([key, value]) => ["publish", key, { value }])
   ];
 }
 

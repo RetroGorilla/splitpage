@@ -35,7 +35,7 @@ import type { SharedCommandGuard } from "../../src/application/session/document-
 import type { Workspace, WorkspaceChange, WorkspaceId } from "../../src/application/workspace.ts";
 import {
   addPairCommand, addThumbnailCommand, addTitleCommand, editTitleCommand, moveThumbnailCommand, moveTitleCommand, removePairCommand,
-  removeThumbnailCommand, removeTitleCommand, renameThumbnailCommand, setFavouriteCommand, setLayerMarksCommand, setPairReadyCommand, setThumbnailNoteCommand
+  removeThumbnailCommand, removeTitleCommand, renameThumbnailCommand, setFavouriteCommand, setLayerMarksCommand, setPairReadyCommand, setPublishCommand, setThumbnailNoteCommand
 } from "../../src/application/commands/packaging.ts";
 import { NO_CHANGES } from "../../src/application/session/change-set.ts";
 import type { SessionChange } from "../../src/application/session/change-set.ts";
@@ -43,6 +43,7 @@ import { normalizePackaging } from "../../src/core/document/packaging.ts";
 import { migrateRows } from "../../src/core/migrate.ts";
 import { fakeMigration } from "../core/migrate-ports.ts";
 import type { Packaging } from "../../src/core/document/packaging.ts";
+import type { PublishSources } from "../../src/core/production/publish-sources.ts";
 import type { PackagingPorts, PackagingWriters } from "../../src/features/packaging/ports.ts";
 
 interface RecordedListener {
@@ -779,6 +780,7 @@ export function fakePackagingPorts(window: Window & typeof globalThis, packaging
   const ids = { id: (prefix: string): string => prefix + (++nextId) };
   const copied: string[] = [];
   let clipboardWorks = true;
+  const publish = { sources: { scenes: [], total: 0, links: [], credits: [], firstWords: "" } as PublishSources, ending: null as string | null, saved: [] as [string, string][] };
   function run(name: string, args: readonly unknown[], command: Command): boolean {
     written.push([name, ...args]);
     return apply(command);
@@ -811,7 +813,8 @@ export function fakePackagingPorts(window: Window & typeof globalThis, packaging
     moveTitle: (id, to) => run("moveTitle", [id, to], moveTitleCommand(id, to)),
     addPair: (thumb, title) => run("addPair", [thumb, title], addPairCommand(thumb, title, ids)),
     removePair: (id) => run("removePair", [id], removePairCommand(id)),
-    setPairReady: (id, on) => run("setPairReady", [id, on], setPairReadyCommand(id, on))
+    setPairReady: (id, on) => run("setPairReady", [id, on], setPairReadyCommand(id, on)),
+    setPublish: (patch, removed) => run("setPublish", removed ? [patch, removed] : [patch], setPublishCommand(patch))
   };
   const ports: PackagingPorts = {
     window,
@@ -837,10 +840,14 @@ export function fakePackagingPorts(window: Window & typeof globalThis, packaging
     collaboration,
     notices: notices.notices,
     clipboard: { copyText: (text) => { copied.push(text); return Promise.resolve(clipboardWorks); } },
-    readSeconds: () => 522
+    readSeconds: () => 522,
+    publishSources: () => publish.sources,
+    usualEnding: { get: () => publish.ending, set: (ending) => { publish.ending = ending; } },
+    newId: () => ids.id("pb"),
+    saveThumbnail: (picture, name) => { publish.saved.push([picture.sha256, name]); return Promise.resolve(true); }
   };
   return {
-    ports, written, compressed, notices, ownership, pictures, collaboration, copied,
+    ports, written, compressed, notices, ownership, pictures, collaboration, copied, publish,
     clipboardFails: (): void => { clipboardWorks = false; },
     packaging: (): Packaging | undefined => normalizePackaging(held.packaging),
     refuse: (on: boolean): void => { refusing = on; },

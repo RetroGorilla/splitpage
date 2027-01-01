@@ -1,0 +1,102 @@
+# The Publish kit tab of Packaging at 1440x900 and on a phone: a script's scenes
+# become chapters with estimated times, a typed time moves the estimates after
+# it, links and credits are ticked into the description, the usual ending starts
+# the next new script, the preview follows every keystroke and leads back to the
+# box a line comes from, and a saved file brings all of it back. Light, dark and
+# phone screenshots. Every `eval` is one line.
+
+open
+viewport 1440 900
+wait document.querySelectorAll('#rows .row').length > 0
+eval (function(){ localStorage.removeItem('splitpage-workspace-views'); localStorage.removeItem('splitpage-usual-ending'); window.F = window.__splitpageFormats; window.K = function () { return (F.state().packaging || {}).publish || {}; }; window.q = function (s) { return document.querySelector('#workspace ' + s); }; window.__lines = function () { return Array.from(document.querySelectorAll('#workspace .pub-line')).map(function (l) { return l.textContent; }); }; window.__say = function (n) { return Array.from({ length: n }, function (_, i) { return 'word' + i; }).join(' '); }; return true; })()
+eval (function(){ var scene = function (id, name, n, more) { sections.push({ id: 'S' + id, name: name, firstSceneId: 'r' + id }); return { id: 'r' + id, visualText: '', audioText: __say(n) + (more || '') }; }; var sections = []; var doc = { schema: F.state().schema, sections: sections, title: 'Camera', wordsPerMinute: 150, rows: [scene('1', 'Cold open', 50), scene('2', 'Light seals', 100, ' <a href="https://example.com/seal-kit">Seal kit</a>'), scene('3', 'A quick aside that is short', 10), scene('4', 'The scans', 75)], people: [{ id: 'p1', name: 'Jo' }] }; F.openFile(new File([JSON.stringify(doc)], 'camera.splitpage')); return true; })()
+wait F.state().title === 'Camera' && F.state().rows.length === 4
+
+# ---- 1. Two tabs, and only the tabs ------------------------------------------
+click #btn-packaging
+wait !!q('.pk-title-input')
+expect Array.from(document.querySelectorAll('#workspace .sheet-tab')).map(function (t) { return t.textContent; }).join('|') === 'Thumbnails & titles|Publish kit'
+expect Array.from(document.querySelectorAll('#workspace .sheet-bar :is(button, input)')).filter(function (b) { return b.offsetParent; }).length === 2
+click #workspace .sheet-tab[data-view-id="publish"]
+wait !!q('.pub')
+expect document.querySelectorAll('#workspace .pub-row.is-chapter').length === 4
+expect __lines().join('|') === '0:00 Cold open|~0:20 Light seals|~1:05 The scans'
+expect q('.pub-row.is-chapter.is-off .pub-joined').textContent.indexOf('part of “Light seals”') !== -1
+expect document.documentElement.scrollWidth <= innerWidth
+
+# ---- 2. Times: the rest adjusts, Enter goes on, a bad one is marked ----------
+click #workspace [data-id="chapter-S2"] .pub-time
+type 1m 5s
+wait __lines()[1] === '1:05 Light seals' && __lines()[2] === '~1:50 The scans'
+expect !K()['chapter-S2-at']
+key Enter
+wait K()['chapter-S2-at'] === 65 && document.activeElement === q('[data-id="chapter-S4"] .pub-time')
+expect q('[data-id="chapter-S2"] .pub-time').value === '1:05'
+type soon
+key Enter
+wait q('[data-id="chapter-S4"] .pub-time').getAttribute('aria-invalid') === 'true'
+click #workspace [data-id="chapter-S4"] .pub-time
+key Escape
+wait q('[data-id="chapter-S4"] .pub-time').value === ''
+
+# ---- 3. Links and credits are ticked in; typing a name ticks it --------------
+click #workspace .pub-row.is-link .pub-check
+wait __lines().indexOf('Seal kit: https://example.com/seal-kit') !== -1
+expect q('.pub-row.is-link .pub-check').checked
+click #workspace .pub-row.is-credit [data-input="role"]
+type Edited by
+click #workspace .pub-row.is-credit .pub-check
+wait __lines().indexOf('Edited by: Jo') !== -1
+click #workspace [data-act="add-chapter"]
+wait document.activeElement.matches('.pub-time') && document.activeElement.closest('.pub-row').dataset.own === 'true'
+type 30
+wait __lines()[1].indexOf('0:30') === 0
+click #workspace .pub-row[data-own] [data-input="name"]
+type A word from the sponsor
+key Enter
+wait __lines()[1] === '0:30 A word from the sponsor'
+expect Array.from(document.querySelectorAll('#workspace .pub-row.is-chapter')).findIndex(function (r) { return r.dataset.own; }) === 1
+
+# ---- 4. Opening, ending and the switch for new scripts -----------------------
+click #workspace [data-input="opening"]
+type I fixed a dead camera.
+wait __lines()[0] === 'I fixed a dead camera.'
+click #workspace [data-input="ending"]
+type New repair every other Thursday.
+click #workspace [data-act="usual"]
+wait K().ending === 'New repair every other Thursday.' && K().opening === 'I fixed a dead camera.' && localStorage.getItem('splitpage-usual-ending') === 'New repair every other Thursday.'
+expect q('[data-act="usual"]').getAttribute('aria-checked') === 'true'
+
+# ---- 5. A line of the preview leads to its box -------------------------------
+click #workspace .pub-line[data-to="chapter-S4"]
+wait document.activeElement === q('[data-id="chapter-S4"] .pub-time')
+expect q('.pub-line.is-lit').dataset.to === 'chapter-S4'
+type 2:10
+# a press on a line while a box is being left must still be a click
+click #workspace .pub-line[data-to="ending"]
+wait document.activeElement === q('[data-input="ending"]') && K()['chapter-S4-at'] === 130
+eval q('.pub-board').scrollTop = 0
+shot 611-publish-kit-1440-light
+eval document.documentElement.setAttribute('data-theme', 'dark')
+sleep 150
+shot 611-publish-kit-1440-dark
+eval document.documentElement.removeAttribute('data-theme')
+
+# ---- 6. Saved and opened again ------------------------------------------------
+eval (async function(){ window.__want = JSON.stringify(K()); window.__words = __lines().join('\n'); var text = await new Response(await F.buildSplitpage()).text(); window.__file = text; return true; })()
+eval (function(){ F.openFile(new File([JSON.stringify({ title: 'Other', rows: [{ id: 'x', visualText: '', audioText: 'Hi' }] })], 'other.splitpage')); return true; })()
+wait F.state().title === 'Other'
+wait document.querySelectorAll('#workspace .pub-row').length === 0
+expect q('[data-input="opening"]').value === ''
+eval (function(){ F.openFile(new File([__file], 'camera.splitpage')); return true; })()
+wait F.state().title === 'Camera'
+wait __lines().join('\n') === __words
+expect JSON.stringify(Object.entries(K()).sort()) === JSON.stringify(Object.entries(JSON.parse(__want)).sort())
+
+# ---- 7. Phone -----------------------------------------------------------------
+viewport 390 844
+eval document.querySelectorAll('#toast-host .toast').forEach(function (t) { t.remove(); })
+sleep 200
+expect document.documentElement.scrollWidth <= innerWidth
+expect Array.from(document.querySelectorAll('#workspace .pub-row, #workspace .pub-foot, #workspace .pub-out')).filter(function (el) { return el.offsetParent; }).every(function (el) { var r = el.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth + 1; })
+shot 611-publish-kit-390-light

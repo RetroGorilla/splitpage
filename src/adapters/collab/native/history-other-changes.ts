@@ -57,13 +57,14 @@ function archived(document: DocumentShape): unknown[] {
 }
 
 function packaging(value: Packaging | undefined): unknown {
-  if (!value) return [[], [], []];
-  const { thumbnails, titles, pairs } = value;
+  if (!value) return [[], [], [], []];
+  const { thumbnails, titles, pairs, publish } = value;
   return [
     thumbnails.map(({ imageRef, name, note, favourite, layers }) => [imageRef.sha256, name, note, !!favourite,
       Object.entries(layers).map(([person, { by, marks }]) => [person, by, marks]).sort(([a], [b]) => String(a) < String(b) ? -1 : 1)]),
     titles.map(({ text }) => text),
-    pairs.map(({ thumb, title, ready }) => [thumbnails.findIndex(({ id }) => id === thumb), titles.findIndex(({ id }) => id === title), !!ready])
+    pairs.map(({ thumb, title, ready }) => [thumbnails.findIndex(({ id }) => id === thumb), titles.findIndex(({ id }) => id === title), !!ready]),
+    Object.entries(publish ?? {}).sort(([a], [b]) => a < b ? -1 : 1)
   ];
 }
 

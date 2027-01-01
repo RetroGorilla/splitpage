@@ -95,8 +95,14 @@ function onNewTabKeydown(e: KeyboardEvent) {
   dismissNewTabPage();
 }
 
+function usualPackaging() {
+  const ending = ports.preferences.usualEnding();
+  return ending ? { packaging: { publish: { ending } } } : {};
+}
+
 function blankDocumentState() {
   return ports.prepareDocument({
+    ...usualPackaging(),
     title: "Untitled Script",
     rows: [{ id: ports.ids.id("r"), visualText: "", imageRef: null, audioText: "" }],
     wordsPerMinute: ports.preferences.defaultWpm()
@@ -155,7 +161,7 @@ function openPasteAsNewDocument() {
   ports.importText({
     intoNewDocument: function (rows, scan) {
       if (activeMount !== mounted) return;
-      const next = ports.prepareDocument({ schema: SCHEMA_VERSION, title: "Untitled Script", rows: rows,
+      const next = ports.prepareDocument({ ...usualPackaging(), schema: SCHEMA_VERSION, title: "Untitled Script", rows: rows,
         wordsPerMinute: ports.preferences.defaultWpm() });
       scan(next);
       return adoptNewDocument(next, "newtab paste: a new document from pasted text", true);

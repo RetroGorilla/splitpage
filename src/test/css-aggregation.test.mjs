@@ -100,6 +100,7 @@ test("CSS aggregation preserves listed order, separators and single-file bytes",
     "src/features/sidekick/styles.css",
     "src/features/workspace/styles.css",
     "src/features/packaging/styles.css",
+    "src/features/packaging/publish.css",
     "src/features/compact-beats/styles.css"
   ]);
   assert.equal(cssInputs[0], "src/styles/base.css");
